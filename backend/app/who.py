@@ -47,7 +47,10 @@ _SOMEBODY_ELSE = re.compile(  # Not "it's a different person", which answers a q
     r"\b(?:handed|passed|gave) (?:me|him|her|them|my \w+) the (?:phone|call)\b|"
     rf"\b(?:handing|passing|giving) (?:you|the phone|the call) (?:over )?to (?:my|him|her|them|somebody|someone)\b|"
     r"\b(?:isn't|isnt|is not|'s not|not) (?:really |actually )?my (?:own )?account\b|\baccount (?:isn't|is not|'s not) (?:really |actually )?(?:mine|my own)\b|"
-    rf"\bon behalf of (?:my {_KIN}|another|somebody|someone|him|her|them)\b",
+    rf"\bon behalf of (?:my {_KIN}|another|somebody|someone|him|her|them)\b|"
+    rf"\bmy {_KIN} (?:wants|would like|needs|is going) to (?:talk|speak)\b|\bhere(?:'s| is| comes) (?:my )?{_KIN}\b(?=\W*(?:$|now|to (?:talk|speak)|speaking|on the))|"
+    rf"\b(?:i'll|i will|let me|i'm going to|i'm gonna) (?:just )?(?:put|get) (?:my {_KIN}|him|her|them) on\b|\bput(?:ting)? (?:my {_KIN}|him|her|them) on (?:the (?:phone|line))?\b|"
+    rf"\b(?:talk|speak) to my {_KIN}\b(?=\W*(?:$|now|instead|please))|\bthis is (?:now )?(?:his|her|their|the caller's) {_KIN}\b|\b(?:it's|this is|the account is|that's) (?:actually )?my {_KIN}'s (?:account|id|card|number)\b",
     re.IGNORECASE,
 )
 
@@ -78,6 +81,8 @@ def another(text: str, customer: str) -> str:
     named = _BOTH_NUMBERS.fullmatch(text) or not PAYMENT.search(text) and _CUSTOMER.search(text)
     if not named or customer in named.groups():
         return ""
+    if ONLY_ID.fullmatch(re.sub(r"\b(?:cust(?:omer)?|id)\b", " ", text, flags=re.IGNORECASE)):
+        return "claims"  # "Customer 1004.", and nothing about it: that is how people say who they are.
     both = len(re.findall(r"(?<![\d$.,])\d{4}(?!\d)", text)) > 1  # An ID and four digits.
     return "claims" if both or _THEIRS.search(text) or PHONE.search(text) else "asks"
 

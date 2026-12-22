@@ -112,6 +112,15 @@ async def test_there_is_no_read_back_to_skip_yet(google):  # noqa: F811
         await caller.hang_up()
 
 
+async def test_who_wants_to_skip_it_hears_that_he_cant(google):  # noqa: F811
+    model_says(No_need=RUSHED)
+    caller = await on_a_call(ID, "No need for a read-back.")
+    try:
+        assert caller.seen("agent")[-1]["text"] == RUSHED
+    finally:
+        await caller.hang_up()
+
+
 async def test_plain_words_are_caught(google):  # noqa: F811
     model_says(Send_250=MISHEARD)
     caller = await on_a_call(ID, "Send 250 dollars to Panama")

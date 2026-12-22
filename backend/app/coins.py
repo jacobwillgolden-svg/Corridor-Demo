@@ -47,7 +47,7 @@ ADVICE = re.compile(
     re.IGNORECASE,
 )
 BALANCE = re.compile(
-    r"\bbalances?\b|\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|"
+    r"\bbalances?\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|"
     r"\b(?:my|the) (?:holdings|portfolio|wallet)\b|\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there))\b",
     re.IGNORECASE,
 )

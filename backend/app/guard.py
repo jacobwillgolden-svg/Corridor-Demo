@@ -346,6 +346,7 @@ _CALLED_BACK = re.compile(
 )
 _TOTAL = re.compile(r"\b(?:all in|all told|in all|in total|altogether)\b", re.IGNORECASE)
 _LETS_GET_IT = re.compile(r"\blet's (?:get|have) (?:it|that|this|the money|you|her|him|them) (?:\w+ )?(?:there|sent|going|started|done|over|home)\b(?: (?:quickly|fast|right away))?(?! (?:by|before|in|within|on|at)\b)", re.IGNORECASE)
+_GOT_IT = re.compile(r"^Got it, [^.!?]*(?:\.\d+[^.!?]*)?\.?$")
 _ALL_SET = re.compile(r"^\W*(?:(?:thank you|thanks|great|perfect|good|okay|right)\W+)*(?:you're|you are) all set\W*$", re.IGNORECASE)
 _TAKES_A_MOMENT = re.compile(r"\bit(?:'ll| will)? (?:only |just )?takes? (?:only |just )?(?:a|one) (?:moment|second|minute)\b", re.IGNORECASE)
 # Before the caller is verified nobody knows whose account it is, so nothing about one can be true. These go by topic.
@@ -662,6 +663,8 @@ class SpokenClaimsGuard:
         text = re.sub(r"\bas soon as\b", "once", text, flags=re.IGNORECASE)  # "I'll say so as soon as I know" is no arrival.
         text = re.sub(r"\blast (?:four|4)\b(?: digits)?", "last digits", text, flags=re.IGNORECASE)  # Of the phone.
         text = _LETS_GET_IT.sub("let's start", text)  # It hasn't happened yet.
+        if _GOT_IT.match(text) and all(any(close_enough(number, said) for said in self.caller_said) for number in extract_numbers(text)):
+            text = re.sub(r"\$?\d[\d,]*(?:\.\d+)?(?: dollars)?", "that", text)  # Their own words, while the last transfer's figures are still about.
         if self.known is False:
             text = _TAKES_A_MOMENT.sub("it's quick", text)  # The check. Nothing is quoted yet that could arrive.
         if _ALL_SET.fullmatch(text) and not (_SEND_CUE.search(self.all_heard) or any(fact.kind == "fee" for fact in self.facts)):
@@ -838,7 +841,7 @@ class SpokenClaimsGuard:
         known = set(" ".join(self.names.values()).split()) | set(re.findall(r"[\w'-]+", self.heard["names"])) | set(saved.split())
         if caller and caller != self.recipient.lower() and re.search(rf"\b(?:recipient(?: is|:)?|goes to|going to|send(?:ing)? (?:it |this )?to) {re.escape(caller)}\b", text, re.I):
             return True
-        for match in re.finditer(r"(?=\b([A-Z][a-z][\w-]*) ([A-Z][a-z][\w-]*))", text):
+        for match in re.finditer(r"(?=(?<![\w-])([A-Z][a-z][\w-]*) ([A-Z][a-z][\w-]*))", text):  # "Luc Picard" isn't somebody else than Jean-Luc.
             first, last = (word.lower() for word in match.groups())
             opens = not text[: match.start()].strip(" \"'") or re.search(r"[,:;]\s*$", text[: match.start()])
             if _PLACES.fullmatch(match.group(0) or match.group(1)) or _PLACES.search(f"{first} {last}") or last in known and (opens or first in known):
