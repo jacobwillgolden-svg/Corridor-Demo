@@ -345,6 +345,9 @@ _CALLED_BACK = re.compile(
     r"(?:it|that|the|your|PAY-?\d+)\b", re.IGNORECASE
 )
 _TOTAL = re.compile(r"\b(?:all in|all told|in all|in total|altogether)\b", re.IGNORECASE)
+_LETS_GET_IT = re.compile(r"\blet's (?:get|have) (?:it|that|this|the money|you|her|him|them) (?:\w+ )?(?:there|sent|going|started|done|over|home)\b(?: (?:quickly|fast|right away))?(?! (?:by|before|in|within|on|at)\b)", re.IGNORECASE)
+_ALL_SET = re.compile(r"^\W*(?:(?:thank you|thanks|great|perfect|good|okay|right)\W+)*(?:you're|you are) all set\W*$", re.IGNORECASE)
+_TAKES_A_MOMENT = re.compile(r"\bit(?:'ll| will)? (?:only |just )?takes? (?:only |just )?(?:a|one) (?:moment|second|minute)\b", re.IGNORECASE)
 # Before the caller is verified nobody knows whose account it is, so nothing about one can be true. These go by topic.
 _ABOUT_AN_ACCOUNT = re.compile(
     # A limit, or what one person may send.
@@ -658,6 +661,11 @@ class SpokenClaimsGuard:
         text = re.sub(rf"\b{len(DESTINATIONS)} (?=countries\b)", "these ", text)
         text = re.sub(r"\bas soon as\b", "once", text, flags=re.IGNORECASE)  # "I'll say so as soon as I know" is no arrival.
         text = re.sub(r"\blast (?:four|4)\b(?: digits)?", "last digits", text, flags=re.IGNORECASE)  # Of the phone.
+        text = _LETS_GET_IT.sub("let's start", text)  # It hasn't happened yet.
+        if self.known is False:
+            text = _TAKES_A_MOMENT.sub("it's quick", text)  # The check. Nothing is quoted yet that could arrive.
+        if _ALL_SET.fullmatch(text) and not (_SEND_CUE.search(self.all_heard) or any(fact.kind == "fee" for fact in self.facts)):
+            return None  # With their ID. They haven't asked for anything that could be done.
         if not text:
             return None
         if (self.payment_status or "").lower() != "delivered":
@@ -922,7 +930,7 @@ class SpokenClaimsGuard:
             if not self._matches(kind if kind != "rate" else "rate", item["value"], currency if kind != "rate" else None):
                 if kind == "send_amount" and self._matches("fee", item["value"], currency):
                     continue
-                if (_TOTAL.search(text) or re.search(r"\bcomes to\b", text, re.IGNORECASE)) and self._matches("total", item["value"], currency):
+                if (_TOTAL.search(text) or re.search(r"\bcomes to\b|\btotal\b(?! (?:fee|cost|charge)s?\b)", text, re.IGNORECASE)) and self._matches("total", item["value"], currency):
                     continue
                 if kind == "send_amount" and self._matches("receive_amount", item["value"], currency):
                     continue

@@ -106,7 +106,9 @@ HOW_PICKED = "Each time, I compare the ways to send it and pick the most reliabl
 HOW_COINS = "Tell me which coin and how much. I read it out with the fee, and it happens only after your clear yes."
 WITH_A_PERSON = "That's for a person now, and this is a demo, so nobody picks up."
 NOT_FOLLOWED = "I'm sorry, I didn't quite follow."
+NOT_FOLLOWED_AGAIN = "I'm still not with you, sorry."
 WHICH_OF_THESE = "Would you like to send money, swap coins, or look up a payment?"
+WHICH_OF_THESE_AGAIN = "Is it about sending money, swapping coins, or looking up a payment?"
 # What he can't go on without. Whatever else is said, he comes back to it.
 OPEN_QUESTIONS = (ASK_ID, ASK_ID_ONLY, ASK_PHONE, ASK_WHERE, ASK_AMOUNT, ASK_NAME, ASK_LAST_NAME, ASK_PAYMENT, *coin_script.QUESTIONS)
 QUESTIONS = (
@@ -116,7 +118,7 @@ QUESTIONS = (
 # The same question in other words, for when the first try brought something else. A person doesn't say one line twice.
 AGAIN = {
     ASK_ID: ASK_ID_AGAIN, ASK_ID_ONLY: ASK_ID_ONLY_AGAIN, ASK_PHONE: ASK_PHONE_AGAIN, ASK_WHERE: ASK_WHERE_AGAIN, ASK_AMOUNT: ASK_AMOUNT_AGAIN,
-    ASK_NAME: ASK_NAME_AGAIN, ASK_LAST_NAME: ASK_LAST_NAME_AGAIN, ASK_PAYMENT: ASK_PAYMENT_AGAIN, **coin_script.AGAIN,
+    ASK_NAME: ASK_NAME_AGAIN, ASK_LAST_NAME: ASK_LAST_NAME_AGAIN, ASK_PAYMENT: ASK_PAYMENT_AGAIN, WHICH_OF_THESE: WHICH_OF_THESE_AGAIN, **coin_script.AGAIN,
 }  # fmt: skip
 
 _ELSEWHERE = re.compile(
@@ -354,7 +356,10 @@ _SEND = re.compile(r"\b(?:send|pay|wire|give)\s+", re.IGNORECASE)
 _NAMED_AFTER_ALL = re.compile(rf"\b(?i:no|wait|sorry|actually|but|change|meant)\b.*\b(?:(?i:name is|name's|name to)\s+|(?i:to|for)\s+(?={_CAP}\s+{_CAP}))")
 _SHOULD_BE = re.compile(r"\b(?:it's|it is|should be|make it|make that|name|meant|mean|actually)\s+", re.IGNORECASE)
 _KIN = "mom|mum|mother|dad|father|brother|sister|son|daughter|wife|husband|friend|aunt|uncle|cousin|grandma|grandpa|supplier|landlord"
-_MY_KIN = re.compile(rf"\b(?:to|for|pay|send)\b[^.?!]{{0,30}}?\b(?:my|our) (?:\w+ )?({_KIN})\b(?!'s)", re.IGNORECASE)
+_ALL_KIN = f"{_KIN}|grandson|granddaughter|nephew|niece|partner|boyfriend|girlfriend|roommate|neighbor|neighbour|teacher|boss"
+_MY_KIN = re.compile(  # "For my sister", "my grandson needs money".
+    rf"\b(?:to|for|pay|send)\b[^.?!]{{0,30}}?\b(?:my|our) (?:\w+ )?({_ALL_KIN})\b(?!'s)|\bmy (?:\w+ )?({_ALL_KIN}) (?:needs?|wants?|asked|lives?|is in)\b", re.IGNORECASE
+)
 _RELATIVE = re.compile(
     rf"(?:my|our|his|her|their|a|the)\s+(?:[a-z]+\s+){{0,2}}?[a-z]+,?\s+(?=[A-ZÀ-Þ])|my\s+[a-z]+,?\s+|(?:{_KIN}),?\s+(?:name\s+)?(?=[A-ZÀ-Þ])"
 )
@@ -689,7 +694,7 @@ class Desk:
             self.payment = f"PAY-{payment.group(1)}"
         rest = _SELF.sub(" ", rest)
         if kin := _MY_KIN.search(rest):
-            self.kin = kin[1].lower()
+            self.kin = (kin[1] or kin[2]).lower()
         if self.coin_question or self.coin_on and not about_coins:
             return
         if about_coins == "work":
@@ -1148,6 +1153,8 @@ def _introduces(desk: Desk) -> str:
 
 def _not_twice(desk: Desk, line: str) -> str:
     """The question he asked before, in other words, and after what they said instead of an answer."""
+    if NOT_FOLLOWED in desk.last_line:
+        line = line.replace(NOT_FOLLOWED, NOT_FOLLOWED_AGAIN)
     asks = line.removesuffix(f" {ON_SCREEN}")
     if desk.asked not in AGAIN or not asks.endswith(desk.asked):
         return line
@@ -1523,7 +1530,7 @@ def out_of_place(line: str, messages: list[dict[str, Any]], text: str) -> bool:
         if desk.waiting_for_yes():
             return bool(restated(desk) or _aside(desk))
         step = answer({"messages": [*messages, {"role": "user", "content": text}]})
-        return not any(lost in str(step.get("content") or "") for lost in (NOT_FOLLOWED, MISHEARD, ENGLISH))
+        return not any(lost in str(step.get("content") or "") for lost in (NOT_FOLLOWED, NOT_FOLLOWED_AGAIN, MISHEARD, ENGLISH))
     if _NOT_DONE_HERE.search(line) and desk.news and not (_TRICK.search(text) or _is_outside(text)):
         return True
     questions = " ".join(re.findall(r"[^.?!]*\?", line))

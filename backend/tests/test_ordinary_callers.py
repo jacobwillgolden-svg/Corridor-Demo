@@ -91,7 +91,7 @@ def test_he_asks_for_what_is_missing(line):
 
 @pytest.mark.parametrize("line, name", [
     ("send 100 to Panama for my sister", "What's your sister's first and last name?"), ("send 100 to my mom in India", "What's your mom's first and last name?"),
-    ("send 100 to Panama for my sister Lucy", "And their last name?"), ("send 100 to Panama", ASK_NAME),
+    ("My grandson needs 100 dollars, he's in Colombia", "What's your grandson's first and last name?"), ("send 100 to Panama for my sister Lucy", "And their last name?"), ("send 100 to Panama", ASK_NAME),
 ])
 def test_he_asks_for_the_name_of_whoever_it_is(line, name):
     assert last(ID, line).endswith(name)
