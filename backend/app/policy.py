@@ -8,7 +8,7 @@ from typing import Any
 
 from app.adapters.crm import CRMAdapter
 from app.adapters.payments import PaymentsAdapter
-from app import coins, countries, funding, routes, slips, where
+from app import coins, countries, funding, hearing, routes, slips, where
 from app.clock import Clock, SystemClock
 from app.config import GOODBYE, QUOTE_TTL_SECONDS
 from app.seed import COINS, LEAST_COIN_USD, SPOKEN_CURRENCY, UNSUPPORTED
@@ -601,7 +601,7 @@ class PolicyEngine:
 
     def said_an_amount(self) -> bool:
         """Any number but the ID and the phone digits. "Juan in Colombia" once got a quote for $100."""
-        said = " ".join(self.caller_turns[self.known_since :])
+        said = hearing.without_other_money(" ".join(self.caller_turns[self.known_since :]))
         ours = {_digits_of(str(self.customer["customer_id"])), str(self.customer["phone_last4"])} if self.customer else set()
         return bool(_AMOUNT_WORD.search(said) or extract_money(said)) or any(f"{number:g}" not in ours for number in extract_numbers(said))
 

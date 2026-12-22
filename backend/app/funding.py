@@ -31,6 +31,12 @@ PAYS_BY_BANK = re.compile(
     r"^\W*(?:(?:no|yes|yeah|actually|please)\W+)*(?:my |the )(?:bank|checking|savings)(?: account)?(?:,? (?:please|instead|then))?\W*$",
     re.IGNORECASE,
 )
+# "Is that coming out of my checking account?" asks where it comes from, and chooses nothing.
+ASKS_FROM_WHERE = re.compile(
+    r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|\b(?:which|what) (?:account|"
+    r"pocket)\b[^.!]*\?|\bwhere (?:does|is|will) (?:it|that|the money|this) com(?:e|ing) from\b",
+    re.IGNORECASE,
+)
 NAMES_BALANCE = re.compile(r"\b(?:from|use|with|out of) (?:my|the) (?:dollar )?balance\b", re.IGNORECASE)
 TOP_UP = re.compile(
     r"\btop(?:ping)? (?:it |my \w+ )?up\b|\b(?:add|put|load|deposit)\w*\b[^.?!]*\b(?:to|in|into|on) (?:my|the) (?:balance|account)\b|\bdeposit (?:money|cash|funds)\b",

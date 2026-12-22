@@ -219,7 +219,7 @@ def test_after_too_much_he_only_needs_a_smaller_amount(desk):
     ("what's my balance?", "$3,000"),
     ("who are my saved contacts?", "Maria Gonzalez"),
     ("what's my limit?", LIMITS),
-    ("where is my payment?", "PAY-24018"),  # He asks for its number, with an example.
+    ("where is my payment?", "It starts with PAY."),  # He asks for its number.
     ("where is payment PAY-24018?", "in transit"),
     ("I'd like to send some money to my mom", ASK_WHERE),
 ])

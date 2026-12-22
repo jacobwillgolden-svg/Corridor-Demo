@@ -50,7 +50,7 @@ from app.manners import filthy
 from app.redaction import redact, redact_value
 from app.coins import SWAPS
 from app.numbers import extract_numbers
-from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, out_of_place, read_call, signs_off, speaks_another_language
+from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, out_of_place, read_call, signs_off, speaks_another_language, what_to_change
 from app.transport.protocol import AudioTransport
 
 log = logging.getLogger("corridor.session")
@@ -534,7 +534,7 @@ class CallSession:
             if self.policy.domestic:
                 final = self._note_turn(caller_text, NO_DOMESTIC)
             elif self.policy.objection == "change":
-                final = self._note_turn(caller_text, AFTER_NO)
+                final = self._note_turn(caller_text, what_to_change(before, caller_text))
             elif self.live and self.policy.objection == "late":
                 final = self._note_turn(caller_text, SWAPPED_ALREADY if self._was_a_swap() else SENT_ALREADY)  # Too late to change.
             elif self.live and stranger:

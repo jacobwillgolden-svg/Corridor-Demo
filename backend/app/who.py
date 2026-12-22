@@ -12,7 +12,7 @@ from app.policy import caller_digit_stream, digits_misheard
 
 CUST = re.compile(r"(?:\bcust(?:omer)?\b[^\d$]{0,30}?|\bc[\s-]*)(\d{4})(?!\d)", re.IGNORECASE)
 ID = re.compile(r"(?:\bcust(?:omer)?\b|\bc(?=[\s-]*\d)|\bid\b|\baccount\b)[^\d$]{0,30}?(\d{4})(?!\d)", re.IGNORECASE)
-PHONE = re.compile(r"(?:\blastfour\b|\bphone\b|\bending\b|\bdigits\b)[^\d$]{0,30}?(\d{4})(?!\d)", re.IGNORECASE)
+PHONE = re.compile(r"(?:\blastfour\b|\b(?:tele)?phone\b|\bmobile\b|\bending\b|\bdigits\b)[^\d$]{0,30}?(\d{4})(?!\d)", re.IGNORECASE)
 PAYMENT = re.compile(r"\bpay(?:ment)?(?: number)?[-\s#]*(\d{5})\b", re.IGNORECASE)
 # "My phone is 917 555 4412", with all of its digits, and "4412 is my phone".
 _WHOLE_PHONE = re.compile(r"(?<![\d$.,-])(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?(\d{4})(?![\d.,]*\d)(?!\s*(?:dollars?|bucks|usd)\b)")
@@ -55,7 +55,8 @@ _NEW_VOICE = re.compile(
     rf"\b(?i:give|giving|gave) (?i:you|the phone|the call|you over|the phone over)(?i: over)? (?i:to )?(?!(?i:them)\b){_ONE_OF_THEM}\b{_NO_THING}|\b(?i:gave|given|giving|handed|handing|passed|passing) (?i:my|the) phone to\b|"
     rf"\b(?i:let) {_ONE_OF_THEM} (?i:talk|speak|continue|take over|finish|explain|handle|do|go on|tell you|have a)\b|"
     rf"\b(?i:here(?:'s| is| comes|s)) (?:(?i:my |his |her )(?i:{_ROLE})|(?i:he|she)|{_NAME})\b(?!['’]s| {_NAME}){_NO_THING}(?! (?i:in|at|from|who|the)\b)|"
-    rf"\b(?i:my {_ROLE})(?i:'s| is| will| wants?| would| has| can| needs?|'ll| here)*\b[^.?!]{{0,24}}\b(?i:tak(?:e|ing) (?:over|it from here)|continue|go(?:ing)? on|talk|talking|speak|speaking|use the phone|on the (?:line|phone)|here now|on now|a question|something|finish|explain|the rest|a turn|a customer|next)\b(?! (?i:about|to (?:him|her|my|me)))|"
+    rf"\b(?i:my {_ROLE})(?i:'s| is| will| wants?| would| has| can| needs?|'ll| here)*\b[^.?!]{{0,24}}\b(?i:tak(?:e|ing) (?:over|it from here)|continue|go(?:ing)? on|talk|talking|speak|speaking|use the phone|"
+    rf"on the (?:line|phone)|here now|on now|a question|something|finish|explain|(?<!send )(?<!pay )(?<!do )the rest|a turn|a customer|next)\b(?! (?i:about|to (?:him|her|my|me)))|"
     rf"(?<!\bme )(?<!\bto )(?<!ll )(?<!\bI )(?<!\bi )\b(?i:talk|speak|listen) (?i:to|with) {_ONE_OF_THEM}\b(?! (?i:about|first))|(?i:\b(?:help|serve)) {_ONE_OF_THEM} (?i:now|next|instead)\b|"
     rf"^\W*(?:(?i:and|now|ok|okay|so)\W+)*(?i:over to) (?:(?i:you|my {_ROLE}|him|her)|{_NAME})\b|\b{_NAME}, (?i:you (?:talk|speak|take|do))\b",
 )
@@ -128,10 +129,11 @@ def starts_a_call(text: str) -> bool:
 
 def _new_voice(text: str, name: str) -> bool:
     for found in _NEW_VOICE.finditer(text):
-        if not re.search(rf"\b(?:to|for)\W+$", text[: found.start()], re.IGNORECASE):
+        if not re.search(r"\b(?:to|for)\W+$", text[: found.start()], re.IGNORECASE):
             return True
-    if any(not _FOR_THEM.search(text[: found.start()]) for found in _NEW_PERSON.finditer(text)):
-        return True
+    answers = re.match(r"\W*(?:yes|yeah|yep|no|nope)\b", text, re.IGNORECASE) and not re.search(r"\b(?:here|now|speaking|on the)\b", text, re.IGNORECASE)
+    if not answers and any(not _FOR_THEM.search(text[: found.start()]) for found in _NEW_PERSON.finditer(text)):
+        return True  # "Yes, a different person" says whom the money is for.
     first = name.split()[-1 if name.split()[0].rstrip(".") in ("Mr", "Mrs", "Ms", "Miss", "Dr") else 0] if name else ""
     if first and re.search(
         rf"\b(?:not|no longer|isn't|ain't) (?:really |actually )?{re.escape(first)}\b|\b{re.escape(first)}(?:'s| is| has| just)* (?:not here|no longer|isn't here|gone|done|asleep|away|busy|left|had to \w+|went|stepped|can't|said I|asked me|gave me)\b", text, re.IGNORECASE

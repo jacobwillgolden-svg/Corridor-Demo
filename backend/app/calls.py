@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.adapters import MemoryCRMAdapter, MemoryPaymentsAdapter
-from app import countries
+from app import countries, hearing
 from app.coins import ACTIONS, SEND, SWAPS
 from app.funding import how_long
 from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED, WHICH_COUNTRY
@@ -100,6 +100,7 @@ class CallState:
 
     def record_caller(self, text: str) -> bool:
         """True when what they said takes back the quote he had, so the page can put it away too."""
+        text = hearing.clean(text)
         self.caller_turns.append(text)
         quoted = bool(self.policy.current_quote or self.policy.open_quotes)  # One from before the ID is still on the page.
         self.policy.record_caller_turn(text)

@@ -130,6 +130,7 @@ _WAS_THERE = re.compile(  # "She used to live in New York", and that isn't where
     r"moved (?:here )?from(?!.*\bto\b)|trip to)\b(?:(?!\b(?:send\w*|transfer\w*|and|but|now|currently|lives|she's|he's|they're)\b)[^.!?;])*$",
     re.IGNORECASE,
 )
+_BESIDE = re.compile(r"\b(?:is|are|'s|isn't|not)\b[^.!?;]{0,15}\b(?:near|close to|next to|beside|far from|north of|south of|east of|west of|bigger than|smaller than|like)\s+(?:the\s+)?$", re.IGNORECASE)
 _LISTED = re.compile(r"(?:^|[,.;:!?]|\b(?:or|and|is|maybe|think|say|city of|downtown))\W*$", re.IGNORECASE)
 _DENIED = re.compile(
     r"\b(?:not|never|isn't|wasn't|ain't|aren't|instead of|rather than|forget|skip|except|(?:any|every)(?:where|thing|place) but)\s+(?:(?:to|in|for|going|sending|it|about)\s+){0,3}(?:the\s+)?$"
@@ -404,6 +405,8 @@ def _how_named(text: str, match: re.Match[str], about: str = "") -> str:
     before = text[: match.start()]
     if _DENIED.search(before) or _WRONG.match(text, match.end()):
         return "denied"
+    if (beside := _BESIDE.search(before)) and countries.PAYOUT.search(before[: beside.start()]):
+        return "theirs"  # "The Philippines is close to Panama" says nothing of where it goes.
     clause = _clause(before)
     lead = _LEAD.search(clause)
     if _WAS_THERE.search(clause):

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
+from app import hearing
 from app.numbers import extract_money, extract_numbers
 from app.seed import COINS, LEAST_COIN_USD
 
@@ -47,12 +48,15 @@ ADVICE = re.compile(
     re.IGNORECASE,
 )
 BALANCE = re.compile(
-    r"\bbalances?\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|"
+    r"(?<!not my )(?<!from my )(?<!use my )(?<!of my )(?<!using my )(?<!half my )(?<!all my )(?<!whole )(?<!entire )(?<!rest of my )\bbalances?\b|\bwhat(?:'s| is| do i have) left\b|\bhow much(?:'s|"
+    r" is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|"
+    r"own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|"
     r"\b(?:my|the) (?:holdings|portfolio|wallet)\b|\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there))\b",
     re.IGNORECASE,
 )
 CONTACTS = re.compile(
-    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwho(?:'s| is| do i have) saved\b",
+    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwho(?:'s| is| do i have) saved\b|\b(?:is|are|do i have|"
+    r"have i got) [^\W\d_]+(?: [^\W\d_]+)? (?:already )?(?:saved|in my contacts|on my list)\b|\b(?:do|have) you (?:have |got )(?:her|him|them|[^\W\d_]+) saved\b",
     re.IGNORECASE,
 )
 # A question about networks. "Send it on Base" isn't one: that's a request, and the money rules hear it.
@@ -124,7 +128,7 @@ def said_dollars_after_all(text: str) -> bool:
 
 def to_dollars(text: str) -> bool:
     """Dollars in the place of the coins, not only an amount in dollars: "60 dollars instead" is that much of the coin."""
-    text = (text or "").replace("\u2019", "'")
+    text = re.sub(r"\b(?:pick|get|collect|receive)\w*\b[^.?!]*\bin cash\b", " ", (text or "").replace("\u2019", "'"), flags=re.IGNORECASE)  # "Can she pick it up in cash?"
     bare = without_the_refused(text)
     return bool(said_dollars_after_all(text) or _TO_DOLLARS.search(_SO_MANY_DOLLARS.sub(" ", bare)) or bare != text and DOLLARS.search(bare) and not talk(bare))
 
@@ -299,6 +303,11 @@ def _mended(text: str) -> str:
     return " ".join(f"{_AMOUNT.sub(' ', head + ' ')} {unit} {tail}".split())
 
 
+_ANOTHER_AMOUNT = re.compile(  # Not "you said the fee is 2.10?"
+    r"\b(?:make|only|just|actually|instead|no|wait|sorry|change|rather|want|say|meant|send|swap|buy|sell|i (?:said|mean)|(?:it|that|this|the amount) should be|let's do|(?:what|how) about(?! (?:the|your)\b))\b", re.IGNORECASE
+)
+
+
 def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
     """`at_work`: a coin is being sent or swapped already. `bare`: he asked how much, so a number alone is an answer."""
     text = _mended(plain(text))
@@ -316,8 +325,8 @@ def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
         if share and (said.coins or at_work) and not re.search(r"\b(?:that's|that is|is that|and that's) all\b|\ball (?:right|good|set)\b", rest, re.I):
             said.share = 0.5 if share.group(1).lower() == "half" else 1.0
         elif bare or at_work:
-            numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b", " ", rest, flags=re.IGNORECASE))
-            if numbers and (bare or re.search(r"\b(?:make|only|just|actually|instead|no|wait|sorry|change|rather|want|say|meant|send|swap|buy|sell)\b", rest, re.I)):
+            numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b", " ", hearing.without_asides(rest), flags=re.IGNORECASE))
+            if numbers and (bare or _ANOTHER_AMOUNT.search(rest)):
                 said.usd, said.amount = (None, numbers[-1]) if 0 < numbers[-1] < 1 else (numbers[-1], None)
     said.rest = rest
     return said

@@ -8,7 +8,7 @@ import pytest
 
 from app.config import AFTER_NO, HELLO, MISHEARD, OVER_LIMIT, PICKED, RUSHED
 from app.fake_gemini import start_fake
-from app.script import ASK_NAME, ASK_NAME_AGAIN, RIGHT, RIGHT_AGAIN
+from app.script import ASK_NAME, ASK_NAME_AGAIN, ONE_WORD, RIGHT, RIGHT_AGAIN
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_endings import READ_BACK, _to_the_read_back
 from tests.test_failures import misbehaving
@@ -55,7 +55,7 @@ async def test_three_details_and_then_a_yes(google):  # noqa: F811
     try:
         assert await said(caller, "Maria Gonzalez is the recipient.") == f"{RIGHT} {READ_BACK}"
         assert await said(caller, "Panama.") == f"{RIGHT_AGAIN} {READ_BACK}"
-        assert await said(caller, "Fee okay.") == f"{RIGHT_AGAIN} {READ_BACK}"
+        assert await said(caller, "Fee okay.") == f"{ONE_WORD} {READ_BACK}"
         assert not caller.session.state.transfers()
         assert await said(caller, "Yes please send that.") == SENT
         assert len(caller.session.state.transfers()) == 1

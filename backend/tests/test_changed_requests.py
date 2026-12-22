@@ -49,7 +49,7 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "yes", "That's wrong!"), SENT_ALREADY),
     ((PANAMA, "yes", "I changed my mind"), SENT_ALREADY),
     (("Buy 100 dollars of bitcoin", "yes", "That's wrong"), SWAPPED_ALREADY),
-    ((PANAMA, "yes", "do the same again"), "To send 50 dollars to Panama"),
+    ((PANAMA, "yes", "do the same again"), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", "That's wrong. Send 20 to Juan Perez in Colombia"), "send $20 to Juan Perez in Colombia"),
     # Inside the United States.
     ((FLORIDA,), NO_DOMESTIC),

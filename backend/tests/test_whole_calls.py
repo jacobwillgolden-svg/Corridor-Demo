@@ -4,7 +4,7 @@ import pytest
 
 from app.config import AFTER_NO, GOODBYE, LIMITS, OVER_LIMIT
 from app.script import (
-    ALL_I_NEED, ASK_ID, ASK_PAYMENT, CANCEL_LATER, FIRST_ONE, HOLD, I_AM_SURE, LOOKS_INTO_IT, NO_MINIMUM, NOT_FOLLOWED, NOT_HERE, NOT_WHAT_I_DO, ONLY_TWO, PAID_FROM, SIMULATED,
+    ALL_I_NEED, ASK_ID, ASK_PAYMENT, CANCEL_LATER, FIRST_ONE, HOLD, HOLD_AGAIN, I_AM_SURE, LOOKS_INTO_IT, NO_MINIMUM, NOT_FOLLOWED, NOT_HERE, NOT_WHAT_I_DO, ONLY_TWO, PAID_FROM, SIMULATED,
     SOMEBODY_NEW, THE_AMOUNT, THE_NEXT_ONE, THE_QUOTE,
 )
 from tests.test_corrections import _call as _known_call
@@ -45,7 +45,7 @@ def test_a_yes_to_a_saved_person_named_by_first_name_counts():
 @pytest.mark.parametrize("number", ["24018", "it's 24018", "2 4 0 1 8", "PAY-24018", "two four zero one eight"])
 def test_the_payments_number_is_enough_when_he_asks_for_it(number):
     said, _ = _call("where's my payment?", ID, number)
-    assert ASK_PAYMENT in said[-2] and said[-1].startswith("Payment PAY-24018 is in transit."), said
+    assert ASK_PAYMENT in said[-2] and said[-1].startswith("Payment PAY-24018 is in transit: 180 dollars to Maria Gonzalez."), said
 
 
 def test_an_amount_of_coins_said_as_people_say_it():
@@ -62,8 +62,9 @@ def test_it_is_the_coin_they_were_talking_about(turns, words):
 
 
 def test_a_held_account_is_never_offered_anything():
-    assert last(HELD, "what's my balance?") == f"{HOLD} Shall I hand you over?"
-    assert last(HELD, "who are my contacts?") == f"{HOLD} Shall I hand you over?"
+    assert _call(HELD)[0][-1] == f"Thank you. {HOLD} Shall I hand you over?"
+    assert last(HELD, "what's my balance?") == f"{HOLD_AGAIN} Shall I hand you over?"
+    assert last(HELD, "who are my contacts?") == f"{HOLD_AGAIN} Shall I hand you over?"
     assert last(HELD, "what's my balance?", "no").startswith("All right")
 
 
@@ -134,7 +135,7 @@ def test_what_he_needs():
 @pytest.mark.parametrize("words", ["I can't hear you", "sorry, what?", "speak slower please", "louder", "I didn't understand that", "excuse me?"])
 def test_he_says_it_again(words):
     said, _ = _call(ID, words)
-    assert said[1] == said[0]
+    assert said[1] == said[0].removeprefix("Thank you. ")
     assert last(ID, TO_MARIA, words).startswith(READ_BACK)
 
 
