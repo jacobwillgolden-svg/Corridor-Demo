@@ -17,8 +17,9 @@ _HOW_ARE_YOU = re.compile(
 _HEARS = re.compile(r"\b(?:can|do|could) you hear me\b|\bam i (?:coming through|audible)\b|\bis (?:this|my) (?:thing|mic\w*|line|phone) (?:on|working)\b|^\W*(?:just )?testing\b", re.IGNORECASE)
 _THERE = re.compile(r"\bis (?:any|some)(?:body|one) there\b|\bare you (?:still )?(?:there|with me)\b|\bany(?:body|one) (?:home|here)\b|\b(?:don't|do not|dont) (?:hang up|go away)\b", re.IGNORECASE)
 _WHERE_AM_I = re.compile(
-    r"\bis this (?:the |a |still )?(?:corridor|bank|payments? desk|right (?:number|place|desk|line)|place|company|desk|payments?)\b|\b(?:have i|did i) (?:got|get|reached?|called?) (?:the |to )?(?:corridor|bank|payments? desk|right)\b|"
-    r"\bwhat (?:company|bank|place|number) is this\b|\bam i (?:in|at|calling|through to) the (?:right|bank|payments? desk)\b",
+    r"\bis this (?:the |a |still )?(?:corridor|bank|payments? desk|right (?:number|place|desk|line)|place|company|desk|payments?)\b|"
+    r"\b(?:have i|did i) (?:got|get|reached?|called?) (?:the |to )?(?:corridor|bank|payments? desk|right)\b|\bwhat (?:company|bank|place|number) is this\b|\bwho(?:'s| is) this\b|"
+    r"\bam i (?:in|at|calling|through to) the (?:right|bank|payments? desk)\b",
     re.IGNORECASE,
 )
 _WISHES = re.compile(r"\b(?:merry christmas|happy (?:holidays?|new year|hanukk?ah|easter|thanksgiving|diwali|eid)|(?:nice|good|pleased|great) to (?:meet|talk to|hear from) you)\b", re.IGNORECASE)
@@ -30,21 +31,21 @@ _NEW_TO_THIS = re.compile(
 )
 _FED_UP = re.compile(
     r"\b(?:tak(?:es|ing) (?:forever|so long|too long|ages)|so (?:complicated|difficult|slow|hard|annoying)|too (?:complicated|slow)|ridiculous|frustrat\w+|annoy(?:ed|ing)|fed up|"
-    r"i(?:'ve| have)? (?:already|just) (?:told|said|gave|given)|how many times|keep asking|(?:so many|too many|a lot of) questions|waste (?:of )?time|(?:not|isn't|isnt|doesn't|doesnt) work(?:ing)?|(?:you|"
-    r"this|bot|thing|demo)(?:'re| are|'s| is) (?:so |too |really |very )?slow|for (?:god|heaven|pete)'?s sake|come on)\b",
+    r"i(?:'ve| have)? (?:already|just) (?:told|said|gave|given)|how many times|keep asking|(?:so many|too many|a lot of) questions|waste (?:of )?time|(?:not|isn't|isnt|doesn't|doesnt) work(?:ing)?|"
+    r"(?:you|this|bot|thing|demo)(?:'re| are|'s| is) (?:so |too |really |very )?slow|for (?:god|heaven|pete)'?s sake|come on)\b",
     re.IGNORECASE,
 )
 
 _LOSS = re.compile(
-    r"\b(?:passed away|died|dying|funeral|burial|(?:my|his|her|our) \w+(?:'s| is| just)? (?:dead|gone forever)|lost my (?:\w+ )?(?:mother|mom|mum|father|dad|brother|sister|son|daughter|husband|wife|child|"
-    r"grandmother|grandfather))\b", re.IGNORECASE
+    r"\b(?:passed away|died|dying|funeral|burial|(?:my|his|her|our) \w+(?:'s| is| just)? (?:dead|gone forever)|"
+    r"lost my (?:\w+ )?(?:mother|mom|mum|father|dad|brother|sister|son|daughter|husband|wife|child|grandmother|grandfather))\b", re.IGNORECASE
 )
 _ILL = re.compile(r"\b(?:in (?:the )?hospital|very (?:sick|ill)|surgery|operation|cancer|had an accident|medicine for|lost (?:her|his|their|my) (?:job|house|home)|flood|earthquake|hurricane)\b", re.IGNORECASE)
 _JOY = re.compile(r"\b(?:birthday|wedding|graduat\w+|new baby|anniversary|getting married|engaged)\b", re.IGNORECASE)
 _PRAISE = re.compile(
-    r"\b(?:you're|you are|ur) (?:the best|a star|a (?:life ?saver|legend|gem|angel)|great|awesome|amazing|wonderful|brilliant|fantastic)\b|\byou rock\b|\b(?:great|good|excellent|amazing|fantastic|lovely|"
-    r"wonderful) (?:service|job|work|help)\b|"
-    r"\b(?:well|nicely) done\b|\b(?:much appreciated|i appreciate (?:it|that|this|your))\b|\bthat was (?:quick|easy|fast|great|painless)\b", re.IGNORECASE
+    r"\b(?:you're|you are|ur) (?:the best|a star|a (?:life ?saver|legend|gem|angel)|great|awesome|amazing|wonderful|brilliant|fantastic)\b|\byou rock\b|"
+    r"\b(?:great|good|excellent|amazing|fantastic|lovely|wonderful) (?:service|job|work|help)\b|\b(?:well|nicely) done\b|\b(?:much appreciated|i appreciate (?:it|that|this|your))\b|"
+    r"\bthat was (?:quick|easy|fast|great|painless)\b", re.IGNORECASE
 )
 _BLESS = re.compile(r"\bgod bless\b|\bbless you\b|\b(?:you're|you are) (?:very |so |too )?(?:kind|sweet|helpful|nice|lovely)\b", re.IGNORECASE)
 

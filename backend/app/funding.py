@@ -33,8 +33,8 @@ PAYS_BY_BANK = re.compile(
 )
 # "Is that coming out of my checking account?" asks where it comes from, and chooses nothing.
 ASKS_FROM_WHERE = re.compile(
-    r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|\b(?:which|what) (?:account|"
-    r"pocket)\b[^.!]*\?|\bwhere (?:does|is|will) (?:it|that|the money|this) com(?:e|ing) from\b",
+    r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|"
+    r"\b(?:which|what) (?:account|pocket)\b[^.!]*\?|\bwhere (?:does|is|will) (?:it|that|the money|this) com(?:e|ing) from\b",
     re.IGNORECASE,
 )
 NAMES_BALANCE = re.compile(r"\b(?:from|use|with|out of) (?:my|the) (?:dollar )?balance\b", re.IGNORECASE)

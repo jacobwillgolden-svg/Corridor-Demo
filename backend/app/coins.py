@@ -43,20 +43,20 @@ DOLLARS = re.compile(r"\$|\b(?:dollars?|usd|bucks|cash|grand)\b", re.IGNORECASE)
 ADDRESS = re.compile(r"\b(?:0x[0-9a-f]{6,}|bc1[a-z0-9]{6,})\b|\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{26,64}\b", re.IGNORECASE)
 PHRASE = re.compile(r"\b(?:seed|recovery|secret|backup|mnemonic) (?:phrase|words)\b|\bprivate keys?\b", re.IGNORECASE)
 ADVICE = re.compile(
-    r"\bshould i (?:buy|sell|hold|swap|get|wait|invest)\b|\b(?:good|right|best|bad) (?:time|moment|investment|buy|bet)\b|\b(?:go|going|goes) (?:up|down)\b|"
+    r"\bshould i(?: (?:buy|sell|hold|swap|get|wait|invest)\b|\W*$)|\b(?:good|right|best|bad) (?:time|moment|investment|buy|bet)\b|\b(?:go|going|goes) (?:up|down)\b|"
     r"\bworth (?:buying|selling|holding)\b|\bpredict\w*\b|\bto the moon\b|\bwill (?:it|bitcoin|btc|eth\w*|the price) (?:rise|fall|drop|crash|recover|climb)\b",
     re.IGNORECASE,
 )
 BALANCE = re.compile(
-    r"(?<!not my )(?<!from my )(?<!use my )(?<!of my )(?<!using my )(?<!half my )(?<!all my )(?<!whole )(?<!entire )(?<!rest of my )\bbalances?\b|\bwhat(?:'s| is| do i have) left\b|\bhow much(?:'s|"
-    r" is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|"
-    r"own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|"
-    r"\b(?:my|the) (?:holdings|portfolio|wallet)\b|\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there))\b",
+    r"(?<!not my )(?<!from my )(?<!use my )(?<!of my )(?<!using my )(?<!half my )(?<!all my )(?<!whole )(?<!entire )(?<!rest of my )\bbalances?\b|\bwhat(?:'s| is| do i have) left\b|"
+    r"\bwhich (?:ones? |coins? )?do i (?:have|own|hold)\b|\bhow much(?:'s| is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|"
+    r"\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|\b(?:my|the) (?:holdings|portfolio|wallet)\b|"
+    r"\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there))\b",
     re.IGNORECASE,
 )
 CONTACTS = re.compile(
-    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwho(?:'s| is| do i have) saved\b|\b(?:is|are|do i have|"
-    r"have i got) [^\W\d_]+(?: [^\W\d_]+)? (?:already )?(?:saved|in my contacts|on my list)\b|\b(?:do|have) you (?:have |got )(?:her|him|them|[^\W\d_]+) saved\b",
+    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwho(?:'s| is| do i have) saved\b|"
+    r"\b(?:is|are|do i have|have i got) [^\W\d_]+(?: [^\W\d_]+)? (?:already )?(?:saved|in my contacts|on my list)\b|\b(?:do|have) you (?:have |got )(?:her|him|them|[^\W\d_]+) saved\b",
     re.IGNORECASE,
 )
 # A question about networks. "Send it on Base" isn't one: that's a request, and the money rules hear it.

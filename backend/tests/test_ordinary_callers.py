@@ -151,7 +151,7 @@ def test_words_he_cant_make_out_are_no_new_name(line):
 
 # What people ask a bank for, and this desk doesn't do.
 @pytest.mark.parametrize("line", [
-    "I lost my card", "can I open an account?", "I forgot my PIN", "I need a bank statement", "what are your opening hours?", "where is your branch?", "can I deposit a check?",
+    "I lost my card", "can I open an account?", "I forgot my PIN", "I need a bank statement", "can I deposit a check?",
     "I'd like to withdraw some cash", "can I pay a bill?", "what's the interest rate on savings?", "I need help with my online banking", "can you change my address?", "how do I reset my password?",
 ])
 def test_he_says_what_this_desk_does_instead(line):

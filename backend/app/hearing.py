@@ -83,18 +83,18 @@ def without_idioms(text: str) -> str:
 
 # About money that has gone out, or come in, before.
 _NEW_ONE = re.compile(
-    r"\b(?:send|transfer|wire|pay) (?:another|the same|more|\$?\d|it again|again)\b|\b(?:and|then|now|also|but) (?:please )?(?:send|transfer|wire)\b|\bi(?:'d| would)? (?:want|need|like) to (?:send|transfer|"
-    r"wire|pay)\b", re.IGNORECASE
+    r"\b(?:send|transfer|wire|pay) (?:another|the same|more|\$?\d|it again|again)\b|\b(?:and|then|now|also|but) (?:please )?(?:send|transfer|wire)\b|"
+    r"\bi(?:'d| would)? (?:want|need|like) to (?:send|transfer|wire|pay)\b", re.IGNORECASE
 )
 _ARRIVED = re.compile(
     r"\b(?:did|didn't|has|hasn't|have|haven't|is|isn't|was|wasn't)\b(?! (?:\w+ ){0,3}(?:going to|gonna|able to|about to)\b)[^.?!]*\b(?:arrived?|get there|go(?:ne)? through|went through|come (?:in|through)|"
-    r"came (?:in|through)|landed?|reach(?:ed)?|(?:got|get) (?:it|there|paid|(?:the|my|that|any)\b[^.?!]{0,20}?\b(?:money|cash|dollars|bucks|payment|transfer))|"
-    r"received?|been (?:sent|delivered|received|paid)|there yet)\b|\bnever (?:arrived|came|got (?:it|there)|reached|showed up)\b",
+    r"came (?:in|through)|landed?|reach(?:ed)?|(?:got|get) (?:it|there|paid|(?:the|my|that|any)\b[^.?!]{0,20}?\b(?:money|cash|dollars|bucks|payment|transfer))|received?|been (?:sent|delivered|received|paid)|"
+    r"there yet)\b|\bnever (?:arrived|came|got (?:it|there)|reached|showed up)\b",
     re.IGNORECASE,
 )
 _IS_IT_SENT = re.compile(
-    r"\b(?:is|was|has) (?:it|that|this|everything|(?:the|my) (?:money|transfer|payment)) (?:already |really |all |been )*(?:sent|gone|through|paid|out)\b|\bdid (?:you|u) (?:already |really )?(?:send|"
-    r"do) (?:it|that|this|two|both)\b", re.IGNORECASE
+    r"\b(?:is|was|has) (?:it|that|this|everything|(?:the|my) (?:money|transfer|payment)) (?:already |really |all |been )*(?:sent|gone|through|paid|out)\b|"
+    r"\bdid (?:you|u) (?:already |really )?(?:send|do) (?:it|that|this|two|both)\b", re.IGNORECASE
 )
 _WANTS_BACK = re.compile(rf"\b(?:want|get|give|need|have)\b(?: me)? (?:my |the |that |all )*(?:money|cash|it|that|\$?{_NUM}(?: dollars| bucks)?) (?:back|returned|refunded)\b", re.IGNORECASE)
 _THE_ONE_TO = re.compile(r"^\W*(?:it's |its |just )?the (?:one|payment|transfer) (?:to|for|from|i) \w+|\bwho did (?:it|that|the (?:payment|money|transfer)) go to\b", re.IGNORECASE)

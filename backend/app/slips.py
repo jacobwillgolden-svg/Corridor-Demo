@@ -18,12 +18,10 @@ AT_MOST = 2  # Warnings in one breath. The worst come first.
 
 _PRESSED = re.compile(
     r"\b(?:gift cards?\b(?!.*\b(?:birthday|christmas|wedding|present|graduation|anniversary))|bail|jail(?:ed)?|prison|ransom|warrant|arrest(?:ed)?|lottery|sweepstakes|safe account|secure account|tech support|"
-    r"(?:my|your|the) (?:computer|phone|laptop|account) (?:is|was|has been|has|got) (?:infected|hacked|a virus|blocked|locked|compromised)|"
-    r"(?:pay|send|fee)\b.{0,30}\b(?:unlock|release|claim|collect)|(?:my|your|the|a) (?:prize|winnings|inheritance)|"
-    r"promis\w+ .{0,30}(?:percent|%|returns?|profits?)|\d+ ?(?:percent|%) (?:a|per|every) (?:day|week|month)|"
+    r"(?:my|your|the) (?:computer|phone|laptop|account) (?:is|was|has been|has|got) (?:infected|hacked|a virus|blocked|locked|compromised)|(?:pay|send|fee)\b.{0,30}\b(?:unlock|release|claim|collect)|"
+    r"(?:my|your|the|a) (?:prize|winnings|inheritance)|promis\w+ .{0,30}(?:percent|%|returns?|profits?)|\d+ ?(?:percent|%) (?:a|per|every) (?:day|week|month)|"
     r"the (?:irs|police|fbi|bank|tax office) (?:called|told|said|says|asked|wants|needs)|from the (?:irs|police|fbi|tax office)|"
-    r"(?:guaranteed|double|triple) (?:my |your |the )?(?:returns?|profits?|money|bitcoin|coins?)|"
-    r"(?:met|know) (?:him|her|them) (?:online|on (?:an app|the internet|facebook|instagram|tinder|whatsapp|telegram))|"
+    r"(?:guaranteed|double|triple) (?:my |your |the )?(?:returns?|profits?|money|bitcoin|coins?)|(?:met|know) (?:him|her|them) (?:online|on (?:an app|the internet|facebook|instagram|tinder|whatsapp|telegram))|"
     r"(?:told|asked|said|says|begged) (?:me )?(?:not to|don't|never to) tell|keep (?:it|this) (?:a )?secret|"
     r"(?:he|she|they|someone|somebody|a man|a woman|the caller) (?:says|said|told me) (?:it's|it is|that it's|to) (?:urgent|hurry|be quick)|"
     # Somebody they have only met online.

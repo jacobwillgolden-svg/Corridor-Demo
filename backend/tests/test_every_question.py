@@ -6,14 +6,14 @@ answer it: "what for?", "my old number or my new one?", "back home", "the usual"
 
 import pytest
 
-from app import chat, coins
-from app.config import AFTER_NO, CLEAR_YES, GOODBYE, LIMITS, OVER_LIMIT
+from app import chat, coin_script, coins
+from app.config import AFTER_NO, CLEAR_YES, ENGLISH, GOODBYE, LIMITS, OVER_LIMIT
 from app.script import (
-    ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BOTH_AGAIN,
-    BOTH_ONCE_MORE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_SEE_IT, DOLLARS, EXACT, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
-    NO_DOMESTIC, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
-    ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THIS_ONE_FIRST,
-    THEIR_OWN_MONEY, TO_MYSELF, TO_YOURSELF, TYPE_THEM, WHAT_NEXT, WHICH_IS_THAT, WHY_A_LIMIT, WHY_A_NAME, WHY_AN_ID, WHY_HOW_MUCH, WHY_THE_FEE, WHY_WHERE, YOUR_CARD,
+    ALL_OF_THE_NAME, ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BOTH_AGAIN,
+    BOTH_ONCE_MORE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
+    NO_DOMESTIC, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_ME, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
+    ONLY_HERE, ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PAID_FROM, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THIS_ONE_FIRST,
+    THEIR_OWN_MONEY, TO_MYSELF, TO_YOURSELF, TYPE_AWAY, TYPE_THEM, WHAT_NEXT, WHICH_IS_THAT, WHICH_PAYMENT, WHY_A_LIMIT, WHY_A_NAME, WHY_A_PERSON, WHY_AN_ID, WHY_HOW_MUCH, WHY_THE_FEE, WHY_WHERE, YOUR_CARD,
 )
 from tests.test_corrections import _call as _known_call
 
@@ -164,6 +164,40 @@ def test_when_it_is_more_than_there_is(reply, answer):
 def test_when_it_is_sent(reply, answer):
     said, sent = _call(ID, TO_MARIA, "yes", reply)
     assert said[-1].startswith(answer) and len(sent) == 1
+
+
+# "Who's calling?"
+@pytest.mark.parametrize("reply, answer", [
+    ("who is this?", chat.THIS_DESK), ("I have a problem", LISTENING), ("I got a text saying my payment failed", LOOK_UP_LATER), ("someone called me from this number", NOT_ME), ("can you call me back?", CANT_RING),
+    ("where are you located?", ONLY_HERE), ("are you open on sundays?", ONLY_HERE), ("what are your opening hours?", ONLY_HERE), ("where is your branch?", ONLY_HERE), ("do you speak Spanish?", ENGLISH), ("I'm deaf, can I type?", TYPE_AWAY), ("do you do cash?", PAID_FROM), ("2 bitcoin to Maria", "Got it, 2 bitcoin to Maria."),
+])
+def test_when_he_asks_who_is_calling(reply, answer):
+    assert last(reply).startswith(answer) and ("customer ID" in last(reply) or answer == LISTENING)
+
+
+# Coins: "How much?", "Which coin?", "Who is it for?"
+@pytest.mark.parametrize("before, reply, answer", [
+    ("I want to buy bitcoin", "what can I afford?", "You have $3,000."), ("I want to buy bitcoin", "is now a good time?", coin_script.NO_PICKS), ("I want to buy bitcoin", "500 euros", DOLLARS), ("I want to buy bitcoin", "why?", WHY_HOW_MUCH),
+    ("I want to buy bitcoin", "no, I want to send it", "Got it, bitcoin."), ("send some crypto to Maria", "whatever", coin_script.YOURS_TO_PICK), ("send some crypto to Maria", "which do I have?", "You have $3,000"),
+    ("send some crypto to Maria", "the first one", "How much?"), ("send 100 USDC", "to my own wallet", TO_YOURSELF), ("send 100 USDC", "to my ledger", TO_YOURSELF), ("send 100 USDC", "can I give you an address?", coin_script.NO_ADDRESSES),
+])
+def test_when_he_asks_about_coins(before, reply, answer):
+    assert last(ID, before, reply).startswith(answer)
+
+
+# "And their last name?" "Do you have its number?" "Shall I hand you over?"
+@pytest.mark.parametrize("before, reply, answer", [
+    ("send 100 dollars to Maria in Panama", "she's saved", ALL_OF_THE_NAME), ("send 100 dollars to Maria in Panama", "the Maria I always send to", ALL_OF_THE_NAME), ("send 100 dollars to Maria in Panama", "the one from last time", ALL_OF_THE_NAME),
+    ("send 100 dollars to Maria in Panama", "married or maiden?", AS_ON_THEIR_ID), ("where is my payment?", "where do I find it?", WHICH_PAYMENT), ("where is my payment?", "24-018", "Payment PAY-24018 is in transit"),
+    ("where is my payment?", "180 dollars to Maria", LOOK_IT_UP), ("where is my payment?", "hello?", "Hello. I need the payment's number"),
+])
+def test_when_he_asks_for_the_rest(before, reply, answer):
+    assert last(ID, before, reply).startswith(answer)
+
+
+@pytest.mark.parametrize("reply, answer", [("what hold?", WHY_A_PERSON), ("since when?", WHY_A_PERSON), ("what do I do?", WHY_A_PERSON), ("fine", "This is where a person would take over."), ("hello?", f"Hello. {HOLD_AGAIN}")])
+def test_when_a_person_has_to_look(reply, answer):
+    assert last("customer 1003 phone 7731", reply).startswith(answer)
 
 
 # And what a careful clerk would hear at once.

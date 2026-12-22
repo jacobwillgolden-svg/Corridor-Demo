@@ -87,7 +87,8 @@ _NOT_THE_SAME = re.compile(
 _SAYS_NAME = re.compile(rf"\b(?i:i'm|i am|im|this is|it's|my name is|my name's|name's)\s+(?i:actually |now |just |really )*({_NAME})(?:\s+{_NAME})?(\s+(?i:here now|speaking now|on now|here|now|speaking|instead))?|^\W*(?:(?i:hi|hello|hey|yes|oh|so|there)\b[\s,]*)*({_NAME}) (?i:here|speaking)( now)?\b")
 _NOT_NAMED = {"I", "It", "This", "Panama", "Colombia", "India", "Nigeria", "Sorry", "Not", "Sure", "Ready", "Done", "Fine", "Good", "Okay", "Here", "Just", "Sending", "Calling", "Looking", "Trying", "American", "Going", "Actually", "Now", "Yes", "No"}
 _ABOUT_THEM = re.compile(  # A question about another customer, or money for one, and not "I'm customer 1004".
-    r"\b(?:check|look(?:ing)? (?:up|at|into)|see|tell me|show me|about|does|did|has|how much (?:does|is in)|whose|who is|who's|is there|do you (?:have|know)|info\w*|details|send|sending|transfer|pay|wire|give|move)\b[^.?!]{0,50}$", re.IGNORECASE
+    r"\b(?:check|look(?:ing)? (?:up|at|into)|see|tell me|show me|about|does|did|has|how much (?:does|is in)|whose|who is|who's|is there|do you (?:have|know)|info\w*|details|send|sending|transfer|pay|wire|give|"
+    r"move)\b[^.?!]{0,50}$", re.IGNORECASE
 )
 _I_AM_ONE = re.compile(r"\b(?:i'm|im|i am|i meant|i mean|this is|it's|mine|my|use|wrong|switch|open|log|sorry|actually|not)\b[^.?!]{0,30}$", re.IGNORECASE)
 _I_AM_CUSTOMER = re.compile(r"\b(?:i'm|i am|im|this is|new|next|now) customer (?:number |id |no\.? )?([\w-]+)", re.IGNORECASE)
