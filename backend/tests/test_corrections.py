@@ -18,7 +18,7 @@ def a_full_account(monkeypatch):
 
 
 def _call(*turns, known=True):
-    """One whole call with the script: what he said, and what was sent."""
+    """One whole call with the script: what he said, and what was sent. The guard has to let every answer through."""
     call = register_call("corrections")
     messages, said = [{"role": "assistant", "content": HELLO}], []
     try:
@@ -28,6 +28,8 @@ def _call(*turns, known=True):
             for _ in range(8):
                 step = answer({"messages": messages})
                 if step.get("content") is not None:
+                    call.guard.new_turn()
+                    assert not (call.guard.say(step["content"])[1] or call.guard.end()[1]), step["content"]
                     call.policy.record_agent_speech(step["content"])
                     call.policy.mark_readback_played()
                     messages.append({"role": "assistant", "content": step["content"]})

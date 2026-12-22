@@ -13,7 +13,7 @@ import {
 import { HeroStage, type ClerkMood, type HeroHandle } from "./HeroStage";
 import { asClosed, startCall, type Call, type CallState, type Closed, type Ending, type Mode } from "./live";
 import { MoneyGlobe, type MoneyGlobeHandle } from "./moneyglobe/MoneyGlobe";
-import { afterTool, NO_TRIP, type Trip } from "./moneyglobe/drive";
+import { afterTool, NO_TRIP, takenBack, type Trip } from "./moneyglobe/drive";
 import { CallLedger } from "./sections/CallLedger";
 import { Footer } from "./sections/Footer";
 import { HowItWorks } from "./sections/HowItWorks";
@@ -331,6 +331,12 @@ export default function App() {
             const at = ++count.current;
             setDecisions((prev) => [...prev, { ...decisionFromTool(event), at }]);
             setTrip((before) => afterTool(before, event));
+          },
+          dropped: () => {
+            setQuote(null);
+            setReady(null);
+            setOffered(false);
+            setTrip(takenBack);
           },
           stopped: (text, why) => {
             heroRef.current?.shred();

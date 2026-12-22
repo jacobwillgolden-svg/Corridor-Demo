@@ -29,11 +29,14 @@ class Ears:
         self._words: asyncio.Task[str] | None = None
         self._before: asyncio.Task[str] | None = None
         self._late = LATE_SECONDS
+        self._timeouts = 0
 
     def hear(self, pcm: bytes) -> None:
         if not EARS_URL:
             return
         if self._words is None:
+            if self._timeouts >= 2:
+                return
             self._sound = asyncio.Queue()
             self._words = asyncio.create_task(self._listen(self._sound, self._before))
         self._sound.put_nowait(pcm)
@@ -43,12 +46,18 @@ class Ears:
         self._late = LATE_YES_SECONDS if may_send_money else LATE_SECONDS
         words, self._words = self._words, None
         if words is None:
+            # After two timeouts use the full recording immediately for one utterance.
+            # Once it's complete, try streaming again on the next one.
+            self._timeouts = 0
             return None
         self._before = words
         self._sound.put_nowait(None)
         try:
-            return await asyncio.wait_for(words, timeout=EARS_SECONDS)
+            text = await asyncio.wait_for(words, timeout=EARS_SECONDS)
+            self._timeouts = 0
+            return text
         except Exception as exc:
+            self._timeouts = self._timeouts + 1 if isinstance(exc, TimeoutError) else 0
             log.warning("streaming speech to text failed: %s", type(exc).__name__)
             return None
 

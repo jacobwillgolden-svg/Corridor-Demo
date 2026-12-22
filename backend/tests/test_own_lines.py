@@ -334,3 +334,24 @@ def test_lines_of_the_live_model_that_were_stopped_though_fine():
     ):
         assert quoted.problem(line) is None, line
         assert SpokenClaimsGuard().problem(line) is None, line
+
+
+@pytest.mark.parametrize(
+    "turns, line",
+    [
+        (("I want to send 50 USDT",), "the fee is $1.00"),  # One USDT is about a dollar too.
+        (("Send 50 dollars to Maria Gonzalez in Panama", "yes", "Send 20 dollars to my son in Texas"), "within the United States"),
+    ],
+)
+def test_true_lines_that_were_once_stopped(turns, line):
+    from tests.test_corrections import _call
+
+    assert line in _call(*turns)[0][-1]
+
+
+@pytest.mark.parametrize("line", ["The fee is $2.00, and it takes about 2 minutes.", "There's no fee.", "One USDT costs $2.00."])
+def test_a_wrong_fee_on_usdt_is_still_stopped(line):
+    guard = SpokenClaimsGuard()
+    guard.learned({"allowed": True, "kind": "send_coin", "coin": "USDT", "coin_amount": 50, "amount_usd": 49.95, "fee_usd": 1.0, "rate": 0.999, "receive_amount": 49.95, "eta_minutes": 2})
+    assert guard.problem("The fee is $1.00, and it takes about 2 minutes.") is None
+    assert guard.problem(line)

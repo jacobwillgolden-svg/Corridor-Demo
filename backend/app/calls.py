@@ -11,9 +11,9 @@ from typing import Any
 
 from app.adapters import MemoryCRMAdapter, MemoryPaymentsAdapter
 from app import countries
-from app.coins import ACTIONS, SWAPS
+from app.coins import ACTIONS, SEND, SWAPS
 from app.funding import how_long
-from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED
+from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED, WHICH_COUNTRY
 from app.guard import Guard
 from app.policy import PolicyEngine
 from app.tools import run_tool
@@ -94,10 +94,16 @@ class CallState:
     lock: threading.RLock = field(default_factory=threading.RLock)
     told_pick: bool = False  # He has said that he compared the ways.
 
-    def record_caller(self, text: str) -> None:
+    def record_caller(self, text: str) -> bool:
+        """True when what they said takes back the quote he had, so the page can put it away too."""
         self.caller_turns.append(text)
+        quoted = bool(self.policy.current_quote or self.policy.open_quotes)  # One from before the ID is still on the page.
         self.policy.record_caller_turn(text)
+        dropped = quoted and not (self.policy.current_quote or self.policy.open_quotes)
+        if dropped:
+            self.guard.claims.discard_quote()
         self.guard.hear(text)
+        return dropped
 
     def transfers(self) -> list[dict[str, Any]]:
         return [dict(item) for item in self.payments._transfers.values()]
@@ -148,6 +154,8 @@ def _same_transfer(old: Any, new: Any) -> bool:
 STILL_TALKING = "the caller is still talking"
 SETTLE_SECONDS = 2.5  # How long a yes waits to learn whether the sound after it was words, or only a noise in the room.
 NO_AMOUNT = "the caller hasn't said an amount; ask how much"
+NO_DESTINATION = "the caller hasn't given that destination; ask which country"
+NOT_COINS = "the caller asked for dollars, not coins; get a dollar quote for the country they named"
 NO_NAME = "the caller hasn't said that name; ask what the recipient's name is, and don't suggest one"
 NOT_DOLLARS = "the caller said coins, not dollars; get a quote for the coin they named"
 _ASK_AGAIN = {
@@ -180,6 +188,8 @@ def last_word(name: str, result: dict[str, Any], readback: str = "") -> str:
             return str(result["recipient_question"])
         if result.get("reason") == countries.REFUSAL:
             return str(result["explanation"])
+        if result.get("reason") == NO_DESTINATION:
+            return WHICH_COUNTRY
         if result.get("reason") == "over limit":
             return over_limit(result, result.get("kind") in SWAPS)
         if result.get("offer"):
@@ -229,13 +239,19 @@ def run_payment_tool(session_id: str | None, name: str, args: dict[str, Any]) ->
         if state.ending and state.ending.line:
             return {"allowed": False, "policy": "refused", "reason": "this turn is over", "stage": state.policy.stage}
         payload = args if isinstance(args, dict) else {}
+        dollar_quote = name == "get_quote" and not payload.get("coin") and payload.get("kind") not in ACTIONS
         before = state.policy.prepared
         if name == "confirm_transfer" and state.talking():
             result = {"allowed": False, "policy": "refused", "reason": STILL_TALKING, "stage": state.policy.stage}
         elif name == "get_quote" and state.caller_turns and not state.policy.said_an_amount():
             result = {"allowed": False, "policy": "refused", "reason": NO_AMOUNT, "stage": state.policy.stage}
-        elif name == "get_quote" and not payload.get("coin") and payload.get("kind") not in ACTIONS and state.policy.said_coins():
+        elif name == "get_quote" and payload.get("kind") == SEND and state.policy.about == "dollars":
+            reason = NOT_COINS if state.policy.country_said() else NO_DESTINATION
+            result = {"allowed": False, "policy": "refused", "reason": reason, "stage": state.policy.stage}
+        elif dollar_quote and state.policy.said_coins():
             result = {"allowed": False, "policy": "refused", "reason": NOT_DOLLARS, "stage": state.policy.stage}
+        elif dollar_quote and state.caller_turns and not state.policy.said_destination(str(payload.get("destination") or "")):
+            result = {"allowed": False, "policy": "refused", "reason": NO_DESTINATION, "stage": state.policy.stage}
         elif name == "prepare_transfer" and state.caller_turns and state.policy.verified and _names_nobody_said(state.policy, payload):
             result = {"allowed": False, "policy": "refused", "reason": NO_NAME, "stage": state.policy.stage}
             relation = state.policy.recipient_relation()

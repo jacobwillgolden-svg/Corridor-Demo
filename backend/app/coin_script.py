@@ -46,16 +46,16 @@ def hear(desk: Desk, text: str) -> None:
             text = f"swap {text}"
     if desk.action == SWAP and _still_swapping(desk, text):
         return
-    asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line
+    asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
     said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
     if desk.quote and desk.says_yes():
         return
     first = not desk.coin_on
     if first:
-        meant = said.action == SEND or not said.action and coins.contact(desk.name, desk.contacts)
-        carried = (desk.amount, desk.name) if meant else (None, "")  # "Pay her in USDC instead."
+        meant = said.action == SEND or not said.action and bool(desk.name)  # Only a send has somebody to go to.
+        carried = (desk.amount, desk.name, SEND) if meant else (None, "", "")  # "Pay her in USDC instead."
         desk._clear()
-        desk.amount, desk.name = carried
+        desk.amount, desk.name, desk.action = carried
         desk.coin_on = True
     if coins.ADDRESS.search(text):
         desk.coin_note = NO_ADDRESSES
@@ -110,7 +110,7 @@ def _swap_amount(desk: Desk, text: str, said: coins.Said) -> None:
 
 def _still_swapping(desk: Desk, text: str) -> bool:
     """"Make it 0.02", while one coin is being swapped for another."""
-    said = coins.read(text, at_work=True, bare=desk.asked == ASK_HOW_MUCH)
+    said = coins.read(text, at_work=True, bare=desk.asked == ASK_HOW_MUCH or desk.declined)
     if said.two_coins or said.action not in ("", SWAP) and (said.coins or said.action == SEND) or not set(said.coins) <= {desk.from_coin, desk.coin}:
         return False
     if said.coins or said.usd is not None or said.share or said.amount is not None:

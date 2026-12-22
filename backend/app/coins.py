@@ -90,6 +90,72 @@ _SENDS = re.compile(r"\b(?:send\w*|transfer\w*|pay|wire|give|move)\b", re.IGNORE
 _FOR = re.compile(r"\b(?:into|to|for|in)\b", re.IGNORECASE)
 
 
+def without_the_refused(text: str) -> str:
+    """"Not USDT, dollars" is about dollars."""
+    text = re.sub(
+        rf"\b(?:not|no|instead of|rather than|don't (?:want|need)|do not (?:want|need)) (?:to (?:send|use) )?(?:the |any |my )?(?:{_ANY}|crypto|coins?)\b",
+        " ", (text or "").replace("\u2019", "'"), flags=re.IGNORECASE,
+    )
+    return re.sub(rf"\bi(?:'ve got| have| have got) (?:some |a little |a lot of )?(?:{_ANY}|crypto|coins?),? but\b", " ", text, flags=re.IGNORECASE)
+
+
+_TO_DOLLARS = re.compile(
+    r"\b(?:switch|change|back) (?:it |that |this )?(?:in)?to (?:us )?dollars\b|\bdollars (?:instead|rather)\b|\bmeant (?:to send )?(?:in |us )?dollars\b|"
+    r"\b(?:regular|real|actual|plain|normal) dollars\b|\b(?:wants?|prefers?|needs?|in|as) cash\b|\bcash instead\b|"
+    r"^\W*(?:(?:no|actually|wait|sorry|just|make it|send it|i (?:want|said|mean))\W+)*(?:in |use )?(?:us )?dollars\W*(?:please\W*)?$",
+    re.IGNORECASE,
+)
+_SO_MANY_DOLLARS = re.compile(rf"\$?(?:\d[\d,.]*|(?:{_NUMBER}[\s-]+)*{_NUMBER})\s*(?:dollars?|bucks|usd)\b", re.IGNORECASE)
+_COIN_NO_DOLLARS = re.compile(rf"\b(?:{_ANY})\b.*\b(?:no|wait|actually|sorry|i meant?)\W+(?:in |us |regular )*dollars\W*$", re.IGNORECASE)  # "50 USDT, no, dollars."
+_THE_DOLLARS = re.compile(  # "Go ahead and send the 50 dollars" goes on with what he read out.
+    rf"\bgo ahead\b|\b(?:the|that|those|my) \$?(?:\d[\d,.]*|(?:{_NUMBER}[\s-]+)*{_NUMBER}) ?(?:dollars?|bucks|usd)?\b", re.IGNORECASE
+)
+_HOW_MUCH = re.compile(r"\bhow (?:much|many)\b|\bamount\b", re.IGNORECASE)
+
+
+def _last_question(line: str) -> str:
+    return (re.findall(r"[^.?!]*\?", line or "") or [""])[-1]
+
+
+def said_dollars_after_all(text: str) -> bool:
+    """"50 USDT, no, dollars.\""""
+    return bool(_COIN_NO_DOLLARS.search(text or ""))
+
+
+def to_dollars(text: str) -> bool:
+    """Dollars in the place of the coins, not only an amount in dollars: "60 dollars instead" is that much of the coin."""
+    text = (text or "").replace("\u2019", "'")
+    bare = without_the_refused(text)
+    return bool(said_dollars_after_all(text) or _TO_DOLLARS.search(_SO_MANY_DOLLARS.sub(" ", bare)) or bare != text and DOLLARS.search(bare) and not talk(bare))
+
+
+def dollar_send(text: str, at_work: bool = False, line: str = "", country: str = "", swapping: bool = False) -> bool:
+    """They ask to send dollars. `at_work`: coins are being sent, so "50 dollars", to his "How much?", is only what they're worth.
+    `country`: one we send to, so "send 250 to Panama" is about dollars. Coins go to a person, wherever they are.
+    `swapping`: nobody is sent anything, so only asking for that makes a transfer of it."""
+    bare = without_the_refused(text)
+    if said_dollars_after_all(text) and not swapping:
+        return True
+    named = DOLLARS.search(bare) or country and _SENDS.search(bare) and extract_numbers(bare)
+    if not named or talk(bare) or re.search(r"\b(?:worth|fees?|costs?|buy|sell)\b|\bof (?:it|that|them|those)\b", bare, re.IGNORECASE):
+        return False
+    asks = bool(country or _SENDS.search(bare))
+    if not at_work:
+        return True
+    if swapping:
+        return asks
+    if not country and (_THE_DOLLARS.search(bare) or "?" in bare and re.search(r"\balso\b|\btoo\b", bare, re.IGNORECASE)):
+        return False
+    return to_dollars(text) or asks and not _HOW_MUCH.search(_last_question(line))
+
+
+def asked_for(text: str, line: str = "") -> bool:
+    """They ask for coins, or say yes to them. "What's bitcoin worth?" doesn't."""
+    if talk(without_the_refused(text)):
+        return not ("?" in text and (PRICE.search(text) or ADVICE.search(text)) or PHRASE.search(text))
+    return bool(re.match(r"\W*(?:yes|yeah|yep|yup|sure|ok|okay|please)\b", text, re.IGNORECASE)) and talk(_last_question(line))
+
+
 def which(text: str) -> list[str]:
     """The coins a text names, in order."""
     found = []

@@ -480,6 +480,19 @@ class SpokenClaimsGuard:
         self.coin: tuple[str, float] | None = None  # The coin on this call, and how much of it.
         self.gives: tuple[str, float] | None = None  # The coin that goes out, when it's swapped for that one.
 
+    def discard_quote(self) -> None:
+        """Keep account and payment lookup facts, but stop vouching for the abandoned transfer.
+        The amount the caller gave stays theirs: "Which country should the 250 dollars go to?"."""
+        said = extract_numbers(self.all_heard)
+        kept = [fact.value for fact in self.facts if fact.kind == "send_amount" and any(close_enough(fact.value, number) for number in said)]
+        self.facts = [fact for fact in self.facts if fact.kind == "limit"]
+        self.coin = self.gives = self.rate = None
+        self.destination = self.recipient = ""
+        self.names.pop("transfer", None)
+        self.our_words.clear()
+        self.caller_send = kept
+        self.heard = {"places": "", "names": ""}
+
     def learned(self, result: Any) -> None:
         if not isinstance(result, dict):
             return
@@ -644,7 +657,8 @@ class SpokenClaimsGuard:
             priced = any(abs(item["value"] - COINS[coin]["price_usd"]) < 0.01 for coin in named)
             has = "USD" in self.held and abs(self.held["USD"] - item["value"]) < 0.01 and _HELD.search(text)
             smallest = abs(item["value"] - LEAST_COIN_USD) < 0.01 and re.search(r"\b(?:smallest|least|minimum)\b", text, re.IGNORECASE)
-            if priced and not (self.coin and self.coin[1] == item["value"]) or has or smallest:
+            fee = self._matches("fee", item["value"], "USD") and re.search(r"\b(?:fees?|costs?|charges?)\b", text, re.IGNORECASE)
+            if priced and not fee and not (self.coin and self.coin[1] == item["value"]) or has or smallest:  # A fee of $1.00 isn't the price of USDT.
                 text = f"{text[: item['start']].rstrip('$')}that{text[item['end'] :]}"
             elif re.search(r"\byou(?:'ve| have)\W+$|\bbalance is\W+$", text[: item["start"]], re.IGNORECASE) and self.held and not self._matches("send_amount", item["value"], None):
                 return "said a balance that does not match this account", text
@@ -686,7 +700,7 @@ class SpokenClaimsGuard:
         other = {item.upper() for item in re.findall(r"\bPAY-\w+", text, re.IGNORECASE)} - {self.payment_id}
         if other and self.payment_id and (_STATUS_DONE.search(text) or _STATUS_REPORT.search(text) or scan_money(text)):
             return "said a transfer status that does not match this call"
-        far = _NOT_SERVED.search(text)
+        far = _NOT_SERVED.search(text.replace(self.recipient, " ") if self.recipient else text)  # "Kenya Moore" is a person.
         if far and re.search(r"\b(?:we|I|also|you|goes|send|sends|sending|cover|serve|support)\b", text, re.IGNORECASE) and not _NOT_THERE.search(text):
             if far.group(0).lower() not in self.heard["places"] or re.search(r"\b(?:we|I)(?:'ll| can| also| do| will)* (?:send|serve|cover|support|do)\b", text, re.I):
                 return "said a country that does not match the quote on this call"
@@ -723,6 +737,7 @@ class SpokenClaimsGuard:
 
     def _names_someone_else(self, text: str) -> bool:
         """"Juan Garcia gets it", when the transfer is for Juan Perez. Not a name the caller just said."""
+        text = re.sub(r"\b(?:the )?united states\b", "there", text, flags=re.IGNORECASE)
         saved = " ".join(self.contacts).lower() if _SAVED.search(text) and not text.startswith("Please confirm") else ""
         given = re.findall(r"[^\W\d_]+", " ".join([*self.names.values(), self.all_heard, saved]))
         for name in _FIRST_NAMES.findall(text) if self.all_heard else []:  # "John. What destination?", to a caller who gave no name.

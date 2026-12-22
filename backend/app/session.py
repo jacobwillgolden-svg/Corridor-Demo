@@ -14,6 +14,7 @@ from app.config import (
     CALL_SECONDS,
     CANT_HEAR,
     ENOUGH,
+    ENGLISH,
     FAIL_LINE,
     GOODBYE,
     CALL_VOICE,
@@ -50,7 +51,8 @@ from app.limits import talk_refused, talked
 from app.manners import filthy
 from app.redaction import redact, redact_value
 from app.coins import SWAPS
-from app.script import read_call
+from app.numbers import extract_numbers
+from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, Desk, read_call, speaks_another_language
 from app.transport.protocol import AudioTransport
 
 log = logging.getLogger("corridor.session")
@@ -64,6 +66,8 @@ _ASKS_TO_SEND = re.compile(
     re.IGNORECASE,
 )
 _TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|hold on|never mind|forget it|change|wrong|instead|actually|later)\b", re.IGNORECASE)
+
+_ASKS_LANGUAGE = re.compile(r"\b(?:speak|talk in|language)\b|\b(?:spanish|hindi|english|french|portuguese|arabic|hebrew)\W*\?", re.IGNORECASE)
 
 
 # Said over him: the sounds of somebody listening, and a yes.
@@ -90,6 +94,9 @@ def _his_words(heard: str, line: str, least: int) -> int:
 def _the_callers(heard: str, line: str, left: float) -> str:
     """What was said over him, without what the microphone took from his own voice: all of it, or a few words at the start.
     He stops within half a second, so a longer start is the caller saying it after him: "send 100 dollars to Maria Lopez"."""
+    # "Last four" alone is shorter than the normal echo threshold. Keep any actual digits.
+    if re.search(r"\blast four digits of your phone\b", line, re.I):
+        heard = re.sub(r"^\s*last four\b[\s,.?!]*(?=\d|$)", "", heard, flags=re.I)
     spoken = heard.split()
     if left <= NEARLY_DONE_SECONDS:  # What it took is how his line ends: "...send it? Yes, send it."
         for end in range(min(5, len(spoken) - 1), 0, -1):
@@ -500,10 +507,13 @@ class CallSession:
                 return
             self.muted = False
             if record:
-                self.state.record_caller(caller_text)
+                dropped = self.state.record_caller(caller_text)
                 redacted = redact(caller_text)
                 self.log.add(self.call_id, "turn", {"role": "caller", "text": redacted})
                 await self.transport.send_event({"type": "you", "text": shown.words(caller_text)})
+                if dropped:
+                    await self.transport.send_event({"type": "dropped"})  # The page puts the quote away.
+                    await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
             self.speech_ended_at = stopped_at or self.clock()
             self.transcription_ms = transcription_ms
             self.agent_started_at = self.clock()
@@ -517,12 +527,21 @@ class CallSession:
                 return
             await self._state("thinking")
             before = list(self.history)
-            if self.live and self._gave_both_numbers(caller_text):
-                final = await self._from_the_script(caller_text, before)
+            if self.policy.domestic:
+                final = self._note_turn(caller_text, NO_DOMESTIC)
+            elif self.policy.objection == "change":
+                final = self._note_turn(caller_text, AFTER_NO)
+            elif self.live and self.policy.objection == "late":
+                final = self._note_turn(caller_text, SWAPPED_ALREADY if self._was_a_swap() else SENT_ALREADY)  # Too late to change.
+            elif self.live and (identity := self._identity_turn(caller_text)):
+                if identity.phone:
+                    final = await self._from_the_script(caller_text, before)
+                else:
+                    final = self._note_turn(caller_text, ASK_PHONE)
             else:
                 final = self._with_read_back(caller_text, await self._answer(caller_text))
-            if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
-                final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
+                if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
+                    final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
             sent = self._just_sent()
             await self._emit_tools()
             passed, wrong = self._checked(final)
@@ -550,19 +569,36 @@ class CallSession:
             self.hung_up.set()
         self.warned = True
 
-    def _gave_both_numbers(self, caller_text: str) -> bool:
-        """The ID and the phone digits are both there now, so code checks them without waiting for the model to ask.
-        In 3 of 40 test calls it didn't: it asked again, or greeted the caller by a name it had made up."""
+    def _identity_turn(self, caller_text: str) -> Desk | None:
+        """Verify both numbers locally. With only a bare ID, ask for the phone before the model can reuse the ID."""
         if self.policy.verified or self.policy.verify_locked:
-            return False
+            return None
         desk = read_call([*self.history, {"role": "user", "content": caller_text}])
-        return bool(desk.told_id and desk.customer and desk.phone)
+        if desk.told_id and desk.customer and (desk.phone or re.fullmatch(r"\s*(?:CUST-)?\d{4}\W*", caller_text, re.I)):
+            return desk
+        return None
 
     def _with_read_back(self, caller_text: str, answer: str) -> str:
         """"It takes about twelve minutes. Shall I send it?" A yes to that wouldn't count, so he reads it back again."""
         prepared = self.policy.prepared
-        if not self.live or not prepared:
+        if not self.live:
             return answer
+        # An uncertain transcript isn't a question about the transfer. Don't append a confirmation.
+        if re.search(r"\bonly speak English\b", answer, re.I):
+            answer = ENGLISH if speaks_another_language(caller_text) or _ASKS_LANGUAGE.search(caller_text) else MISHEARD
+        elif not prepared:
+            return answer
+        elif answer.strip().startswith(MISHEARD) and not extract_numbers(caller_text):
+            answer = MISHEARD
+        else:
+            answer = self._complete_read_back(caller_text, answer)
+        if self.history and self.history[-1].get("role") == "assistant" and self.history[-1].get("content") != answer:
+            self.history[-1] = {"role": "assistant", "content": answer}
+        return answer
+
+    def _complete_read_back(self, caller_text: str, answer: str) -> str:
+        prepared = self.policy.prepared
+        assert prepared is not None
         before, read_back, after = answer.partition(prepared.readback)
         if read_back and not after.strip():
             return answer
@@ -575,10 +611,7 @@ class CallSession:
         if not read_back and re.match(r"\W*(?:no|nope|stop|cancel|don't|do not|wait|hold on)\b", caller_text, re.IGNORECASE):
             return answer
         rest = [part for part in sentences(before) if not _ASKS_TO_SEND.search(part) and not part.startswith("Please confirm")]
-        answer = " ".join([*rest, prepared.readback])
-        if self.history and self.history[-1].get("role") == "assistant":
-            self.history[-1] = {"role": "assistant", "content": answer}
-        return answer
+        return " ".join([*rest, prepared.readback])
 
     async def _answer(self, caller_text: str) -> str:
         """The model's answer; if it fails, the script's. The caller hears one answer either way."""
@@ -620,7 +653,11 @@ class CallSession:
 
     def _run_hermes(self, caller_text: str, live: bool) -> dict[str, Any]:
         if self.agent is None:
-            self.agent = self._make_agent(live)
+            agents = self.agents
+            agent = self._make_agent(live)
+            if agents != self.agents:
+                raise RuntimeError("the turn was given up while the agent started")
+            self.agent = agent
         # Interrupted, Hermes ends the turn after the tool that did it, without another request to Gemini.
         ending = self.state.ending = Ending(self.agent.interrupt) if live else None
         # A question about how coins work brings its reviewed note, for this turn only. Code picks it, not the model.

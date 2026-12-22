@@ -75,8 +75,11 @@ ALIASES = {
     "u s": "United States", "u s a": "United States", "the us": "United States", "america": "United States",
     "uae": "United Arab Emirates", "u a e": "United Arab Emirates", "dubai": "United Arab Emirates",
     "türkiye": "Turkey", "turkiye": "Turkey", "republic of korea": "South Korea",
-    "viet nam": "Vietnam", "phillipines": "Philippines",
+    "viet nam": "Vietnam", "phillipines": "Philippines", "korea": "South Korea", "brasil": "Brazil", "deutschland": "Germany",
+    "scotland": "United Kingdom", "wales": "United Kingdom", "northern ireland": "United Kingdom", "british columbia": "Canada",
 }
+# Part of another place's name: "North Korea", "Democratic People's Republic of Korea", "New South Wales".
+_NOT_AFTER = {"korea": ("north ", "republic of "), "republic of korea": ("people's ",), "wales": ("south ",)}
 # Recognize countries even without a note. "Can I send bitcoin to Maria?"
 # is about a person, so don't treat every word after "to" as a country.
 _OTHER = (
@@ -98,6 +101,7 @@ _OTHER = (
     "Turkmenistan|Tuvalu|Uganda|Uruguay|Uzbekistan|Vanuatu|Vatican City|Yemen|Zambia|Zimbabwe"
 ).split("|")
 _NAMES = {name.lower(): name for name in NOTES.keys() | set(DESTINATIONS) | BLOCKED | set(_OTHER)} | ALIASES
+KNOWN = _NAMES  # Every country we can recognize, served or not.
 PAYOUT_NAMES = {key: value for key, value in _NAMES.items() if value in DESTINATIONS}
 # A name followed by "in Brazil" or a surname is a recipient.
 # Bare "to Georgia" remains a place unless the clerk just asked for a name.
@@ -110,7 +114,7 @@ _AS_PERSON = rf"(?!\s+(?:in\b|{_SURNAME}))"
 
 
 def _pattern(names: dict[str, str]) -> str:
-    options = [re.escape(key) + (_AS_PERSON if key in ALSO_NAMES else "")
+    options = ["".join(f"(?<!{before})" for before in _NOT_AFTER.get(key, ())) + re.escape(key) + (_AS_PERSON if key in ALSO_NAMES else "")
                for key in sorted(names, key=lambda key: (-len(key), key))]
     return r"\b(?:" + "|".join(options) + r")\b"
 

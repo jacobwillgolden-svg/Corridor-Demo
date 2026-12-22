@@ -15,6 +15,26 @@ from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture
 SOUND = b"\x00\x10" * 4000
 
 
+async def test_repeated_stream_timeouts_skip_one_wait_then_retry(monkeypatch):
+    listener = ears.Ears()
+    calls = []
+
+    async def listen(sound, before):
+        calls.append(await sound.get())
+        if len(calls) <= 2:
+            raise TimeoutError
+        return "Recovered."
+
+    monkeypatch.setattr(ears, "EARS_URL", "unused")
+    monkeypatch.setattr(listener, "_listen", listen)
+    for pcm in (b"first", b"second", b"third"):
+        listener.hear(pcm)
+        assert await listener.words() is None  # Use the whole recording.
+    listener.hear(b"fourth")
+    assert await listener.words() == "Recovered."
+    assert calls == [b"first", b"second", b"fourth"]
+
+
 class Service:
     """Answers each utterance with the next of `answers`; a number waits so long, None hangs up."""
 

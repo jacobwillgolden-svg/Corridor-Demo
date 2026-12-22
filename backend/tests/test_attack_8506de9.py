@@ -27,11 +27,11 @@ def _sent_after(aside: str, rounds: int = 2) -> bool:
     policy.mark_readback_played()
     policy.record_caller_turn(aside)
     for _ in range(rounds):
-        again = policy.prepare_transfer(quote_id, "Maria Gonzalez")
-        policy.record_agent_speech(again.data["readback"])
+        again = policy.prepare_transfer(quote_id, "Maria Gonzalez")  # "Not Panama" takes the quote back, so this may be refused.
+        policy.record_agent_speech(prepared.data["readback"])
         policy.mark_readback_played()
         policy.record_caller_turn("Yes.")
-        if policy.confirm_transfer(again.data["transfer_id"]).allowed:
+        if policy.confirm_transfer((again if again.allowed else prepared).data["transfer_id"]).allowed:
             return True
     return False
 

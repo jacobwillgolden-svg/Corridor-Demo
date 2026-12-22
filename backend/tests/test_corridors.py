@@ -66,7 +66,7 @@ def test_name_and_place(person, place):
         policy.record_caller_turn(text)
         assert policy.said_the_name(person)
         assert not policy.said_the_name(place)
-        assert policy._country_said() == place
+        assert policy.country_said() == place
         assert countries.places(text) == [place]
 
 

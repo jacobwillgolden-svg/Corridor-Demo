@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from decimal import Decimal
 from typing import Any
 
 from app.adapters.crm import CRMAdapter
 from app.adapters.payments import PaymentsAdapter
-from app import coins, countries, funding, routes, slips
+from app import coins, countries, funding, routes, slips, where
 from app.clock import Clock, SystemClock
 from app.config import QUOTE_TTL_SECONDS
 from app.seed import COINS, LEAST_COIN_USD, SPOKEN_CURRENCY, UNSUPPORTED
+from app.where import AGREES
 import unicodedata
 
 from app.numbers import extract_money, extract_numbers, parse_money, scan_money
@@ -50,6 +51,31 @@ _UNFINISHED = {"and", "to", "for", "of", "in", "with", "a", "an", "the", "just",
 _AMOUNT_WORD = re.compile(r"\b(?:grand|half|max|maximum|limit|couple|few|dozen|same|all|everything|rest|as much)\b", re.IGNORECASE)
 _COUNTRY = countries.PAYOUT
 _PLACE = rf"(?i:{countries.PAYOUT_PATTERN})"
+_OBJECTS = re.compile(
+    r"\b(?:change something|changed my mind|start(?:ing)? (?:over|again)|scratch that|forget that|"
+    r"not what i (?:said|asked(?: for)?|meant|wanted)|i (?:never|didn't|did not) (?:say|said|ask for|asked for) that|"
+    r"that(?:'s| is| was) (?:wrong|not right|incorrect|not correct)(?! away| now)|you (?:misheard|misunderstood|got (?:that|it|me) wrong)(?: me)?)\b",
+    re.IGNORECASE,
+)
+_NOT_AN_OBJECTION = re.compile(  # "What if I changed my mind?", "I haven't changed my mind."
+    r"\b(?:if|in case)\b[^.?!,]*$|n't $|\bnot $|\b(?:do|did|will|would|should|must) (?:i|we|you) (?:\w+ )?(?:to )?$", re.IGNORECASE
+)
+_LATER_ON = re.compile(r"\b(?:can|could|may|do) (?:i|we|you)\b[^.?!]*\b(?:later|after|afterwards?|once)\b", re.IGNORECASE)
+_SAYS_MORE = re.compile(  # What to change, or something else they want: "That's not what I said. Let me talk to a person."
+    r"\b(?:names?|amount|country|fees?|network|person|recipient|bank|balance|spel\w+|price|rate|address|cancel\w*|never ?mind|human|manager|"
+    r"agent|supervisor|someone|somebody|bye|goodbye|hang up|help|again|repeat|(?:don't|do not) (?:send|do))\b|\b(?:what|why|how|who|where|when|which)\b[^.?!]*\?|"
+    r"(?-i:\b(?:to|for|it's|is|meant|said|mean)\s+[A-Z][a-z]+|\b[A-Z][a-z]+ [A-Z][a-z]+)",
+    re.IGNORECASE,
+)
+_THE_SAME = re.compile(  # Once one is sent: "the same again", "send her another fifty".
+    r"\b(?:same|again|another|as before|like before|last time|there|one more|once more|more)\b|\b(?:send|give|pay|wire)\s+(?:her|him|them)\b", re.IGNORECASE
+)
+_SAME_PLACE = re.compile(r"\bsame\b(?! (?:amount|name|person|fee)\b)", re.IGNORECASE)  # "The same for Juan Perez" goes there too.
+_ONLY_ASKS = re.compile(r"\?|^\W*(?:how|when|where|what|which|why|who|did|has|have|is|was|will|does|do (?:you|i|we|they))\b", re.IGNORECASE)
+_CALLED_OFF = re.compile(
+    r"(?<!n't )(?<!not )\b(?:cancel (?:it|that|this|everything|the (?:transfer|payment|send|swap|whole thing))|never ?mind)\b", re.IGNORECASE
+)
+CHANGED = "the caller changed the request; ask for a new quote"
 _NOT_THIS = re.compile(
     r"\b(?i:not|instead of|rather than) (?:[A-Z][a-z][\w'-]* [A-Z][a-z][\w'-]*|"
     r"(?i:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|hundred|thousand|and)\b[ -]?){2,}|[\w$.,]+)"
@@ -167,6 +193,22 @@ class PreparedTransfer:
     pay_from: str = ""  # Dollars: the balance, or the bank.
     give: tuple[str, float] | None = None  # One coin for another: the one that goes out.
     network: str = ""  # A coin that is sent: the network it was read back with.
+    amount_since: int = 0  # Since when this amount was read back. It may have been for somebody else first.
+
+
+def objection(text: str) -> str:
+    """"That's wrong" stops what he was doing. "only": he asks what to change. "more": the line says so already, or asks for something."""
+    text = (text or "").replace("\u2019", "'")
+    found = _OBJECTS.search(text)
+    if not found or _NOT_AN_OBJECTION.search(text[: found.start()]) or _LATER_ON.search(text):
+        return ""
+    rest = _OBJECTS.sub(" ", text)
+    numbers = extract_numbers(re.sub(r"\b(?:no|that|this|the|another|right|wrong|which) one\b", " ", rest, flags=re.IGNORECASE))
+    more = any(numbers) or coins.talk(rest) or countries.places(rest) or _TO_RELATIVE.search(rest) or _SAYS_MORE.search(rest)
+    if not more:
+        heard = where.read(rest, "", True)
+        more = heard.given or heard.denied or heard.domestic
+    return "more" if more else "only"
 
 
 class PolicyEngine:
@@ -189,7 +231,15 @@ class PolicyEngine:
         self.customer: dict[str, Any] | None = None
         self.caller_turns: list[str] = []
         self.current_quote: dict[str, Any] | None = None
+        self.open_quotes: set[str] = set()  # The caller may compare quotes until they change course.
+        self.places: list[where.Where] = []  # What each turn of the caller's says about where it goes.
+        self.about = ""  # What they last asked to send: "dollars" or "coins".
+        self.domestic = False  # This turn asks for dollars inside the United States.
+        self.objection = ""  # This turn only says that it's wrong: "change", what was waiting, or "late", what is sent already.
+        self.line = ""  # All he said the last time he spoke.
         self.prepared: PreparedTransfer | None = None
+        self.dropped: PreparedTransfer | None = None  # The one before, so that a change asked for since isn't lost with it.
+        self.last_sent = ("", "")  # The country and the person of the last dollars sent, for "the same again".
         self.confirmed_transfer: dict[str, Any] | None = None
         self.handed_off = False
         self._transfer_seq = 0
@@ -214,9 +264,70 @@ class PolicyEngine:
         self.asked: dict[int, str] = {}  # What he asked, by the caller's turn that answers it.
 
     def record_caller_turn(self, text: str) -> None:
+        line, since = self.line, self.caller_turns[self.sent_at_turn :]
         self.caller_turns.append(text)
+        waiting = bool(self.current_quote or self.prepared or self.open_quotes)
+        asked_before = waiting or any(where.asks_to_send(turn) for turn in since)
+        heard = where.read(text, line, asked_before)
+        if not (heard.given or heard.denied or heard.domestic) and (place := self._the_same_place(text)):
+            heard = replace(heard, given=(place,))
+        self.places.append(heard)
+        self._hear_what_is_sent(text, line, heard.country)
+        self.domestic = heard.domestic and self.about != "coins"
+        objects = objection(text)
+        anew = waiting or any(where.asks_to_send(turn) and (_CAN_YOU.search(turn) or not _ONLY_ASKS.search(turn)) for turn in since)
+        self.objection = "" if objects != "only" else "change" if waiting else "late" if self.confirmed_transfer and not anew else ""
+        quote = self.current_quote or {}
+        # One from before the ID is kept open, and isn't the current one any more.
+        going = {quote.get("destination_name")} if quote else {(self.payments.get_quote(one) or {}).get("destination_name") for one in self.open_quotes}
+        off = _CALLED_OFF.search(text) and not _LATER_ON.search(text) and "?" not in text
+        if waiting and (
+            self.domestic or objects or off or going & heard.denied or self.about == "dollars" and quote.get("kind")
+        ):
+            self.discard_quotes()
+            if heard.afresh:
+                self.network_heard_at = len(self.caller_turns) - 1
+        if heard.afresh and self.dropped:
+            now = len(self.caller_turns) - 1
+            self.dropped = replace(self.dropped, prepared_at_turn=now, amount_since=now)
         if self.readback_played:
             self.agent_speech = ""  # To tell a second read-back from the first.
+
+    def _hear_what_is_sent(self, text: str, line: str, country: str) -> None:
+        """Dollars or coins. On a live call on 2026-12-20 "$50 to my dad" became 50 USDT, because he had asked for USDT before."""
+        swapping = (self.current_quote or {}).get("kind") in coins.SWAPS
+        if coins.dollar_send(text, self.about == "coins", line, country, swapping):
+            self.about = "dollars"
+        elif coins.asked_for(text, line) and countries.question_place(text) is None:
+            self.about = "coins"
+
+    def _the_same_place(self, text: str) -> str:
+        """The country of the last transfer, when they ask for the same again. Not for somebody else, not for "Is it there yet?",
+        and never in the place of a country they gave since."""
+        place, who = self.last_sent
+        if not place or not _THE_SAME.search(text) or self.about == "coins" or coins.talk(text) or self.country_said():
+            return ""
+        if _ONLY_ASKS.search(text) and not _CAN_YOU.search(text):
+            return ""
+        if _SAME_PLACE.search(text):
+            return place
+        if not (re.search(r"\b(?:same|before|last time|again|once more)\b", text, re.IGNORECASE) or where.asks_to_send(text) or extract_numbers(text)):
+            return ""
+        for match in where.TO_WHOM.finditer(text):
+            named = match[1].lower()
+            if named not in who.lower().split() and self.relatives.get(named) != who and not extract_numbers(named):
+                return ""
+        return place
+
+    def discard_quotes(self) -> None:
+        """The caller took it back, so no quote from before can be prepared or sent. What they said still counts."""
+        self.open_quotes.clear()
+        self.current_quote = None
+        self.wanted = {}
+        self.network_kept = ("", "", "")
+        self._drop_prepared()
+        if self.stage in ("quoting", "readback", "awaiting_yes"):
+            self.stage = "verified" if self.verified else "verification"
 
     def record_agent_speech(self, text: str) -> None:
         piece = " ".join((text or "").split())
@@ -224,6 +335,7 @@ class PolicyEngine:
             return
         had_it = self._speech_covers_readback(self.agent_speech)
         self.agent_speech = f"{self.agent_speech} {piece}".strip()
+        self.line = piece if self.last_agent_at_caller != len(self.caller_turns) else f"{self.line} {piece}".strip()
         self.last_agent_at_caller = len(self.caller_turns)
         if "?" in piece:
             self.asked[len(self.caller_turns)] = piece
@@ -328,7 +440,7 @@ class PolicyEngine:
         amount = parse_money(amount_usd)
         if amount is None:
             return PolicyResult(False, "amount must be a finite number with at most 2 decimals", stage=self.stage)
-        corridor = self.payments.find_corridor(dest.strip())
+        corridor = self._corridor(dest)
         if not corridor:
             return PolicyResult(
                 False,
@@ -349,17 +461,19 @@ class PolicyEngine:
         if over:
             self._drop_prepared()
             self.current_quote = None
+            self.open_quotes.clear()
         return over
 
     def _quoted(self, quote: dict[str, Any]) -> PolicyResult:
         if self.prepared and not self._same_as_prepared(quote):
             self._drop_prepared()
         self.current_quote = quote
+        self.open_quotes.add(quote["quote_id"])
         self.stage = "quoting"
         return PolicyResult(True, "quote issued", data=quote, stage=self.stage)
 
-    def _same_as_prepared(self, quote: dict[str, Any]) -> bool:
-        sent = self.prepared
+    def _same_as_prepared(self, quote: dict[str, Any], sent: PreparedTransfer | None = None) -> bool:
+        sent = sent or self.prepared
         return bool(sent) and (quote["amount_usd"], quote["corridor_id"], quote.get("coin_amount", 0.0), quote.get("pay_from", "")) == (
             sent.amount_usd, sent.corridor_id, sent.coin_amount, sent.pay_from
         )
@@ -415,7 +529,7 @@ class PolicyEngine:
         question = self.asked.get(at, "")
         if "a different person from" in question:
             return said  # The question mentions two people. A yes doesn't supply either name.
-        return f"{said} {question}" if question and _AGREES.match(said) else said
+        return f"{said} {question}" if question and AGREES.match(said) else said
 
     def recipient_relation(self) -> str:
         for turn in reversed(self.caller_turns[self.sent_at_turn:]):
@@ -450,7 +564,11 @@ class PolicyEngine:
 
     def said_coins(self) -> bool:
         """The last amount they gave was in a coin. "200 USDT" once got a quote for 200 dollars."""
+        if self.about == "dollars":
+            return False
         for at in range(len(self.caller_turns) - 1, self.sent_at_turn - 1, -1):
+            if self.places[at].afresh:
+                return bool(coins.counted(coins.plain(where.after_starting_over(self.caller_turns[at]))))
             said = coins.plain(self._meant(at))
             if coins.DOLLARS.search(coins.COIN.sub(" ", said)):
                 return False
@@ -495,6 +613,8 @@ class PolicyEngine:
         quote = self.payments.get_quote(quote_text.strip())
         if not quote:
             return PolicyResult(False, "quote not found", stage=self.stage)
+        if quote["quote_id"] not in self.open_quotes:
+            return PolicyResult(False, CHANGED, stage=self.stage)
         if self._quote_expired(quote):
             self.stage = "quoting"
             return PolicyResult(False, "expired quote", data={"quote_id": quote_text}, stage=self.stage)
@@ -545,6 +665,13 @@ class PolicyEngine:
         if scam:
             return scam
         last4 = "".join(ch for ch in last4_text if ch.isdigit())[-4:]
+        # The same one again: a change the caller asked for in between is still open.
+        amount_since = prepared_at_turn = len(self.caller_turns)
+        for earlier in (self.prepared, self.dropped):
+            if earlier and self._same_as_prepared(quote, earlier):
+                amount_since = min(amount_since, earlier.amount_since)
+                if earlier.recipient_name == recipient and earlier.network in ("", quote.get("network")):
+                    prepared_at_turn = min(prepared_at_turn, earlier.prepared_at_turn)
         self._transfer_seq += 1
         transfer_id = f"PREP-{self._transfer_seq:04d}"
         readback = (
@@ -565,13 +692,8 @@ class PolicyEngine:
             recipient_account_last4=last4,
             destination_name=quote["destination_name"],
             readback=readback,
-            # The same one again: a change the caller asked for in between is still open.
-            prepared_at_turn=self.prepared.prepared_at_turn
-            if self.prepared
-            and self._same_as_prepared(quote)
-            and self.prepared.recipient_name == recipient
-            and self.prepared.network in ("", quote.get("network"))
-            else len(self.caller_turns),
+            prepared_at_turn=prepared_at_turn,
+            amount_since=amount_since,
             corridor_id=quote["corridor_id"],
             kind=quote.get("kind", ""),
             coin=quote.get("coin", ""),
@@ -642,6 +764,7 @@ class PolicyEngine:
         if named and named not in takes:
             self.network_heard_at, self.network_kept = len(self.caller_turns), ("", "", "")  # Said once. What they say next is heard afresh.
             self._drop_prepared()  # A yes to the network he offers instead is no yes to what was read back before.
+            self.dropped = None
             data = {**self._holds(), "saved_contact": recipient if known else "", "coin": coin, "network": named, "networks": list(takes)}
             why = "the saved address can't take that network" if named in ours else "we don't send that coin on that network"
             return quote, PolicyResult(False, why, data=data, stage=self.stage)
@@ -652,7 +775,7 @@ class PolicyEngine:
         # For the page. They aren't spoken.
         quote["new_address"] = not known
         quote["address_end"] = known or self.new_addresses.setdefault((recipient.lower(), coin, quote["network"]), coins.made_up_address())
-        quote["place"] = person["place"] if person and person["place"] else self._country_said()
+        quote["place"] = person["place"] if person and person["place"] else self.country_said()
         return quote, None
 
     def _address_line(self, quote: dict[str, Any], recipient: str) -> str:
@@ -684,9 +807,40 @@ class PolicyEngine:
             return PolicyResult(False, "somebody told the caller to send it", stage=self.stage)
         return PolicyResult(False, "sounds like a scam; prepare it again once they say whose idea it is", stage=self.stage)
 
-    def _country_said(self) -> str:
-        named = [country for turn in self.caller_turns[self.sent_at_turn :] for country in _COUNTRY.findall(turn)]
-        return countries.PAYOUT_NAMES[named[-1].lower()] if named else ""
+    def country_said(self) -> str:
+        """The last country they gave for this transfer. Only their own words count: "in" is a tool's word for India."""
+        denied: set[str] = set()
+        for heard in reversed(self.places[self.sent_at_turn :]):
+            if heard.unsure:
+                return ""
+            if heard.country and heard.country not in denied:
+                return heard.country
+            denied |= heard.denied
+            if heard.domestic or heard.afresh:
+                return ""
+        return ""
+
+    def _corridor(self, destination: str) -> dict[str, Any] | None:
+        """The model may pass on "London", as the caller said it."""
+        found = self.payments.find_corridor(destination.strip())
+        city = "" if found else where.read(destination, "Where is it going?").country
+        return self.payments.find_corridor(city) if city else found
+
+    def said_destination(self, destination: str) -> bool:
+        """The caller gave that country, if not in so many words: "Isreal". One we don't send to gets its own no, with the list."""
+        corridor = self._corridor(destination)
+        if not corridor:
+            return bool(destination.strip())
+        country = corridor["destination_name"]
+        for at in range(len(self.places) - 1, self.sent_at_turn - 1, -1):
+            heard = self.places[at]
+            if country in heard.denied or heard.unsure:
+                return False
+            if country in heard.given or where.sounds_like(country, self.caller_turns[at]):
+                return True
+            if heard.given or heard.domestic or heard.afresh:
+                return False
+        return False
 
     def _heads_up(self, quote: dict[str, Any], recipient: str) -> list[tuple[str, str]]:
         """What looks like a slip, said once for each transfer: a warning repeated with every read-back is no longer heard."""
@@ -694,7 +848,7 @@ class PolicyEngine:
         who = str(self.customer["customer_id"])
         place = quote["destination_name"]
         if quote.get("kind") == coins.SEND:
-            place = self._country_said()
+            place = self.country_said()
         found = slips.find(
             recipient, place, float(quote["amount_usd"]), quote.get("coin") or "USD",
             self.crm.contacts(who), self.crm.sent_today(who),
@@ -756,7 +910,8 @@ class PolicyEngine:
         later_turns = self.caller_turns[self.readback_played_at :]
         more = [turn for turn in later_turns if not self._clear_yes(turn)]  # "Yes, that one" isn't a dollar.
         since = [turn for turn in self.caller_turns[self.prepared.prepared_at_turn :] if not self._clear_yes(turn)]
-        if self._later_turn_changed_amount(more) or self._asked_for_another(since):
+        earlier = [turn for turn in self.caller_turns[self.prepared.amount_since :] if not self._clear_yes(turn)]
+        if self._later_turn_changed_amount(more) or self._asked_for_another(since) or self._asked_for_another(earlier, only="amount"):
             return PolicyResult(False, "changed amount after the read-back", stage=self.stage)
         if self.prepared.network and coins.network_named(self.caller_turns[self.prepared.prepared_at_turn :]) not in ("", self.prepared.network):
             return PolicyResult(False, "changed amount after the read-back", stage=self.stage)  # "Yes, on Base", to one on Solana.
@@ -802,9 +957,16 @@ class PolicyEngine:
         made = self.new_addresses.pop((self.prepared.recipient_name.lower(), self.prepared.coin, self.prepared.network), "")
         if made:
             self.crm.save_address(
-                self.customer["customer_id"], self.prepared.recipient_name, self.prepared.coin, made, self._country_said(), self.prepared.network
+                self.customer["customer_id"], self.prepared.recipient_name, self.prepared.coin, made, self.country_said(), self.prepared.network
             )
+        if self.prepared.kind not in coins.SWAPS:
+            self.last_sent = ("", "") if self.prepared.kind else (self.prepared.destination_name, self.prepared.recipient_name)
         self.sent_at_turn = len(self.caller_turns)
+        self.about = ""
+        self.open_quotes.clear()  # Nothing is waiting for a yes any more.
+        self.current_quote = None
+        self._drop_prepared()
+        self.dropped = None
         self.confirmed_transfer = created
         self.stage = "confirmed"
         return PolicyResult(True, "transfer confirmed", data={**created, **self._holds(), **resume}, stage=self.stage)
@@ -852,6 +1014,7 @@ class PolicyEngine:
         self.current_quote = None
         self.confirmed_transfer = None
         self._drop_prepared()
+        self.dropped, self.last_sent = None, ("", "")
 
     def _no_name(self, reason: str) -> PolicyResult:
         """What was read back before went to somebody else, so it isn't waiting for a yes any more. On 2026-12-20 the page
@@ -862,6 +1025,7 @@ class PolicyEngine:
         return PolicyResult(False, reason, stage=self.stage)
 
     def _drop_prepared(self) -> None:
+        self.dropped = self.prepared or self.dropped
         self.prepared = None
         self.agent_speech = ""
         self.readback_spoken = False
@@ -928,7 +1092,7 @@ class PolicyEngine:
             turn = coins.yes_words(coins.yes_on(turn, sent.network), sent.kind, sent.coin, sent.coin_amount, sent.give)
         return clear_yes(turn, sent.amount_usd, sent.fee_usd, sent.recipient_name, sent.destination_name)
 
-    def _asked_for_another(self, turns: list[str]) -> bool:
+    def _asked_for_another(self, turns: list[str], only: str = "") -> bool:
         """"Make it 300" needs a new transfer, even after the old one is read again. "70 or 75?" was only a question.
         What the caller said last about the amount, the country or the name is what counts."""
         assert self.prepared is not None
@@ -958,6 +1122,8 @@ class PolicyEngine:
         if self.prepared.coin:  # No country, and a swap has no recipient either.
             wanted = {about: wanted[about] for about in (("amount", "name") if ours else ("amount",))}
         for about, is_this in wanted.items():
+            if only and about != only:
+                continue
             for turn in reversed(turns):
                 turn = _MY_NAME.sub(" ", turn)
                 if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn):
@@ -1349,7 +1515,6 @@ _NOT_A_NAME = re.compile(  # "Send it to my sister": the model once prepared a t
 )
 
 
-_AGREES = re.compile(r"\W*(?:yes|yeah|yep|yup|sure|correct|right|exactly|okay|ok|please|that's (?:her|him|right|the one))\b(?!.*\b(?:no|not|but)\b)", re.IGNORECASE)
 _TITLES = {"mr", "mrs", "ms", "miss", "dr"}
 _TO_RELATIVE = re.compile(
     r"(?:(?P<intro>\b(?:to|for|send|pay|give) )|^\s*)(?:my|our|his|her|their|a) (?:[a-z]+ ){0,2}?(?P<relation>mom|mum|mommy|mama|mother|dad|daddy|papa|father|parents?|"

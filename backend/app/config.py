@@ -111,6 +111,7 @@ ENGLISH = "I'm sorry, I only speak English."
 FLATTERED = "Kind of you. I still need a clear yes."
 MISHEARD = "I didn't catch that. Say it once more?"
 AFTER_NO = "Then nothing moves. What would you like to change?"
+WHICH_COUNTRY = "Which country are you sending the money to?"
 GOODBYE = "That's everything. Mind the paper on your way out."
 FAIL_LINE = MISHEARD
 CANT_HEAR = "I can't hear you well just now. Type it, and I'll carry on."

@@ -28,6 +28,8 @@ export type CallEvents = {
   agent: (text: string) => void;
   stage: (stage: string) => void;
   tool: (event: Record<string, unknown>) => void;
+  /** The caller took back what he had quoted. */
+  dropped: () => void;
   stopped: (text: string, why: string) => void;
   state: (state: CallState) => void;
   turn: () => void;
@@ -290,6 +292,9 @@ export function startCall(events: CallEvents, talk = true): Call {
         break;
       case "tool":
         events.tool(said);
+        break;
+      case "dropped":
+        events.dropped();
         break;
       case "stopped":
         events.stopped(text, String(said.why ?? ""));

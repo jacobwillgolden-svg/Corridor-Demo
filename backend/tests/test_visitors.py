@@ -90,16 +90,20 @@ def test_spoken_customer_numbers():
 
 
 def test_a_word_for_who_it_is_is_not_a_name():
-    calls._VISITORS.clear()
-    state = calls.register_call("sister", "3.3.3.3")
-    assert verify(state, "1001", "4412")["allowed"]
-    state.record_caller("Send 250 dollars to my sister in Panama.")
-    quote = calls.run_payment_tool("sister", "get_quote", {"destination": "Panama", "amount_usd": 250})
-    prepare = lambda name: calls.run_payment_tool("sister", "prepare_transfer", {"quote_id": quote["quote_id"], "recipient_name": name})  # noqa: E731
+    def prepare(name, *said):
+        calls._VISITORS.clear()
+        state = calls.register_call("sister", "3.3.3.3")
+        assert verify(state, "1001", "4412")["allowed"]
+        for turn in ("Send 250 dollars to my sister in Panama.", *said):
+            state.record_caller(turn)
+        quote = calls.run_payment_tool("sister", "get_quote", {"destination": "Panama", "amount_usd": 250})
+        return calls.run_payment_tool("sister", "prepare_transfer", {"quote_id": quote["quote_id"], "recipient_name": name})
+
     for name in ("Sister", "my older brother", "mother-in-law", "her", "recipient"):
         assert not prepare(name)["allowed"], name
+        assert not prepare(name, f"It's for {name}.")["allowed"], name
     for name in ("Maria", "Sister Maria", "Maria Friend", "Ana Child"):
-        assert prepare(name)["allowed"], name
+        assert prepare(name, f"Her name is {name}.")["allowed"], name
 
 
 def test_a_customer_number_without_cust_is_enough():

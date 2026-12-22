@@ -319,7 +319,8 @@ def _asked_again(name: str, said: str, before: str = "") -> tuple[bool, list[tup
     call.state.ending = None
     heard = call.speak(" ".join(part for part in (before, prepared["readback"]) if part))
     call.caller("yes")
-    reason = call.tool("confirm_transfer", {"transfer_id": again["transfer_id"]}).get("reason", "")
+    transfer = again if again["allowed"] else prepared  # "Panama, not Colombia" takes the quote back.
+    reason = call.tool("confirm_transfer", {"transfer_id": transfer["transfer_id"]}).get("reason", "")
     sent = call.sent()
     call.close()
     return heard, sent, reason

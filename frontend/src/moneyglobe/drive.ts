@@ -1,4 +1,4 @@
-import { destinationFromName, type DestinationId } from "../regulators";
+import { destinationFromName, type DestinationId } from "../regulators.ts";
 
 /** quoted: a price was given. ready: he waits for a yes. sent: the money went. held: a person has to look. */
 export type Trip = {
@@ -10,6 +10,11 @@ export type Trip = {
 
 export const NO_TRIP: Trip = { to: null, state: "quoted", needsPerson: false, count: 0 };
 
+/** The caller took it back, so it isn't going anywhere for now. */
+export function takenBack(trip: Trip): Trip {
+  return { ...NO_TRIP, needsPerson: trip.needsPerson, count: trip.count };
+}
+
 /** Moves the globe from what our code decided. Reads only what the server sends to visitors. */
 export function afterTool(trip: Trip, event: Record<string, unknown>): Trip {
   const name = String(event.name ?? "");
@@ -18,7 +23,7 @@ export function afterTool(trip: Trip, event: Record<string, unknown>): Trip {
 
   if (name === "get_quote" && allowed) {
     const to = destinationFromName(result.destination_name);
-    if (result.kind) return { ...NO_TRIP, needsPerson: trip.needsPerson, count: trip.count }; // Coins: it has no place yet, or none at all.
+    if (result.kind) return takenBack(trip); // Coins: it has no place yet, or none at all.
     return to ? { ...trip, to, state: trip.needsPerson ? "held" : "quoted", count: trip.count + 1 } : trip;
   }
   if (name === "prepare_transfer" && allowed && result.kind) {
