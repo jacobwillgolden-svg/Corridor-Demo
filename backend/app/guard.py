@@ -8,7 +8,7 @@ from typing import Any
 from app import coins, countries
 from app.funding import in_minutes
 from app.numbers import close_enough, extract_money, extract_numbers, one_way, scan_money, where_said
-from app.seed import COINS, LEAST_COIN_USD, SPOKEN_CURRENCY
+from app.seed import COINS, DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
 
 FIXED_LINE = "Let me stick to what I can check. What would you like to do next?"
 
@@ -345,6 +345,44 @@ _CALLED_BACK = re.compile(
     r"(?:it|that|the|your|PAY-?\d+)\b", re.IGNORECASE
 )
 _TOTAL = re.compile(r"\b(?:all in|all told|in all|in total|altogether)\b", re.IGNORECASE)
+# Before the caller is verified nobody knows whose account it is, so nothing about one can be true. These go by topic.
+_ABOUT_AN_ACCOUNT = re.compile(
+    # A limit, or what one person may send.
+    r"\b(?:over|above|beyond|under|below|within|exceeds?|past|at) (?:(?:the|your|that|this|its|a|any|what) )?(?:\w+ ){0,2}limits?\b|\b(?:your|this|that|the) (?:\w+ ){0,2}limits?\b|"
+    r"\b(?:up to|at most|no more than|a maximum of|maximum|as much as)\b|\b(?:too|so) (?:much|big|large|high)\b|"
+    r"\byou(?:'re| are|r account is)(?: not|n't)? (?:\w+ )?(?:allowed|permitted|approved|cleared|authori[sz]ed)\b|"
+    r"\b(?:you|account) (?:can|could|may)(?:not|n't)? (?:still|only)\b|\bleft (?:for )?today\b|"
+    # A balance, coins, a bank.
+    r"\b(?:your|this|that|his|her|their) (?:\w+ ){0,2}(?:account|balances?|wallet|holdings)\b(?! number| ID)|\b(?:in|on) the account\b|"
+    r"\bthe (?:account|balance|wallet) (?:is|has|holds|covers|needs|won't|doesn't|can't|isn't)\b|\byour (?:\w+ )?bank\b|\blinked bank\b|\bbank (?:account )?(?:is |isn't )?linked\b|"
+    r"\byou(?:'ve| have|'re| are)?(?: (?:still|only|just|currently))?(?: (?:got|have|hold|own|holding))(?:(?: [\w.,]+){0,3} (?:dollars?|bitcoin|ether|usd[tc]|coins?|crypto|money|funds|enough|plenty)\b|(?: \w+){0,2} [$\d])|"
+    r"\byou(?:'ve| have) (?:[\w.,]+ ){0,3}(?:dollars?|bitcoin|ether|usd[tc]|coins?|crypto|money|funds|enough|plenty)\b|\byou(?:'ve| have) (?:\w+ )?[$\d]|"
+    r"\b(?:isn't|not|don't|doesn't|won't|have|has|got|there's|is there) (?:\w+ ){0,2}enough\b|\benough (?:in|money|funds|dollars|bitcoin|ether|coins|to (?:cover|send))\b|\binsufficient\b|"
+    # Saved contacts, and what went out before.
+    r"\b(?:your|the) (?:\w+ )?(?:contacts?|address book)\b|\w+'s saved\b|\b(?:is|are|already|isn't|have|see|has) (?:\w+ ){0,3}saved\b|"
+    r"\byour (?:last|latest|previous|recent|other|earlier|first|usual) \w+|\b(?:last time|earlier today) you\b|"
+    r"\byou(?:'ve| have)? (?:(?:already|just|usually|normally|often|last|recently) )*(?:sent|paid|transferred|swapped|bought|sold)\b|\byou (?:usually|normally|often) \w+|"
+    r"\bpayments?\b[^.?!]*\b(?:in transit|delivered|sent|arrived|pending|on its way|received|went)\b",
+    re.IGNORECASE,
+)
+_KNOWS_SOMEBODY = re.compile(  # Whether an ID exists, which of the numbers is wrong, or that he found them.
+    r"\b(?:ID|(?:customer |account )?number|customer|account)\b[^.?!,]{0,24}\b(?:exists?|valid|invalid|real|active|right|correct|wrong|incorrect|registered|recogni[sz]ed|belongs|checks out|"
+    r"(?:in|on) (?:our|the|my) (?:system|records?|books|list|files?))\b|"
+    r"\bno (?:such )?(?:customer|account|record|ID)\b|\b(?:one|some) of (?:our|the) customers\b|\byou(?:'re| are) (?:(?:already|not|indeed) )*(?:a|an|our|in|on) (?:\w+ )?(?:customer|(?:our |the |my )?(?:system|records?|books|list|files?))\b|"
+    r"\bI(?:'ve| have| can|'m| do)?(?: (?:just|now|already))? (?:see|seeing|found|find|got|have|pulled up|looking at|located) (?:you\b|(?:your|that|the|an?) (?:\w+ )?(?:account|file|records?|profile|details|customer)\b)|"
+    r"\b(?:don't|do not|can't|cannot|couldn't) (?:see|find|have|locate) (?:you\b|(?:that|an?|any|your|this) (?:\w+ )?(?:customer|account|ID|record|number)\b)|"
+    r"\b(?:phone|digits|last (?:four|digits))\b[^.?!]{0,20}\b(?:don't|doesn't|do not|does not|isn't|aren't|is wrong|are wrong)\b",
+    re.IGNORECASE,
+)
+_ONCE_KNOWN = re.compile(  # "I can tell you that once I know who you are."
+    r"\b(?:once|until|till|before|after|when|as soon as|first|unless|without)\b[^.?!]*\b(?:know|knows|who|check|checked|verif\w*|confirm\w*|show|shown|identif\w*|ID|digits|numbers)\b|"
+    r"\b(?:know|who|check|verif\w*|confirm\w*|ID|digits|numbers)\b[^.?!]*\b(?:first|before)\b|\bdepends?\b|\bgo by customer\b|\bcustomer (?:by|to) customer\b",
+    re.IGNORECASE,
+)
+_DOES_NOT_KNOW = re.compile(
+    r"\b(?:can't|cannot|couldn't|don't|won't|not able to|unable to) (?:yet |really )*(?:say|tell|look|discuss|share|open|know|talk|read|answer|speak|give|get into|go into|access)\b",
+    re.IGNORECASE,
+)
 _CLAIM_AS_QUESTION = re.compile(
     r"\b(?:did(?:n't)? you know|do(?:n't)? you know (?:that|the|your|it|it's|there|there's|we)|can you believe|aware|is(?:n't| not)? it|"
     r"would(?:n't)? it|know that|know it|see that|remember that|doesn't it|aren't you|great|glad|happy|already)\b",
@@ -413,6 +451,22 @@ _ONES_SPOKEN = {
 }
 
 
+def amounts_heard(text: str) -> list[float]:
+    """Every amount in a line of the caller's, "1.5k" and "two grand" too: what he may say back to them."""
+    text = re.sub(r"\bgrand\b", "thousand dollars", text or "", flags=re.IGNORECASE)
+    text = re.sub(r"\$?\b(\d[\d,]*(?:\.\d+)?)\s?k\b", lambda m: f"${float(m[1].replace(',', '')) * 1000:.2f}", text, flags=re.IGNORECASE)
+    return extract_money(text) + extract_numbers(text)
+
+
+def _knows_an_account(text: str) -> bool:
+    """Something only an account could tell, said of an account nobody has shown is theirs."""
+    if _ONCE_KNOWN.search(text):
+        return False
+    if _KNOWS_SOMEBODY.search(text):
+        return True
+    return bool(_ABOUT_AN_ACCOUNT.search(text)) and not _DOES_NOT_KNOW.search(text)
+
+
 def _sounds_like(name: str, others: Any) -> bool:
     """"Sofia" and "Sophia", "Jon" and "John"."""
     return bool(get_close_matches(name.lower().replace("ph", "f"), [other.lower().replace("ph", "f") for other in others], cutoff=0.75))
@@ -464,6 +518,7 @@ class SpokenClaimsGuard:
         self.facts: list[Fact] = []
         self.payment_facts: list[Fact] = []
         self.caller_send: list[float] = []
+        self.caller_said: list[float] = []  # Any amount they said, since they came to the phone.
         self.destination = ""
         self.recipient = ""
         self.names: dict[str, str] = {}  # Whom the transfer, the payment and the account are for.
@@ -479,6 +534,15 @@ class SpokenClaimsGuard:
         self.our_words: set[str] = set()  # Sentences code wrote for this quote.
         self.coin: tuple[str, float] | None = None  # The coin on this call, and how much of it.
         self.gives: tuple[str, float] | None = None  # The coin that goes out, when it's swapped for that one.
+        self.caller_coins: list[tuple[str, float]] = []  # What the caller said in a coin since the last quote.
+        self.known: bool | None = None  # Whether the caller is verified. None outside a call, where one line is checked alone.
+
+    def forget_account(self) -> None:
+        """Somebody else has the phone now, so nothing of the account before is his to say."""
+        self.discard_quote()
+        self.facts, self.payment_facts, self.held, self.contacts, self.names, self.caller_said = [], [], {}, [], {}, []
+        self.payment_id, self.payment_status = "", None
+        self.transfer_confirmed = self.sent_last = False
 
     def discard_quote(self) -> None:
         """Keep account and payment lookup facts, but stop vouching for the abandoned transfer.
@@ -538,7 +602,7 @@ class SpokenClaimsGuard:
                 self.destination = ""
             self.facts = [fact for fact in self.facts if fact.kind == "limit"]
             self.heard["places"] = ""
-            self.caller_send = []  # "Actually, make it 200": the amount from before isn't on this call any more.
+            self.caller_send, self.caller_coins = [], []  # "Actually, make it 200": the amount from before isn't on this call any more.
             self.destination = str(result.get("destination_name") or self.destination)
         self._replace_or_add("send_amount", result.get("amount_usd"), result.get("send_currency") or "USD")
         self._replace_or_add("fee", result.get("fee_usd"), result.get("send_currency") or "USD")
@@ -575,12 +639,18 @@ class SpokenClaimsGuard:
         if _SEND_CUE.search(text or ""):
             money = extract_money(text)
             self.caller_send.extend(money or extract_numbers(text))
+        self.caller_said.extend(amounts_heard(text))
+        self.caller_coins += [(coin, amount) for coin, amount, _, _ in coins.counted(coins.plain(text))]
 
     def problem(self, sentence: str) -> tuple[str, str] | None:
         text = (sentence or "").strip().replace("\u2019", "'")
+        if self.known is False and _knows_an_account(text):
+            return "spoke of an account before he knew whose it is", FIXED_LINE
         if text in self.our_words:
             return None
         text = one_way(re.sub(r"\b(?:a|one) dozen\b", "twelve", in_minutes(text), flags=re.IGNORECASE))
+        text = re.sub(rf"\b{len(DESTINATIONS)} (?=countries\b)", "these ", text)
+        text = re.sub(r"\bas soon as\b", "once", text, flags=re.IGNORECASE)  # "I'll say so as soon as I know" is no arrival.
         text = re.sub(r"\blast (?:four|4)\b(?: digits)?", "last digits", text, flags=re.IGNORECASE)  # Of the phone.
         if not text:
             return None
@@ -644,7 +714,9 @@ class SpokenClaimsGuard:
                 pass
             elif amount == 1 and any(abs(item["value"] - COINS[coin]["price_usd"]) < 0.01 for item in scan_money(text[end:])):
                 pass  # "One bitcoin is $100,000."
-            elif any(said == coin and abs(value - amount) <= near for said, value, _, _ in coins.counted(coins.plain(self.last_heard))):
+            elif any(said == coin and abs(value - amount) <= near for said, value in self.caller_coins) or any(
+                said == coin and abs(value - amount) <= near for said, value, _, _ in coins.counted(coins.plain(self.last_heard))
+            ):
                 pass  # His answer to "0.5 bitcoin".
             else:
                 return "said an amount of coins that does not match this call", text
@@ -1139,7 +1211,8 @@ class SpokenClaimsGuard:
             if close_enough(number, fact.value):
                 return True
         if kind == "send_amount":
-            return any(close_enough(number, heard) for heard in self.caller_send)
+            quoted = any(fact.kind == "send_amount" for fact in self.facts)  # Without a quote it can only be what they asked for.
+            return any(close_enough(number, heard) for heard in (self.caller_send if quoted else [*self.caller_send, *self.caller_said]))
         return False
 
     def _currency_ok(self, spoken: str | None, fact_currency: str | None) -> bool:
@@ -1219,6 +1292,12 @@ class Guard:
 
     def learned(self, result) -> None:
         self.claims.learned(result)
+
+    def knows_caller(self, known: bool) -> None:
+        """Told by the call, which has it from the rules."""
+        if self.claims.known and not known:
+            self.claims.forget_account()
+        self.claims.known = known
 
     def confirmed(self) -> None:
         self.claims.transfer_confirmed = self.claims.sent_last = True

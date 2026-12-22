@@ -427,6 +427,7 @@ def test_coin_swap_locks_both_market_prices_and_shows_expiry():
     ticker = Ticker(clock=clock, market=market)
     adapter = MemoryPaymentsAdapter(clock=clock, ticker=ticker)
     policy = PolicyEngine(MemoryCRMAdapter(), adapter, clock=clock, quote_ttl_seconds=QUOTE_TTL_SECONDS)
+    policy.record_caller_turn("What's the rate for 0.05 ether into bitcoin?")
     result = policy.get_quote(kind="swap_coin", coin="BTC", from_coin="ETH", from_amount=0.05)
     assert result.allowed
     event = shown.step("get_quote", result.as_tool_payload())["result"]

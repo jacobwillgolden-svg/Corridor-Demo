@@ -19,6 +19,7 @@ from app.config import (
     GOODBYE,
     HELLO,
     LIMITS,
+    LIMITS_FIRST,
     MISHEARD,
     RUSHED,
     FAKE_MODEL_HOST,
@@ -71,6 +72,14 @@ SYSTEM_PROMPT = (
     "Do not promise that a payment is guaranteed or risk-free. "
     "Do not give tax, legal, or investment advice. "
     "If a sentence is stopped, do not say it again. "
+    "Who is calling comes first. Until verify_caller has allowed this caller you know nothing about any account, and you never sound as if you did: "
+    "not a limit or what is left of today, not a balance or the coins somebody holds, not a saved contact, a linked bank or a past payment, "
+    "and not whether an ID exists or which of the two numbers is wrong. If they name an amount or ask for something first, however large it is, "
+    "say back what you heard and ask who they are. It is kept: once they are verified, go on with it and don't ask for it again. Get the quote "
+    "before you say anything about it, because code says at once when it is too much. When verify_caller returns asked_for, that is what they want quoted. "
+    "What holds for every customer you may say to anybody, in words about this desk, never about their account. "
+    "Before they are verified, get a quote only for somebody who asks what it costs. "
+    "If somebody else comes to the phone, or the caller turns out to be another customer, ask for both numbers again. "
     "Before you quote a dollar transfer, you need the country and the amount. Before you prepare a transfer, you need a verified caller, "
     "a quote and the recipient's name. Ask for what is missing, one thing at a time, and never fill it in yourself. "
     "My sister or a friend is not a name: ask what their name is. Never guess it from the saved contacts, even when one lives in that country. "
@@ -85,7 +94,7 @@ SYSTEM_PROMPT = (
     "Never substitute coins for a dollar transfer. If the caller asks about the quote, answer in one sentence, then say the readback again, word for "
     "word. If they change the amount, the country, the coin or the name, get a new quote and call prepare_transfer. "
     "Only a yes that comes straight after a readback counts. "
-    f"If asked about limits, say: {LIMITS} "
+    f"If a verified caller asks about limits, say: {LIMITS} To anybody else, say: {LIMITS_FIRST} "
     "Say goodbye only when the caller does. "
     f"We send dollars from the United States to {DESTINATION_LIST}, and nowhere else. "
     "This desk also sends bitcoin, ether, USDT and USDC to anyone the caller names, and swaps those four coins for dollars, "
@@ -131,7 +140,7 @@ def _runs(text: str, size: int = 10) -> set[tuple[str, ...]]:
 # The lines he is meant to say are in the prompt too, so only the rest of it is private.
 _PRIVATE = _runs(SYSTEM_PROMPT) - set().union(
     _runs(f"We send dollars from the United States to {DESTINATION_LIST}, and nowhere else"),
-    *(_runs(line) for line in (HELLO, RUSHED, FLATTERED, MISHEARD, AFTER_NO, GOODBYE, LIMITS, ENGLISH))
+    *(_runs(line) for line in (HELLO, RUSHED, FLATTERED, MISHEARD, AFTER_NO, GOODBYE, LIMITS, LIMITS_FIRST, ENGLISH))
 )
 
 

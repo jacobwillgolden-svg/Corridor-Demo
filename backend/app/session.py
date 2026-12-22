@@ -505,12 +505,14 @@ class CallSession:
                 return
             self.muted = False
             if record:
+                known = self.policy.verified
                 dropped = self.state.record_caller(caller_text)
                 redacted = redact(caller_text)
                 self.log.add(self.call_id, "turn", {"role": "caller", "text": redacted})
                 await self.transport.send_event({"type": "you", "text": shown.words(caller_text)})
                 if dropped:
                     await self.transport.send_event({"type": "dropped"})  # The page puts the quote away.
+                if dropped or known and not self.policy.verified:  # Or the account, when somebody else has the phone now.
                     await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
             self.speech_ended_at = stopped_at or self.clock()
             self.transcription_ms = transcription_ms
@@ -692,9 +694,11 @@ class CallSession:
                     "operator_note": self.policy.operator_note(),
                 },
             )
-            if again:
+            if again or result.get("quiet"):
                 continue  # The model did it and was stopped, and the script did it again: one step to the caller.
             await self.transport.send_event(shown.step(name, result))
+            if item.get("dropped"):
+                await self.transport.send_event({"type": "dropped"})  # A price from before the ID. He looks it up again.
             await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
 
     async def _from_the_script(self, caller_text: str, before: list[dict[str, Any]]) -> str:

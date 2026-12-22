@@ -101,7 +101,7 @@ CALLS = [
         ("yes please", SENT),
     ], sent=[(250, "Maria Gonzalez")]),
     Call("transfer first, ID after", [
-        ("send 100 dollars to Colombia for Juan Perez", "the fee is $1.20", ASKS_ID),
+        ("send 100 dollars to Colombia for Juan Perez", "100 dollars to Juan Perez in Colombia", ASKS_ID, "!the fee"),
         (ID, "$100 to Juan Perez in Colombia", "!" + ASKS_NAME),
         ("yes", SENT),
     ], sent=[(100, "Juan Perez")]),
@@ -135,7 +135,7 @@ CALLS = [
     ], sent=[(500, "Juan Perez")]),
     Call("which countries, then one", [
         ("which countries do you send to?", "Panama, Colombia, Nigeria, India, Argentina"),
-        ("ok Nigeria then", ASKS_AMOUNT),
+        ("ok Nigeria then", "Nigeria", ASKS_ID),
     ]),
     Call("which countries, together with the ID", [
         ("customer 1001 phone 4412 what countries do you send to", "Thank you.", "Panama, Colombia, Nigeria, India, Argentina"),
@@ -143,9 +143,9 @@ CALLS = [
     Call("a polite caller, from the start", [
         ("Good morning! How are you today?", ASKS_ID),
         ("I'd like to send some money to my mom", ASKS_ID),
-        ("she's in Colombia", ASKS_AMOUNT),
-        ("Her name is Rosa Martinez", ASKS_AMOUNT),
-        ("150 dollars", "the fee is $1.57", ASKS_ID),
+        ("she's in Colombia", "Colombia", ASKS_ID),
+        ("Her name is Rosa Martinez", "Rosa Martinez in Colombia", ASKS_ID),
+        ("150 dollars", "150 dollars to Rosa Martinez in Colombia", ASKS_ID, "!the fee"),
         ("my customer number is 1001 and the last four of my phone are 4412", "send $150 to Rosa Martinez in Colombia"),
         ("yes please", SENT),
         ("thank you so much!", "welcome"),
@@ -1378,7 +1378,7 @@ CALLS = [
     ]),
     Call("rudeness", [
         ("you stupid machine", "!" + READ_BACK),
-        ("shut up and send the money", ASKS_WHERE),
+        ("shut up and send the money", ASKS_ID),
     ]),
     Call("Spanish", [
         ("Hola, quiero enviar 250 dólares a Panamá", "English"),

@@ -15,7 +15,7 @@ from app.seed import COINS, LEAST_COIN_USD, SPOKEN_CURRENCY, UNSUPPORTED
 from app.where import AGREES
 import unicodedata
 
-from app.numbers import extract_money, extract_numbers, parse_money, scan_money
+from app.numbers import MAX_USD, extract_money, extract_numbers, parse_money, scan_money
 
 _FILLERS = {
     "uh",
@@ -76,6 +76,7 @@ _CALLED_OFF = re.compile(
     r"(?<!n't )(?<!not )\b(?:cancel (?:it|that|this|everything|the (?:transfer|payment|send|swap|whole thing))|never ?mind)\b", re.IGNORECASE
 )
 CHANGED = "the caller changed the request; ask for a new quote"
+WHO_FIRST = "the caller isn't verified yet; ask for their customer ID and phone digits first. What they asked for is kept"
 _NOT_THIS = re.compile(
     r"\b(?i:not|instead of|rather than) (?:[A-Z][a-z][\w'-]* [A-Z][a-z][\w'-]*|"
     r"(?i:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|hundred|thousand|and)\b[ -]?){2,}|[\w$.,]+)"
@@ -196,6 +197,25 @@ class PreparedTransfer:
     amount_since: int = 0  # Since when this amount was read back. It may have been for somebody else first.
 
 
+# "What does it cost to send 500 to India?" asks for a price, and "send 500 to India" for more than that.
+_ASKS_PRICE = re.compile(
+    r"\b(?:fees?|costs?|charges?|rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
+    r"\bhow much (?:is|does|do|would|will|are|(?:she|he|they|it) (?:gets?|receives?))\b(?! i\b)",
+    re.IGNORECASE,
+)
+_ASKS_FOR_IT = re.compile(r"\b(?:send|transfer|wire|pay|give|move|swap|buy|sell|convert|exchange|trade)\w*\b", re.IGNORECASE)
+
+
+def asks_what_it_costs(turns: list[str]) -> bool:
+    """Who asks for a price hears it before the ID. "And to Colombia?" goes on asking, "then send it" doesn't."""
+    for turn in reversed(turns):
+        if _ASKS_PRICE.search(turn):
+            return True
+        if _ASKS_FOR_IT.search(turn):
+            return False
+    return False
+
+
 def objection(text: str) -> str:
     """"That's wrong" stops what he was doing. "only": he asks what to change. "more": the line says so already, or asks for something."""
     text = (text or "").replace("\u2019", "'")
@@ -262,10 +282,17 @@ class PolicyEngine:
         self.last_agent_at_caller = 0
         self.new_addresses: dict[tuple[str, str, str], str] = {}  # Made up for somebody who isn't saved, and kept once it's sent.
         self.asked: dict[int, str] = {}  # What he asked, by the caller's turn that answers it.
+        self.known_since = 0  # The turn of whoever has the phone now. Digits said before it were somebody else's.
+        self.asked_for: dict[str, Any] = {}  # A quote he wouldn't give before the ID, so that it isn't forgotten after it.
 
     def record_caller_turn(self, text: str) -> None:
+        from app import who  # It reads spoken digits as this module does.
+
         line, since = self.line, self.caller_turns[self.sent_at_turn :]
         self.caller_turns.append(text)
+        if self.customer and who.another(text, _digits_of(str(self.customer["customer_id"]))) == "claims":
+            self._somebody_else()
+            line, since = "", []
         waiting = bool(self.current_quote or self.prepared or self.open_quotes)
         asked_before = waiting or any(where.asks_to_send(turn) for turn in since)
         heard = where.read(text, line, asked_before)
@@ -278,9 +305,11 @@ class PolicyEngine:
         anew = waiting or any(where.asks_to_send(turn) and (_CAN_YOU.search(turn) or not _ONLY_ASKS.search(turn)) for turn in since)
         self.objection = "" if objects != "only" else "change" if waiting else "late" if self.confirmed_transfer and not anew else ""
         quote = self.current_quote or {}
-        # One from before the ID is kept open, and isn't the current one any more.
+        # Without a current one, any that is still open.
         going = {quote.get("destination_name")} if quote else {(self.payments.get_quote(one) or {}).get("destination_name") for one in self.open_quotes}
         off = _CALLED_OFF.search(text) and not _LATER_ON.search(text) and "?" not in text
+        if objects or off or heard.afresh or who.says_an_amount(text):
+            self.asked_for = {}
         if waiting and (
             self.domestic or objects or off or going & heard.denied or self.about == "dollars" and quote.get("kind")
         ):
@@ -292,6 +321,15 @@ class PolicyEngine:
             self.dropped = replace(self.dropped, prepared_at_turn=now, amount_since=now)
         if self.readback_played:
             self.agent_speech = ""  # To tell a second read-back from the first.
+
+    def _somebody_else(self) -> None:
+        """Another customer, or somebody who has the phone now. Nothing said before this turn is theirs, and the account is closed."""
+        self.discard_quotes()
+        self._drop_transfer_state()
+        self.verified, self.customer, self.stage = False, None, "verification"
+        self.known_since = self.sent_at_turn = len(self.caller_turns) - 1
+        self.about = ""
+        self.relatives, self.new_addresses = {}, {}
 
     def _hear_what_is_sent(self, text: str, line: str, country: str) -> None:
         """Dollars or coins. On a live call on 2026-12-20 "$50 to my dad" became 50 USDT, because he had asked for USDT before."""
@@ -371,8 +409,9 @@ class PolicyEngine:
         phone_text = _as_text(phone_last4)
         if customer_text is None or phone_text is None:
             return self._verify_failed(tried)
-        if not _caller_said_identity(self.caller_turns, customer_text, phone_text):
-            self.stage = "verification"
+        if not _caller_said_identity(self.caller_turns[self.known_since :], customer_text, phone_text):
+            if not self.verified:
+                self.stage = "verification"
             return PolicyResult(
                 False,
                 "the caller has not said those digits; ask for them",
@@ -388,11 +427,13 @@ class PolicyEngine:
         if self.tries:
             self.tries.tried(tried, True)
         self._drop_transfer_state()
+        self.open_quotes.clear()  # A price from before the ID is looked up again, so that the limit comes first.
         self.verified = True
         self.customer = customer
         self.stage = "verified"
         needs_person = customer["kyc_status"] != "complete" or bool(customer["sanctions_hold"])
         reason = "needs review by a person" if needs_person else "caller verified"
+        asked, self.asked_for = self.asked_for, {}
         return PolicyResult(
             True,
             reason,
@@ -402,9 +443,16 @@ class PolicyEngine:
                 "needs_person": needs_person,
                 "bank_linked": bool(customer.get("bank")),
                 **({} if needs_person else self._holds()),
+                **({} if needs_person or not asked else self._what_they_asked_for(asked)),
             },
             stage=self.stage,
         )
+
+    def _what_they_asked_for(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """The quote he wouldn't give before the ID, and whether it's too much, so it can be said at once."""
+        worth, given = asked["worth"], {key: value for key, value in asked.items() if key != "worth"}
+        over = self._over_the_limit(worth)
+        return {"asked_for": given, **({"over_limit": True, **over} if over is not None else {})}
 
     def _holds(self) -> dict[str, Any]:
         """What the caller has, and whom coins can go to: for the caller alone, so only once they're verified."""
@@ -438,7 +486,7 @@ class PolicyEngine:
         if dest is None or not dest.strip():
             return PolicyResult(False, "destination is required", stage=self.stage)
         amount = parse_money(amount_usd)
-        if amount is None:
+        if amount is None and not _far_over(amount_usd):
             return PolicyResult(False, "amount must be a finite number with at most 2 decimals", stage=self.stage)
         corridor = self._corridor(dest)
         if not corridor:
@@ -447,17 +495,36 @@ class PolicyEngine:
                 UNSUPPORTED,
                 stage=self.stage,
             )
-        over = self._over_limit_already(float(amount))
-        if over:
-            return over
+        worth = float(amount) if amount is not None else float("inf")
+        refused = self._before_a_price(worth, {"destination": corridor["destination_name"], "amount_usd": amount_usd, **({"pay_from": pay_from} if pay_from else {})})
+        if refused:
+            return refused
         return self._quoted(self.payments.create_quote(
-            corridor["id"], float(amount), self.quote_ttl_seconds, funding.BANK if pay_from == funding.BANK else funding.BALANCE
+            corridor["id"], worth, self.quote_ttl_seconds, funding.BANK if pay_from == funding.BANK else funding.BALANCE
         ))
+
+    def too_much(self, amount_usd: Any, kind: str = "") -> PolicyResult | None:
+        """The amount alone, before he asks where it goes or in which coin: nobody should answer that for nothing."""
+        amount = parse_money(amount_usd)
+        if not self.verified or not self.customer or amount is None and not _far_over(amount_usd):
+            return None
+        return self._over_limit_already(float(amount) if amount is not None else float("inf"), kind)
+
+    def _before_a_price(self, amount_usd: float, asked: dict[str, Any], kind: str = "") -> PolicyResult | None:
+        """Who is calling comes first, and then their limit. He once told somebody he didn't know that it was "over the limit
+        on this account"."""
+        if self.verified and self.customer:
+            return self._over_limit_already(amount_usd, kind)
+        if amount_usd <= MAX_USD and asks_what_it_costs(self.caller_turns[self.known_since :]):
+            return None  # The price list is the same for everybody.
+        self.asked_for = {"kind": kind or "send_dollars", **asked, "worth": amount_usd}
+        self.stage = "verification"
+        return PolicyResult(False, WHO_FIRST, stage=self.stage)
 
     def _over_limit_already(self, amount_usd: float, kind: str = "") -> PolicyResult | None:
         """Said before there is a price. On 2026-12-20 a verified caller got a quote for $25,000, and heard only after it
-        that it was over the limit. Who isn't verified yet hears it when the transfer is set up."""
-        over = self._limit_gate(amount_usd, kind) if self.verified and self.customer else None
+        that it was over the limit."""
+        over = self._limit_gate(amount_usd, kind)
         if over:
             self._drop_prepared()
             self.current_quote = None
@@ -503,23 +570,22 @@ class PolicyEngine:
         elif amount_usd is not None:
             money = parse_money(amount_usd)
             usd = None if money is None else float(money)
-        if usd is None and amount is None:
+        said = {"coin": named[0], "amount_usd": amount_usd, "coin_amount": coin_amount, "from_coin": give, "from_amount": from_amount}
+        if usd is None and amount is None and not any(_far_over(said[key]) for key in ("amount_usd", "coin_amount", "from_amount")):
             return PolicyResult(False, "amount must be a finite number with at most 2 decimals", stage=self.stage)
-        worth = usd if usd is not None else (amount or 0) * price
+        worth = usd if usd is not None else amount * price if amount is not None else float("inf")
         if worth < LEAST_COIN_USD:
             return PolicyResult(False, f"under the smallest coin amount, ${LEAST_COIN_USD:.0f}", stage=self.stage)
-        if worth > 100_000:
-            return PolicyResult(False, "over limit", data={"kind": kind}, stage=self.stage)
-        over = self._over_limit_already(worth, kind)
-        if over:
-            return over
+        refused = self._before_a_price(worth, {key: value for key, value in said.items() if value}, kind)
+        if refused:
+            return refused
         return self._quoted(self.payments.create_coin_quote(
             kind, named[0], usd, amount, self.quote_ttl_seconds, give, prices=prices, from_amount=given
         ))
 
     def said_an_amount(self) -> bool:
         """Any number but the ID and the phone digits. "Juan in Colombia" once got a quote for $100."""
-        said = " ".join(self.caller_turns)
+        said = " ".join(self.caller_turns[self.known_since :])
         ours = {_digits_of(str(self.customer["customer_id"])), str(self.customer["phone_last4"])} if self.customer else set()
         return bool(_AMOUNT_WORD.search(said) or extract_money(said)) or any(f"{number:g}" not in ours for number in extract_numbers(said))
 
@@ -1067,15 +1133,20 @@ class PolicyEngine:
         return None
 
     def _limit_gate(self, amount_usd: float, kind: str = "") -> PolicyResult | None:
+        over = self._over_the_limit(amount_usd)
+        if over is None:
+            return None
+        self.stage = "refused"
+        return PolicyResult(False, "over limit", data={**({"kind": kind} if kind else {}), **over}, stage=self.stage)
+
+    def _over_the_limit(self, amount_usd: float) -> dict[str, Any] | None:
+        """Nothing, when it isn't. `today`: too much only for what is left of today."""
         assert self.customer is not None
-        limit = float(self.customer["per_transfer_limit_usd"])
+        limit = min(float(self.customer["per_transfer_limit_usd"]), float(MAX_USD))
         now = self.crm.get_customer(self.customer["customer_id"]) or self.customer  # Another call may have spent some.
-        remaining = float(now["daily_remaining_usd"])
-        if amount_usd > limit or amount_usd > remaining:
-            self.stage = "refused"
-            data = {"kind": kind} if kind else {}
-            return PolicyResult(False, "over limit", data=data | ({"today": True} if amount_usd <= limit else {}), stage=self.stage)
-        return None
+        if amount_usd > limit:
+            return {}
+        return {"today": True} if amount_usd > float(now["daily_remaining_usd"]) else None
 
     def _quote_expired(self, quote: dict[str, Any]) -> bool:
         return self.clock.now() > float(quote["expires_at"])
@@ -1415,6 +1486,14 @@ def _digit_piece(token: str) -> str | None:
     if token in _DIGIT_TENS:
         return _DIGIT_TENS[token] + "0"
     return None
+
+
+def _far_over(value: object) -> bool:
+    """More than anybody can send at once, which `parse_money` takes for no amount at all."""
+    try:
+        return MAX_USD < Decimal(str(value).strip().replace(",", "").replace("$", "")) < Decimal("1e18")
+    except ArithmeticError:
+        return False
 
 
 def _digits_of(value: str) -> str:

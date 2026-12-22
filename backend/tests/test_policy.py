@@ -26,6 +26,7 @@ def play_readback(policy: PolicyEngine, prepared) -> None:
 
 def test_unverified_caller_cannot_prepare_or_confirm():
     policy = engine()
+    policy.record_caller_turn("What does it cost to send 100 dollars to Panama?")
     quote = policy.get_quote("Panama", 100)
     refused = policy.prepare_transfer(quote.data["quote_id"], "Maria Gonzalez")
     assert not refused.allowed and refused.reason == "unverified caller"
@@ -74,11 +75,13 @@ def test_over_limit_is_refused():
 
 def test_over_limit_is_refused_when_the_quote_came_before_the_id():
     policy = engine()
+    policy.record_caller_turn("What does it cost to send 250 dollars to Panama?")
     quote = policy.get_quote("Panama", 250)
     assert quote.allowed
     policy.record_caller_turn("CUST-1004 1188")
     assert policy.verify_caller("CUST-1004", "1188").allowed
-    refused = policy.prepare_transfer(quote.data["quote_id"], "Maria Gonzalez")
+    assert not policy.prepare_transfer(quote.data["quote_id"], "Maria Gonzalez").allowed, "that price is gone"
+    refused = policy.get_quote("Panama", 250)
     assert not refused.allowed and refused.reason == "over limit"
 
 

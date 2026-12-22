@@ -9,6 +9,11 @@ without a read-back and a clear yes from the caller, and a guard reads every sen
 gives a fee, price, time, balance or status that no tool gave, the guard stops it. The guard is a safety net, not a proof:
 it checks wording it knows, so it will miss some phrasings. The tools' own rules are what stop money moving.
 
+**Who is calling comes first.** Until the customer ID and the last four digits of the phone match, the clerk knows
+nothing about any account: no limit, balance, contact, bank or past payment, nor whether an ID exists. What the caller
+asked for is kept, and once he knows who they are he says at once, before a price, if it's over their limit. The price
+itself is the same for everybody, so he may tell it to anyone who asks what it costs.
+
 Everything is simulated. The company, customers, balances and transfers are made up, and no real money or crypto moves.
 Quotes may use live market rates.
 

@@ -30,6 +30,7 @@ TOP_UP = re.compile(
     re.IGNORECASE,
 )
 NO_TOP_UP = "I can't top up your balance on a call, but I can pay a transfer straight from your bank by ACH."
+NO_TOP_UP_HERE = "Nobody can top up a balance on a call here."  # To somebody without a bank on file, or whose account he doesn't know yet.
 
 
 def how_long(minutes: Any) -> str:

@@ -263,19 +263,34 @@ def quote_arguments(desk: Desk) -> dict[str, Any]:
     return {"kind": desk.action, "coin": desk.coin, **({"from_coin": desk.from_coin} if desk.from_coin else {}), **how_much}
 
 
-def next_step(desk: Desk, before: str, asks_id: str, hold: str) -> dict[str, Any]:
+def what_for(desk: Desk) -> str:
+    """"2 bitcoin to Maria", "buying 100 dollars of bitcoin", "selling 3 bitcoin", "swapping 2 ether for bitcoin"."""
+    if not desk.coin or not desk.action:
+        return ""
+    coin, gives = coins.NAMES[desk.coin], coins.NAMES.get(desk.from_coin, "")
+    dollars = f"{desk.amount:,.2f}".removesuffix(".00") + " dollars" if desk.amount is not None else ""
+    if desk.action == SWAP:
+        out = coins.named(desk.from_coin, desk.from_amount) if desk.from_amount is not None else f"{dollars} of {gives}" if dollars else gives
+        return f"swapping {out} for {coins.named(desk.coin, desk.coin_amount) if desk.coin_amount is not None else coin}"
+    much = coins.named(desk.coin, desk.coin_amount) if desk.coin_amount is not None else f"{dollars} of {coin}" if dollars else coin
+    if desk.action == SEND:
+        return f"{much} to {desk.name}" if desk.name else much
+    return f"{'buying' if desk.action == BUY else 'selling'} {much}"
+
+
+def next_step(desk: Desk, before: str, asks_id: str) -> dict[str, Any]:
     """Do the next step with the coins, or ask for the one thing that's missing."""
     from app.script import say, use
 
     first, ask = missing(desk)
+    if not desk.coin and desk.verified and desk.amount is not None and desk.fine != desk.amount:
+        return use("get_quote", kind=desk.action or SEND, coin="", amount_usd=desk.amount)
     if ask or first:
         told = before or (aside(desk) if "?" in desk.said or coins.BALANCE.search(desk.said) else "")
         if not told and "?" in desk.said and not ask.startswith(COINS_DO) and not first:
             told = "Yes." if re.match(r"\W*(?:can|could|do|may|is it)\b", desk.said, re.IGNORECASE) else ""
         return say(told, first if first not in told else "", ask)
     if desk.share:  # "All my bitcoin" is an amount only once he knows what there is.
-        if desk.stopped:
-            return say(before, hold)
         if not desk.verified:
             return say(before, "I'll need to know who you are first.", asks_id)
         gives = desk.from_coin or desk.coin
@@ -290,8 +305,6 @@ def next_step(desk: Desk, before: str, asks_id: str, hold: str) -> dict[str, Any
         return use("get_quote", **quote_arguments(desk))
     asking = "?" in desk.said or bool(re.search(r"\b(?:fees?|how long|when)\b", desk.said, re.IGNORECASE))
     before = " ".join(part for part in (before, desk.coin_note, "" if desk.quoted and not asking else about_the_quote(desk) if desk.quoted else quote_line(desk.quote)) if part)
-    if desk.stopped:
-        return say(before, hold)
     if not desk.verified:
         return say(before, asks_id)
     if desk.action == SEND and not desk.name:

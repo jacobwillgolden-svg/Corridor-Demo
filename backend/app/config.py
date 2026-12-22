@@ -100,6 +100,7 @@ FAKE_MODEL_PORT = _int("FAKE_MODEL_PORT", 18766)
 HELLO = "Payments desk. I'm made of fine print, so you don't have to read any. Who's calling?"
 RUSHED = "I can't skip the read-back. It's one sentence. Ready?"
 LIMITS = "I don't read limits out, but tell me an amount and I'll say if it's over."
+LIMITS_FIRST = "Limits go by customer, so I need to know who you are first."  # Before the ID, when no amount can be over anything.
 ENGLISH = "I'm sorry, I only speak English."
 FLATTERED = "Kind of you. I still need a clear yes."
 MISHEARD = "I didn't catch that. Say it once more?"

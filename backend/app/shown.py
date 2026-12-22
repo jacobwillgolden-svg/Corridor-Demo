@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from app.coins import SWAP
+from app.policy import WHO_FIRST
 from app.redaction import redact
 from app.seed import COINS, DESTINATION_LIST, UNSUPPORTED
 
@@ -17,6 +18,7 @@ _STEPS = {
     "identity could not be verified; a person must continue": "Three tries didn't match, so a person takes over.",
     "verification locked after three failures; a person must continue": "Three tries didn't match, so a person takes over.",
     "unverified caller": "The caller isn't verified yet.",
+    WHO_FIRST: "First he asks who is calling. What they asked for is kept.",
     "quote issued": "It compared three ways and picked the most reliable.",
     "destination is required": "No country was given.",
     "amount must be a finite number with at most 2 decimals": "That isn't an amount we can send.",
@@ -76,6 +78,7 @@ _ALLOWED = "Our code allowed this step."
 _REFUSED = "Our code refused this step."
 
 _STOPS = (
+    ("before he knew whose", "He was about to speak of an account before he knew whose it is."),
     ("fee", "The fee he was about to say isn't the fee on this call."),
     ("arrival time", "The time he was about to give isn't the one on the quote."),
     ("receive amount", "The amount he was about to say isn't the one on the quote."),

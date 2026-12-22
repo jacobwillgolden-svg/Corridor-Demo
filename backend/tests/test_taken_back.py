@@ -83,7 +83,7 @@ def test_he_goes_on_with_what_still_holds(turns, line):
 
 @pytest.mark.parametrize("turns, line", [
     (("Hi, this is Georgia",), ASK_ID),
-    (("Send money to Panama", "1500"), "To send 1,500 dollars to Panama"),
+    (("Send money to Panama", "1500 dollars", "customer 1001 phone 4412"), "To send 1,500 dollars to Panama"),
     (("1002", "no wait, 1001"), ASK_PHONE),
     (("1002", "no wait, 1001", "4412"), "Thank you."),
 ])
@@ -234,15 +234,20 @@ def test_nothing_waits_for_a_yes_once_it_is_sent(sent):
     assert policy.objection == "late"
 
 
-def test_a_quote_from_before_the_id_can_be_taken_back():
+@pytest.mark.parametrize("known", [False, True])
+def test_a_quote_from_before_the_id_is_put_away(known):
+    """When it's taken back, and when he knows who they are: then he looks it up again."""
     state = register_call("taken-back-early")
     try:
         gate = Gate(state)
-        gate.says(PANAMA)
+        gate.says("What does it cost to send 50 dollars to Maria Gonzalez in Panama?")
         old = gate.dollars("Panama", 50)["quote_id"]
-        gate.says("customer 1001 phone 4412")
-        gate.tool("verify_caller", customer_id="1001", phone_last4="4412")
-        assert state.record_caller("Not Panama!"), "the page has to put it away"
+        if known:
+            gate.says("customer 1001 phone 4412")
+            gate.tool("verify_caller", customer_id="1001", phone_last4="4412")
+            assert state.tool_events[-1]["dropped"], "the page has to put it away"
+        else:
+            assert state.record_caller("Not Panama!"), "the page has to put it away"
         assert not gate.tool("prepare_transfer", quote_id=old, recipient_name="Maria Gonzalez")["allowed"]
     finally:
         drop_call(state)

@@ -113,7 +113,7 @@ def test_readback_and_yes():
 
 @pytest.mark.parametrize('kind', ['', 'send_coin', 'buy_coin', 'sell_coin'])
 def test_route_quote(kind):
-    policy = engine()
+    policy = verified()
     quote = policy.get_quote('Panama', 100, kind=kind, coin='ETH' if kind else '').data
     ways = quote['routes']
     assert len(ways) == 3  # For a coin sent, the ways are its networks: Ethereum, Arbitrum and Base.
