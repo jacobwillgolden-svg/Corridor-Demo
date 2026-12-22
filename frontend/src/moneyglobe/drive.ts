@@ -1,0 +1,34 @@
+import { destinationFromName, type DestinationId } from "../regulators";
+
+/** quoted: a price was given. ready: he waits for a yes. sent: the money went. held: a person has to look. */
+export type Trip = {
+  to: DestinationId | null;
+  state: "quoted" | "ready" | "sent" | "held";
+  needsPerson: boolean;
+  count: number; // Goes up with each quote, so a second trip to one country is drawn again.
+};
+
+export const NO_TRIP: Trip = { to: null, state: "quoted", needsPerson: false, count: 0 };
+
+/** Moves the globe from what our code decided. Reads only what the server sends to visitors. */
+export function afterTool(trip: Trip, event: Record<string, unknown>): Trip {
+  const name = String(event.name ?? "");
+  const result = (event.result ?? {}) as Record<string, unknown>;
+  const allowed = Boolean(result.allowed);
+
+  if (name === "get_quote" && allowed) {
+    const to = destinationFromName(result.destination_name);
+    if (result.kind) return { ...NO_TRIP, needsPerson: trip.needsPerson, count: trip.count }; // Coins: it has no place yet, or none at all.
+    return to ? { ...trip, to, state: trip.needsPerson ? "held" : "quoted", count: trip.count + 1 } : trip;
+  }
+  if (name === "prepare_transfer" && allowed && result.kind) {
+    const to = destinationFromName(result.place); // Where the saved contact lives.
+    return to && to !== trip.to ? { ...trip, to, state: "quoted", count: trip.count + 1 } : trip;
+  }
+  if (name === "confirm_transfer" && allowed) return { ...trip, state: "sent", needsPerson: false };
+  if (result.needs_person) return { ...trip, state: "held", needsPerson: true };
+  if (name === "verify_caller" && allowed) {
+    return { ...trip, state: trip.state === "held" ? "quoted" : trip.state, needsPerson: false };
+  }
+  return trip;
+}

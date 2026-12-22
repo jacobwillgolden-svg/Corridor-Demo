@@ -1,0 +1,11 @@
+name: tsc-payments
+version: 1.0.0
+description: Corridor payment tools. Policy stays in this process, keyed by call.
+author: TSC
+provides_tools:
+  - verify_caller
+  - get_quote
+  - get_payment_status
+  - prepare_transfer
+  - confirm_transfer
+  - hand_off_to_human

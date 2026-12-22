@@ -1,0 +1,147 @@
+"""Dollars come from the balance or the bank. Coins come only from the wallet. He says what's short and what would cover it."""
+
+import pytest
+
+from app import funding, shown
+from tests.test_coins import balances, prepare, verified
+from tests.test_corrections import _call
+from tests.test_policy import play_readback
+
+ELENA = "send 4000 dollars to Elena Torres in Colombia"
+BIG = "send 500 USDT to Maria"
+SENT_4000 = ("dollars", 4000, "", "Elena Torres")
+SWAPPED_380 = ("swap_coin", 380, "USDT", "")
+SENT_500 = ("send_coin", 500, "USDT", "Maria Gonzalez")
+
+
+@pytest.mark.parametrize("turns, sent", [
+    ((ELENA,), []),
+    ((ELENA, "yes please"), []),  # Yes to the bank isn't yes to the transfer.
+    ((ELENA, "yes please", "yes, send it"), [SENT_4000]),
+    ((ELENA, "use the bank", "yes"), [SENT_4000]),
+    ((ELENA, "no thanks", "yes"), []),
+    ((ELENA, "make it 100", "yes"), [("dollars", 100, "", "Elena Torres")]),
+    ((BIG,), []),
+    ((BIG, "yes"), []),
+    ((BIG, "yes", "yes swap it"), [SWAPPED_380]),  # And yes to the swap isn't yes to the send.
+    ((BIG, "yes", "yes swap it", "yes"), [SWAPPED_380]),
+    ((BIG, "yes", "yes swap it", "yes", "yes, send it"), [SWAPPED_380, SENT_500]),
+    ((BIG, "yes", "yes", "no thanks"), [SWAPPED_380]),
+    ((BIG, "no", "send 50 USDT to Maria", "yes"), [("send_coin", 50, "USDT", "Maria Gonzalez")]),
+])
+def test_each_step_needs_its_own_yes(turns, sent):
+    lines, moved = _call(*turns)
+    assert moved == sent, lines
+
+
+@pytest.mark.parametrize("turns, bank", [
+    (("send 300 dollars to Elena Torres in Colombia",), False),
+    (("send 300 dollars to Elena Torres in Colombia from my bank account",), True),
+    (("send 300 dollars to Elena Torres in Colombia", "can you take it from my bank by ACH instead?"), True),
+    (("send 300 dollars to Elena Torres in Colombia by ACH", "use my balance"), False),
+    (("send 300 dollars to Elena Torres in Colombia by ACH", "no, from my balance"), False),
+])
+def test_the_read_back_says_when_the_bank_pays(turns, bank):
+    lines, _ = _call(*turns)
+    assert lines[-1].endswith("Shall I send it?")
+    assert ("It comes from your bank by ACH, and takes about 3 business days." in lines[-1]) is bank
+
+
+def test_the_bank_leaves_the_balance_alone():
+    policy = verified()
+    before = balances(policy).copy()
+    quote = policy.get_quote("Colombia", 4000, pay_from="bank").data
+    prepared = policy.prepare_transfer(quote["quote_id"], "Elena Torres")
+    play_readback(policy, prepared)
+    policy.record_caller_turn("Yes, send it.")
+    sent = policy.confirm_transfer(prepared.data["transfer_id"])
+    assert sent.allowed and sent.data["eta_minutes"] == funding.ACH_MINUTES
+    assert balances(policy) == before
+
+
+def test_a_read_back_for_the_balance_is_no_yes_for_the_bank():
+    policy = verified()
+    prepared = policy.prepare_transfer(policy.get_quote("Colombia", 300).data["quote_id"], "Elena Torres")
+    play_readback(policy, prepared)
+    policy.get_quote("Colombia", 300, pay_from="bank")
+    policy.record_caller_turn("Yes, send it.")
+    assert not policy.confirm_transfer(prepared.data["transfer_id"]).allowed
+
+
+def test_no_bank_no_offer():
+    policy = verified()
+    policy.customer["bank"] = False
+    refused = policy.prepare_transfer(policy.get_quote("Colombia", 4000).data["quote_id"], "Elena Torres")
+    assert refused.reason == "not enough in the account" and "offer" not in refused.data
+    refused = policy.prepare_transfer(policy.get_quote("Colombia", 300, pay_from="bank").data["quote_id"], "Elena Torres")
+    assert refused.reason == "no linked bank"
+
+
+@pytest.mark.parametrize("held, says, step", [
+    ({"USD": 3000, "USDT": 120, "USDC": 1500}, "That's more than the 120 USDT you have. I can swap 380 USDC for 380 USDT first.", "swap_coin"),
+    ({"USD": 3000, "BTC": 0.04}, "You have no USDT yet, so you'd have to get some first. I can swap 0.005 bitcoin for 500 USDT first.", "swap_coin"),
+    ({"USD": 3000}, "You have no USDT yet, so you'd have to get some first. I can buy 500 USDT with your dollars first.", "buy_coin"),
+    ({"USD": 20}, "", ""),  # Nothing covers it, so nothing is offered.
+    ({"USD": 0, "USDC": 1500}, "", ""),  # No dollars for the fees.
+])
+def test_what_would_cover_it(held, says, step):
+    policy = verified()
+    policy.crm._customers["CUST-1001"]["balances"] = held
+    _, refused = prepare(policy, "send_coin", "USDT", 500, "Maria Gonzalez")
+    assert not refused.allowed and refused.reason == "not enough in the account"
+    assert str(refused.data.get("offer", "")).startswith(says) and refused.data.get("offer_do", {}).get("kind", "") == step
+
+
+def test_no_swap_is_offered_that_would_use_up_the_day():
+    lines, moved = _call("send 0.05 bitcoin to Maria")
+    assert "swap" not in lines[-1] and not moved
+
+
+@pytest.mark.parametrize("turns, kind, usd, coin, gives", [
+    (("swap 0.01 bitcoin for ether", "yes"), "swap_coin", 1000, "ETH", "0.01 bitcoin for 0.4 ether"),
+    (("swap my bitcoin for ether", "0.01 bitcoin", "yes swap it"), "swap_coin", 1000, "ETH", "0.01 bitcoin for 0.4 ether"),
+    (("swap 100 dollars of bitcoin into USDT", "make it 200", "yes"), "swap_coin", 200, "USDT", "0.002 bitcoin for 200 USDT"),
+    (("swap all my USDC for USDT", "yes"), "swap_coin", 1500, "USDT", "1,500 USDC for 1,500 USDT"),
+    (("swap 0.01 bitcoin for ether", "no, for USDC", "yes"), "swap_coin", 1000, "USDC", "0.01 bitcoin for 1,000 USDC"),
+])
+def test_one_coin_for_another(turns, kind, usd, coin, gives):
+    lines, moved = _call(*turns)
+    assert moved == [(kind, usd, coin, "")], lines
+    assert gives in " ".join(lines)
+
+
+def test_a_swap_moves_both_coins():
+    policy = verified()
+    before = balances(policy).copy()
+    quote = policy.get_quote(kind="swap_coin", coin="USDT", coin_amount=380, from_coin="USDC").data
+    prepared = policy.prepare_transfer(quote["quote_id"], "")
+    play_readback(policy, prepared)
+    policy.record_caller_turn("Yes, swap the USDC for USDT.")
+    assert policy.confirm_transfer(prepared.data["transfer_id"]).allowed
+    assert balances(policy) == pytest.approx({**before, "USDC": before["USDC"] - 380, "USDT": before["USDT"] + 380, "USD": before["USD"] - 1.90})
+
+
+@pytest.mark.parametrize("said", ["add 500 dollars to my balance", "can I top up my account?", "I want to deposit money"])
+def test_topping_up(said):
+    lines, moved = _call(said)
+    assert funding.NO_TOP_UP in lines[-1] and not moved
+
+
+@pytest.mark.parametrize("said, counts", [
+    ("Yes, swap the USDC for USDT.", True), ("yes swap it", True), ("Yes, swap 380 USDC.", True), ("yes, swap the USDT for USDC", False),
+    ("yes, sell it", False), ("yes, 500", False), ("yes, the bitcoin", False), ("yes but use ether", False),
+])
+def test_what_is_a_yes_to_a_swap(said, counts):
+    policy = verified()
+    quote = policy.get_quote(kind="swap_coin", coin="USDT", coin_amount=380, from_coin="USDC").data
+    prepared = policy.prepare_transfer(quote["quote_id"], "")
+    play_readback(policy, prepared)
+    policy.record_caller_turn(said)
+    assert policy.confirm_transfer(prepared.data["transfer_id"]).allowed is counts
+
+
+def test_the_page_is_told_what_was_offered():
+    short = {"allowed": False, "reason": "not enough in the account"}
+    for step, offer in (({"pay_from": "bank"}, "bank"), ({"kind": "swap_coin"}, "swap"), ({"kind": "buy_coin"}, "buy")):
+        assert shown.step("prepare_transfer", {**short, "offer_do": step})["result"]["offer"] == offer
+    assert "offer" not in shown.step("prepare_transfer", short)["result"]

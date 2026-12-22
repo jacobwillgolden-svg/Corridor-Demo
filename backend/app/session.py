@@ -1,0 +1,824 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import re
+import time
+import uuid
+from typing import Any
+
+from app import backup, explainers, limits, own_voice, shown
+from app.calls import Ending, drop_call, register_call, replace_agent
+from app.config import (
+    CALL_SECONDS,
+    CANT_HEAR,
+    ENOUGH,
+    FAIL_LINE,
+    GOODBYE,
+    CALL_VOICE,
+    HELLO,
+    MAX_AUDIO_BYTES,
+    MAX_TEXT_CHARS,
+    MAX_TURNS,
+    MIND_YOUR_WORDS,
+    AFTER_NO,
+    MISHEARD,
+    OUT_OF_TIME,
+    OWN_VOICE_TIMEOUT_SECONDS,
+    QUIET_SECONDS,
+    QUOTE_TTL_SECONDS,
+    RUDE_GOODBYE,
+    RUSHED,
+    SENT_BUT_LATE,
+    SENT_PLAINLY,
+    SWAPPED,
+    SWAPPED_BUT_LATE,
+    TEXT_MODEL,
+    TURN_TIMEOUT_SECONDS,
+    TTS_MODEL,
+    VOICE_TIMEOUT_SECONDS,
+    use_fake_for,
+)
+from app.db import EventLog
+from app.ears import Ears
+from app.gemini import speak_stream, transcribe
+from app.guard import FIXED_LINE, Guard, sentences
+from app.daily import opens_at
+from app.hermes_runtime import SYSTEM_PROMPT, echoes_prompt, make_agent
+from app.limits import talk_refused, talked
+from app.manners import filthy
+from app.redaction import redact, redact_value
+from app.coins import SWAPS
+from app.script import read_call
+from app.transport.protocol import AudioTransport
+
+log = logging.getLogger("corridor.session")
+
+
+BYTES_A_SECOND = 16_000 * 2
+TALKING_BYTES = BYTES_A_SECOND * 8 // 10  # 0.8 s: the half second kept from before he spoke, and a short word.
+_ASKS_TO_SEND = re.compile(
+    r"\b(?:shall|should|can|may) (?:I|we)\b[^.?!]*\b(?:send|swap|go ahead|proceed)\b[^.?!]*\?|"
+    r"\b(?:want|like|ready for|okay for|ok for) (?:me|us) to (?:send|swap|go ahead|proceed)\b[^.?!]*\?|\bready to (?:send|swap|proceed)\b[^.?!]*\?",
+    re.IGNORECASE,
+)
+_TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|hold on|never mind|forget it|change|wrong|instead|actually|later)\b", re.IGNORECASE)
+
+
+# Said over him: the sounds of somebody listening, and a yes.
+_LISTENING = re.compile(r"\W*(?:(?:m+h+m+|m+|h+m+|uh[- ]?huh|mm[- ]?hmm?|ah|oh|right|i see|got it|ok|okay)\b\W*)+", re.IGNORECASE)
+_A_YES = re.compile(r"\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|right|go ahead|send it|swap it|do it|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
+# With this much of his line left he is at the last amount or at "Shall I send it?". He still says the rest first.
+NEARLY_DONE_SECONDS = 2.0
+
+
+def _plain(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", own_voice.in_words(text).lower())
+
+
+def _his_words(heard: str, line: str, least: int) -> int:
+    """How many of the words heard, from the first one, are in the line he was saying, in that order. None under `least`."""
+    his, spoken = f" {' '.join(_plain(line))} ", heard.split()
+    for end in range(len(spoken), 0, -1):
+        start = _plain(" ".join(spoken[:end]))
+        if len(start) >= least and f" {' '.join(start)} " in his:
+            return end
+    return 0
+
+
+def _the_callers(heard: str, line: str, left: float) -> str:
+    """What was said over him, without what the microphone took from his own voice: all of it, or a few words at the start.
+    He stops within half a second, so a longer start is the caller saying it after him: "send 100 dollars to Maria Lopez"."""
+    spoken = heard.split()
+    if left <= NEARLY_DONE_SECONDS:  # What it took is how his line ends: "...send it? Yes, send it."
+        for end in range(min(5, len(spoken) - 1), 0, -1):
+            if f" {' '.join(_plain(line))}".endswith(f" {' '.join(_plain(' '.join(spoken[:end])))}"):
+                return " ".join(spoken[end:])
+    end = _his_words(heard, line, least=3)
+    return heard if end < len(spoken) and len(_plain(" ".join(spoken[:end]))) > 5 else " ".join(spoken[end:])
+
+
+def _signed_off(text: str, last_line: str) -> bool:
+    words = text.lower().replace("’", "'").strip(" .!,")
+    if re.fullmatch(
+        r"(?:(?:thanks|thank you|okay|ok|never mind|no)[ ,.!]+)*"
+        r"(?:bye(?: bye)?|goodbye|good night|hang up|see you|have a (?:good|nice) (?:day|one)|"
+        r"that's (?:all|it)|that is all|nothing else|i'm done|all done|no thanks?|no thank you)"
+        r"(?:[ ,.!]+(?:thanks|thank you|bye|goodbye))?", words
+    ):
+        return True
+    return words in {"no", "nope", "nah"} and "anything else" in last_line.lower()
+
+
+class CallSession:
+    """One browser call: recorded caller words, Hermes tools, guard, then speech."""
+
+    def __init__(
+        self,
+        transport: AudioTransport,
+        log: EventLog | None = None,
+        call_seconds: int | None = None,
+        clock=time.monotonic,
+        address: str = "",
+    ) -> None:
+        self.transport = transport
+        self.log = log or EventLog()
+        self.call_id = uuid.uuid4().hex[:12]
+        self.clock = clock
+        self.call_seconds = CALL_SECONDS if call_seconds is None else call_seconds
+        self.state = register_call(self.call_id, address)
+        self.state.talking = self._caller_is_talking
+        self.policy = self.state.policy
+        self.guard: Guard = self.state.guard
+        self.history: list[dict[str, Any]] = []
+        self.agent = None
+        self.ended = False
+        self.speaking = False
+        self.muted = False
+        self.pcm_buf = bytearray()
+        self.said_misheard = False  # Once is enough, until the caller says something.
+        self.line = ""  # All he is saying in this turn, or said in the last one.
+        self.line_turn = 0
+        self.ears = Ears()
+        self.turn_index = 0
+        self.speech_ended_at: float | None = None
+        self.latency_armed = False
+        self.transcription_ms = 0.0
+        self.agent_started_at = self.answer_ready_at = None
+        self.awaiting_played = False
+        self.played = asyncio.Event()
+        self.turn_lock = asyncio.Lock()
+        self.address = address
+        self.live = False
+        self.hears = False  # Whether what the microphone takes is written down: on live calls, and on free ones while there is some left today.
+        self.unpaid = 0  # Bytes of a free caller's talking that aren't counted yet.
+        self.google_voice = False
+        self._text_only = False
+        self._greeting = b""
+        self._tools_sent = 0
+        self._steps: list[tuple] = []  # Shown to the caller this turn.
+        self.agents = 0
+        self.asked = 0
+        self.enough = asyncio.Event()  # They have said all that one call has room for.
+        self.warned = False  # About his words. The next time, he ends the call.
+        self.hung_up = asyncio.Event()  # By him.
+        self.closing = False
+        self.tasks: set[asyncio.Task] = set()
+
+    async def run(self, live: bool = False, backup: bool = False) -> None:
+        self.live = live and not use_fake_for(live)
+        closed = "" if self.live else talk_refused(self.address)
+        self.hears = not closed
+        self.log.start_call(self.call_id, "gemini" if self.live else "script", TEXT_MODEL if self.live else "script")
+        why = "over"
+        try:
+            await self._open_agent()
+            await self._state("listening")
+            await self.transport.send_event(
+                {
+                    "type": "ready",
+                    "seconds": self.call_seconds,
+                    "quote_seconds": QUOTE_TTL_SECONDS,
+                    "live": self.live,
+                    "mode": "live" if self.live else "backup" if backup else "demo",
+                    "mic": self.hears,
+                    "closed": closed,
+                    "opens": opens_at(),
+                }
+            )
+            self.log.add(self.call_id, "stage", {"stage": self.policy.stage})
+            self._start(self._greet())
+            browser = asyncio.create_task(self._from_browser())
+            enough = asyncio.create_task(self.enough.wait())
+            hung_up = asyncio.create_task(self.hung_up.wait())
+            done, _ = await asyncio.wait(
+                [browser, enough, hung_up], timeout=self.call_seconds, return_when=asyncio.FIRST_COMPLETED
+            )
+            enough.cancel()
+            hung_up.cancel()
+            if hung_up in done:
+                why = "manners"
+                browser.cancel()
+            elif browser not in done:
+                why = "enough" if enough in done else "time"
+                self.closing = True
+                await self._say_goodbye(ENOUGH if enough in done else OUT_OF_TIME)
+                browser.cancel()
+            elif browser.exception():
+                raise browser.exception()
+        except Exception:
+            log.exception("call %s broke", self.call_id)
+            why = "broke"
+        finally:
+            self.ended = True
+            limits.tts.release(self.call_id)
+            self.played.set()
+            replace_agent(self.state, f"{self.call_id}-over")  # A late tool call can't act for a call that has ended.
+            for task in self.tasks:
+                task.cancel()
+            self._stop_agent()
+            self.ears.close()
+            self._count_talking()
+            drop_call(self.state)
+            self.log.end_call(self.call_id)
+            self.log.close()
+            await self.transport.send_event({"type": "ended", "why": why})
+            await self.transport.close()
+
+    def _start(self, work) -> None:
+        task = asyncio.create_task(self._or_misheard(work))
+        self.tasks.add(task)
+        task.add_done_callback(self._finished)
+
+    def _caller_is_talking(self) -> bool:
+        """Another line is waiting for its turn, or enough sound has come in for a word."""
+        return sum(not task.done() for task in list(self.tasks)) > 1 or len(self.pcm_buf) > TALKING_BYTES
+
+    async def _or_misheard(self, work) -> None:
+        """Whatever breaks in a turn, the caller is answered and can go on."""
+        try:
+            await work
+        except Exception:
+            log.exception("a turn of call %s broke", self.call_id)
+            await self._say_fixed(MISHEARD)
+
+    def _finished(self, task: asyncio.Task) -> None:
+        self.tasks.discard(task)
+        if not task.cancelled() and task.exception():
+            log.error("a turn of call %s broke", self.call_id, exc_info=task.exception())
+
+    async def _say_goodbye(self, line: str) -> None:
+        try:
+            async with asyncio.timeout(20):
+                await self._say_fixed(line)
+        except TimeoutError:
+            pass
+
+    async def _go_to_backup(self) -> None:
+        """The script answers and the caller types. Keep the greeting's speaker."""
+        if not self.live:
+            await self._stop_listening("off")
+            return
+        self.live = self.hears = False
+        self._replace_agent()
+        self.ears.close()
+        self.log.add(self.call_id, "backup", {"turn": self.turn_index})
+        await self.transport.send_event({"type": "mode", "mode": "backup"})
+
+    async def _stop_listening(self, why: str) -> None:
+        """A free call goes on, but from here on the caller types."""
+        if not self.hears:
+            return
+        self.hears = False
+        self.pcm_buf.clear()
+        self.ears.close()
+        self.log.add(self.call_id, "mic_closed", {"turn": self.turn_index, "why": why})
+        await self.transport.send_event({"type": "mic", "closed": why, "opens": opens_at()})
+
+    def _count_talking(self, pcm: bytes = b"") -> None:
+        """A second at a time, and the rest when they stop."""
+        if self.live:
+            return
+        self.unpaid += len(pcm)
+        if self.unpaid and (not pcm or self.unpaid >= BYTES_A_SECOND):
+            talked(self.address, self.unpaid / BYTES_A_SECOND)
+            self.unpaid = 0
+
+    def _replace_agent(self) -> None:
+        self.agents += 1
+        replace_agent(self.state, f"{self.call_id}-{self.agents}")
+        self._stop_agent()
+
+    def _stop_agent(self) -> None:
+        """Its thread can't be killed, but it can be told to ask Gemini for nothing more."""
+        agent, self.agent = self.agent, None
+        if agent is not None and hasattr(agent, "interrupt"):
+            try:
+                agent.interrupt()
+            except Exception as exc:
+                log.warning("could not interrupt the old agent: %s", type(exc).__name__)
+
+    async def _open_agent(self) -> None:
+        self.agent = await asyncio.to_thread(self._make_agent, self.live)
+
+    def _make_agent(self, live: bool) -> Any:
+        return make_agent(self.state.agent_id, self._on_stream, self._on_interim, live)
+
+    def _on_stream(self, delta: Any) -> None:
+        # Stream deltas are captured only so tests can prove they are never spoken.
+        return None
+
+    def _on_interim(self, text: Any, already_streamed: bool = False) -> None:
+        # Tool-call commentary is never spoken from this callback.
+        return None
+
+    async def _from_browser(self) -> None:
+        while not self.ended:
+            try:
+                message = await asyncio.wait_for(self.transport.receive(), timeout=QUIET_SECONDS)
+            except TimeoutError:
+                return
+            if message is None:
+                return
+            kind = message.get("type")
+            if kind == "start":
+                continue
+            if kind == "ping":
+                await self.transport.send_event({"type": "pong"})
+                continue
+            if kind == "hangup" or kind == "end":
+                self.played.set()
+                return
+            if kind == "played":
+                self.played.set()
+                continue
+            if kind in {"text", "speech_end"} and not self._room_for_a_turn():
+                self.pcm_buf.clear()
+                self.ears.forget()
+                continue
+            if kind == "text":
+                self._start(self._caller_text(str(message.get("text") or "")))
+            elif kind == "audio":
+                pcm = message.get("pcm") or b""
+                if not self.hears:
+                    continue
+                if not self.live and not self.pcm_buf and (closed := talk_refused(self.address)):
+                    await self._stop_listening(closed)  # Asked once for each time they speak, so nobody is cut off.
+                    continue
+                self._count_talking(pcm)
+                if len(self.pcm_buf) + len(pcm) > MAX_AUDIO_BYTES:
+                    self.pcm_buf.clear()
+                    self.ears.forget()
+                    self._start(self._say_fixed(MISHEARD))
+                    continue
+                self.pcm_buf.extend(pcm)
+                self.ears.hear(pcm)
+                await self._state("hearing")
+            elif kind == "speech_end":
+                self._start(self._speech_ended_audio(message.get("left")))
+            elif kind == "barge_in":
+                await self._barge_in()
+
+    def _room_for_a_turn(self) -> bool:
+        """A person says a few dozen things in a call. More than that is a script spending the key."""
+        if self.asked >= MAX_TURNS:
+            self.enough.set()
+            return False
+        if len(self.tasks) >= 8:
+            return False
+        self.asked += 1
+        return True
+
+    async def _caller_text(self, text: str, stopped_at: float | None = None, transcription_ms: float = 0.0) -> None:
+        text = " ".join(text.split())
+        if not text:
+            return
+        if len(text) > MAX_TEXT_CHARS:
+            await self._say_fixed("That's a lot at once. Give me the short version?")
+            return
+        self.said_misheard = False
+        if self.speaking:
+            await self._barge_in()
+        await self._agent_turn(text, record=True, stopped_at=stopped_at, transcription_ms=transcription_ms)
+
+    async def _speech_ended_audio(self, left: Any = None) -> None:
+        """The caller stopped speaking. `left`: they spoke over him, and he has this many seconds to go. The page holds his
+        voice, or he had just finished (0)."""
+        over = isinstance(left, (int, float)) and not isinstance(left, bool)
+        pcm = bytes(self.pcm_buf)
+        self.pcm_buf.clear()
+        self._count_talking()
+        stopped_at = self.clock()
+        if len(pcm) < 3200:
+            self.ears.forget()
+            await (self._carry_on("a noise") if over else self._state("listening"))
+            return
+        await self._state("thinking")
+        try:
+            text = await self.ears.words(may_send_money=self.policy.readback_played)
+            if text is None:
+                text = await asyncio.wait_for(
+                    asyncio.to_thread(transcribe, pcm, self.hears), timeout=TURN_TIMEOUT_SECONDS
+                )
+        except Exception as exc:
+            if backup.gemini_out():
+                if over:
+                    await self._barge_in()
+                await self._go_to_backup()
+                await self._say_fixed(CANT_HEAR)
+            else:
+                log.warning("speech to text failed: %s", type(exc).__name__)
+                await (self._carry_on("not written down") if over else self._say_fixed(MISHEARD))
+            return
+        transcription_ms = round((self.clock() - stopped_at) * 1000, 1)
+        backup.worked()
+        text = " ".join((text or "").split())
+        if over:
+            text = _the_callers(text, self.line, float(left))
+            if await self._still_his_turn(text, float(left)):
+                return
+            await self._barge_in()
+        if not text:
+            await self._no_words()
+            return
+        await self._caller_text(text, stopped_at, transcription_ms)
+        if not self.live and self.hears and not self.pcm_buf and (closed := talk_refused(self.address)):
+            await self._stop_listening(closed)
+
+    async def _still_his_turn(self, text: str, left: float) -> bool:
+        """Whether what was said over him leaves him the floor: a noise, his own voice, "mhm", or a yes before he has read it all."""
+        reading_back = self.policy.prepared and not self.policy.readback_played
+        # With a transfer waiting, no word of his own is the caller's yes, or his "Shall I send it?" would send it.
+        # A "no" or "wait" always stops him, even if he has just said the word himself.
+        sure = not self.policy.prepared or _TURNS_DOWN.search(text)
+        own = text if sure else " ".join(text.split()[_his_words(text, self.line, least=1):])
+        if not re.search(r"\w", own):
+            await self._carry_on("a noise")
+        elif reading_back and (_A_YES.fullmatch(text) or _LISTENING.fullmatch(text)):
+            # The yes counts once he has said it all. Only one said over his last words is kept till then.
+            kept = own if left <= NEARLY_DONE_SECONDS and _A_YES.fullmatch(own) else ""
+            await self._carry_on("a yes over the read-back", kept)
+        elif left > NEARLY_DONE_SECONDS and _LISTENING.fullmatch(text):
+            await self._carry_on("listening")
+        else:
+            return False
+        return True
+
+    async def _carry_on(self, why: str, kept: str = "") -> None:
+        """Nobody took the floor, so he goes on where he stopped. On a live call from a phone on 2026-12-20 his own voice
+        cut him off, and he hardly finished a sentence."""
+        self.log.add(self.call_id, "carry_on", {"turn": self.turn_index, "why": why})
+        await self.transport.send_event({"type": "carry_on", "nobody": why == "a noise", "yes": kept})
+        await self._state("speaking" if self.speaking else "listening")
+
+    async def _no_words(self) -> None:
+        """A door, a fan, a television. He asks once, in case it was the caller, and never talks over a read-back they heard."""
+        if self.said_misheard or self.policy.readback_played or self.turn_lock.locked():
+            if not self.turn_lock.locked():
+                await self._state("listening")
+            return
+        self.said_misheard = True
+        await self._say_fixed(MISHEARD)
+
+    async def _choose_voice(self) -> None:
+        if not self.live or CALL_VOICE == "kokoro":
+            return
+        try:
+            greeting = speak_stream(HELLO, True, greeting=True)
+            pcm = await asyncio.wait_for(asyncio.to_thread(b"".join, greeting), VOICE_TIMEOUT_SECONDS)
+        except Exception as exc:
+            log.warning("Google greeting failed: %s", type(exc).__name__)
+            if backup.gemini_out():
+                await self._go_to_backup()
+            return
+        if pcm and limits.tts.admit(TTS_MODEL, self.call_id):
+            self.google_voice, self._greeting = True, pcm
+
+    async def _greet(self) -> None:
+        async with self.turn_lock:
+            self.muted = False
+            self.speech_ended_at = self.clock()
+            self.latency_armed = True
+            self.turn_index += 1
+            await self._choose_voice()
+            await self._speak_checked(HELLO)
+            self.history.append({"role": "assistant", "content": HELLO})
+            await self._finish_turn()
+
+    async def _say_fixed(self, line: str) -> None:
+        async with self.turn_lock:
+            self.muted = False
+            self.turn_index += 1
+            await self._say_line(line, fixed=True)
+            await self._finish_turn()
+
+    async def _agent_turn(self, caller_text: str, record: bool, stopped_at: float | None = None,
+                          transcription_ms: float = 0.0) -> None:
+        async with self.turn_lock:
+            if self.closing:
+                return
+            self.muted = False
+            if record:
+                self.state.record_caller(caller_text)
+                redacted = redact(caller_text)
+                self.log.add(self.call_id, "turn", {"role": "caller", "text": redacted})
+                await self.transport.send_event({"type": "you", "text": shown.words(caller_text)})
+            self.speech_ended_at = stopped_at or self.clock()
+            self.transcription_ms = transcription_ms
+            self.agent_started_at = self.clock()
+            self.answer_ready_at = None
+            self.latency_armed = True
+            self.turn_index += 1
+            self._steps = []
+            # Right after the warning, a bare "Fuck Munchkin" is still that name.
+            if filthy(caller_text, "name" if self.line == MIND_YOUR_WORDS else self.line):
+                await self._mind_your_words()
+                return
+            await self._state("thinking")
+            before = list(self.history)
+            if self.live and self._gave_both_numbers(caller_text):
+                final = await self._from_the_script(caller_text, before)
+            else:
+                final = self._with_read_back(caller_text, await self._answer(caller_text))
+            if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
+                final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
+            sent = self._just_sent()
+            await self._emit_tools()
+            passed, wrong = self._checked(final)
+            if wrong and self.live:
+                # The model said something untrue, so the caller hears the script's answer to the same words instead.
+                final = (SWAPPED if self._was_a_swap() else SENT_PLAINLY) if sent else await self._from_the_script(caller_text, before)
+                await self._stopped(wrong[0], final)
+                await self._emit_tools()
+            if GOODBYE.lower() in final.lower().replace("’", "'") and not _signed_off(caller_text, self.line):
+                final = "What would you like to send?"
+                if self.history and self.history[-1].get("role") == "assistant":
+                    self.history[-1]["content"] = final
+            self.answer_ready_at = self.clock()
+            await self._speak_checked(final)
+            await self._finish_turn()
+
+    async def _mind_your_words(self) -> None:
+        """Our own code answers, so it costs no model request. The line isn't kept in the talk the model and the script
+        read: the next thing said answers what he asked before."""
+        self.closing = self.warned
+        self.log.add(self.call_id, "manners", {"turn": self.turn_index, "ended": self.warned})
+        await self._say_line(RUDE_GOODBYE if self.warned else MIND_YOUR_WORDS, fixed=True)
+        await self._finish_turn()
+        if self.warned:
+            self.hung_up.set()
+        self.warned = True
+
+    def _gave_both_numbers(self, caller_text: str) -> bool:
+        """The ID and the phone digits are both there now, so code checks them without waiting for the model to ask.
+        In 3 of 40 test calls it didn't: it asked again, or greeted the caller by a name it had made up."""
+        if self.policy.verified or self.policy.verify_locked:
+            return False
+        desk = read_call([*self.history, {"role": "user", "content": caller_text}])
+        return bool(desk.told_id and desk.customer and desk.phone)
+
+    def _with_read_back(self, caller_text: str, answer: str) -> str:
+        """"It takes about twelve minutes. Shall I send it?" A yes to that wouldn't count, so he reads it back again."""
+        prepared = self.policy.prepared
+        if not self.live or not prepared:
+            return answer
+        before, read_back, after = answer.partition(prepared.readback)
+        if read_back and not after.strip():
+            return answer
+        if answer.strip() in ("", MISHEARD):  # "One ten." at a read-back of $110.
+            before = ""
+        elif answer.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text):  # "Maria Gonzalez." isn't a no.
+            before = ""
+        elif not read_back and not (_ASKS_TO_SEND.search(answer) or RUSHED in answer):
+            return answer
+        if not read_back and re.match(r"\W*(?:no|nope|stop|cancel|don't|do not|wait|hold on)\b", caller_text, re.IGNORECASE):
+            return answer
+        rest = [part for part in sentences(before) if not _ASKS_TO_SEND.search(part) and not part.startswith("Please confirm")]
+        answer = " ".join([*rest, prepared.readback])
+        if self.history and self.history[-1].get("role") == "assistant":
+            self.history[-1] = {"role": "assistant", "content": answer}
+        return answer
+
+    async def _answer(self, caller_text: str) -> str:
+        """The model's answer; if it fails, the script's. The caller hears one answer either way."""
+        for live in (True, False) if self.live else (False,):
+            try:
+                result = await asyncio.wait_for(
+                    asyncio.to_thread(self._run_hermes, caller_text, live), timeout=TURN_TIMEOUT_SECONDS
+                )
+            except Exception as exc:
+                # It may still be running, so it loses the call's tools for good.
+                self._replace_agent()
+                log.warning("turn %s failed: %s", self.turn_index, str(exc)[:300] or type(exc).__name__)
+                if self._just_sent():
+                    return self._note_turn(caller_text, SWAPPED_BUT_LATE if self._was_a_swap() else SENT_BUT_LATE)
+                # One slow answer costs one answer from the script. No money, or Google down, ends live for this call.
+                if live and (backup.failed(exc) or backup.gemini_out()):
+                    await self._go_to_backup()
+                continue
+            if live:
+                backup.worked()
+            elif self.live:
+                self._replace_agent()  # The model answers the next turn again.
+            self.history = list(result.get("messages") or self.history)
+            return str(result.get("final_response") or "")
+        return self._note_turn(caller_text, FAIL_LINE)
+
+    def _just_sent(self) -> bool:
+        return any(
+            item["name"] == "confirm_transfer" and item["result"].get("allowed")
+            for item in self.state.tool_events[self._tools_sent :]
+        )
+
+    def _was_a_swap(self) -> bool:
+        return (self.policy.confirmed_transfer or {}).get("kind") in SWAPS
+
+    def _note_turn(self, caller_text: str, line: str) -> str:
+        self.history += [{"role": "user", "content": caller_text}, {"role": "assistant", "content": line}]
+        return line
+
+    def _run_hermes(self, caller_text: str, live: bool) -> dict[str, Any]:
+        if self.agent is None:
+            self.agent = self._make_agent(live)
+        # Interrupted, Hermes ends the turn after the tool that did it, without another request to Gemini.
+        ending = self.state.ending = Ending(self.agent.interrupt) if live else None
+        # A question about how coins work brings its reviewed note, for this turn only. Code picks it, not the model.
+        notes = explainers.background(caller_text)
+        self.agent.ephemeral_system_prompt = f"{SYSTEM_PROMPT}\n\n{notes}" if notes else SYSTEM_PROMPT
+        result = dict(self.agent.run_conversation(caller_text, conversation_history=list(self.history) or None))
+        if ending and ending.line:
+            messages = list(result.get("messages") or [])
+            while messages and messages[-1].get("role") == "assistant" and not messages[-1].get("tool_calls"):
+                messages.pop()
+            messages.append({"role": "assistant", "content": ending.line})
+            return {"messages": messages, "final_response": ending.line}
+        # Only an answer the model itself finished is spoken. Hermes also writes lines of its own (errors, billing,
+        # "max iterations"), and those are for developers.
+        if result.get("failed") or not str(result.get("turn_exit_reason")).startswith("text_response"):
+            raise RuntimeError(str(result.get("error") or result.get("turn_exit_reason"))[:500])
+        return result
+
+    async def _emit_tools(self) -> None:
+        events = self.state.tool_events[self._tools_sent :]
+        self._tools_sent = len(self.state.tool_events)
+        for item in events:
+            name = item["name"]
+            result = item["result"]
+            step = (name, item.get("args"), result.get("allowed"), result.get("reason"))
+            again, self._steps = step in self._steps, [*self._steps, step]
+            self.log.add(
+                self.call_id,
+                "tool",
+                {
+                    "name": name,
+                    "args": redact_value(item.get("args") or {}),
+                    "result": result,
+                    "operator_note": self.policy.operator_note(),
+                },
+            )
+            if again:
+                continue  # The model did it and was stopped, and the script did it again: one step to the caller.
+            await self.transport.send_event(shown.step(name, result))
+            await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
+
+    async def _from_the_script(self, caller_text: str, before: list[dict[str, Any]]) -> str:
+        self._replace_agent()
+        self.history = before
+        try:
+            result = await asyncio.wait_for(
+                asyncio.to_thread(self._run_hermes, caller_text, False), timeout=TURN_TIMEOUT_SECONDS
+            )
+            self.history = list(result.get("messages") or self.history)
+            return str(result.get("final_response") or FIXED_LINE)
+        except Exception as exc:
+            log.warning("the script failed too: %s", type(exc).__name__)
+            return self._note_turn(caller_text, FIXED_LINE)
+        finally:
+            self._replace_agent()  # The model answers the next turn again.
+
+    async def _stopped(self, why: str, line: str) -> None:
+        if self.history and self.history[-1].get("role") == "assistant":
+            self.history[-1] = {"role": "assistant", "content": line}  # So he doesn't think he said it.
+        log.info("stopped a sentence: %s", why)
+        await self.transport.send_event({"type": "stopped", "text": shown.words(line), "why": shown.stop(why)})
+
+    def _checked(self, text: str) -> tuple[list[str], tuple[str, str] | None]:
+        self.guard.new_turn()
+        passed, wrong = self.guard.say(re.sub(r"(?<!\w)[*_]+|[*_]+(?!\w)", "", text).strip())  # "*Verified*, Alex."
+        if not wrong:
+            more, wrong = self.guard.end()
+            passed = [*passed, *more]
+        if not wrong and any(echoes_prompt(sentence) for sentence in passed):
+            wrong = ("read out its own workings", FIXED_LINE)
+        return passed, wrong
+
+    async def _speak_checked(self, text: str) -> None:
+        passed, wrong = self._checked(text)
+        if wrong:
+            line = wrong[1] or FIXED_LINE
+            await self._stopped(wrong[0], line)
+            passed = [line]
+        passed = passed[:6] or [FAIL_LINE]
+        for line in [" ".join(passed)] if self.google_voice else passed:
+            if self.muted:
+                break
+            await self._say_line(line, fixed=bool(wrong))
+        self.guard.new_turn()
+
+    async def _say_line(self, sentence: str, fixed: bool) -> None:
+        if not sentence or self.muted:
+            return
+        self.line = f"{self.line} {sentence}" if self.line_turn == self.turn_index else sentence
+        self.line_turn = self.turn_index
+        self.policy.record_agent_speech(sentence)
+        self.log.add(self.call_id, "turn", {"role": "agent", "text": redact(sentence)})
+        await self.transport.send_event({"type": "agent", "text": shown.words(sentence), "fixed": fixed})
+        await self._state("speaking")
+        if CALL_VOICE == "kokoro":
+            await self._speak_test_voice(sentence)
+            return
+        if self.google_voice and self.live and await self._speak_live(sentence):
+            return
+        if not self.muted:
+            self._text_only = True
+            self.speaking = True
+            await self._report_latency()
+            await self.transport.send_event({"type": "voice", "text": shown.words(sentence)})
+
+    async def _speak_test_voice(self, sentence: str) -> None:
+        """Explicit browser test mode only."""
+        for part in own_voice.parts(sentence):
+            try:
+                pcm = await asyncio.wait_for(asyncio.to_thread(own_voice.say, part), timeout=OWN_VOICE_TIMEOUT_SECONDS)
+            except Exception as exc:
+                log.warning("our own voice failed: %s", type(exc).__name__)
+                pcm = b""
+            if self.muted:
+                return
+            self._text_only = not pcm
+            self.speaking = True
+            await self._report_latency()
+            if pcm:
+                await self.transport.send_audio(pcm)
+            else:
+                await self.transport.send_event({"type": "voice", "text": shown.words(part)})
+
+    async def _speak_live(self, sentence: str) -> bool:
+        """After the greeting, a failed line is shown in full and never replayed."""
+        sounded = False
+        pieces = None
+        try:
+            greeting, self._greeting = self._greeting, b""
+            if greeting and sentence == HELLO:
+                pieces = iter([greeting])
+            else:
+                pieces = speak_stream(sentence, True)
+            while not self.muted:
+                async with asyncio.timeout(VOICE_TIMEOUT_SECONDS):
+                    pcm = await asyncio.to_thread(next, pieces, None)
+                if pcm is None:
+                    break
+                if self.muted:
+                    break
+                self._text_only = False
+                sounded = True
+                self.speaking = True
+                await self._report_latency()
+                await self.transport.send_audio(pcm)
+        except Exception as exc:
+            log.warning("voice failed: %s", type(exc).__name__)
+            if backup.gemini_out():
+                await self._go_to_backup()
+            return False
+        finally:
+            with contextlib.suppress(ValueError, AttributeError):  # Still making a piece after a timeout.
+                pieces.close()  # Cut off: the next line doesn't wait for the rest of this one.
+        return sounded or self.muted
+
+    async def _report_latency(self) -> None:
+        if self.latency_armed and self.speech_ended_at is not None:
+            now = self.clock()
+            latency_ms = round((now - self.speech_ended_at) * 1000, 1)
+            self.latency_armed = False
+            payload = {"turn": self.turn_index, "latency_ms": latency_ms}
+            self.log.add(self.call_id, "latency", payload)
+            if latency_ms > 3000 and self.answer_ready_at is not None and self.agent_started_at is not None:
+                output = "text_fallback_ms" if self._text_only else "first_audio_ms"
+                self.log.add(self.call_id, "timing", {
+                    "turn": self.turn_index,
+                    "transcription_ms": self.transcription_ms,
+                    "agent_ms": round((self.answer_ready_at - self.agent_started_at) * 1000, 1),
+                    output: round((now - self.answer_ready_at) * 1000, 1),
+                })
+
+    async def _finish_turn(self) -> None:
+        self.awaiting_played = True
+        self.played.clear()  # Before the browser is told, or a quick "played" would be lost.
+        await self.transport.send_event({"type": "turn"})
+        await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
+        if not self.muted:  # Cut off already: the browser has nothing left to play, and won't say it played it.
+            try:
+                await asyncio.wait_for(self.played.wait(), timeout=30.0)
+            except asyncio.TimeoutError:
+                self.muted = True
+        heard = not self.muted
+        self.awaiting_played = False
+        if self.policy.prepared:
+            self.policy.mark_readback_played(cut=not heard)
+        self.speaking = False
+        self.muted = False
+        await self._state("listening")
+
+    async def _barge_in(self) -> None:
+        self.muted = True
+        self.speaking = False
+        self.played.set()
+        if self.policy.prepared and not self.policy.readback_played:
+            self.policy.mark_readback_played(cut=True)
+        await self.transport.flush()
+        self.log.add(self.call_id, "barge_in", {"turn": self.turn_index})
+        await self._state("listening")
+
+    async def _state(self, state: str) -> None:
+        await self.transport.send_event({"type": "state", "state": state})

@@ -1,0 +1,429 @@
+"""Coins: which ones we handle, what a caller says about them, and how he says them.
+
+The way it works follows what wallets such as Exodus do: the amount in dollars or in the coin, what you give, what you
+get and the fee before you say yes, a smallest swap, and no way back once it's sent. Two things differ because this is a
+voice call. Coins go to a person by name, to their saved address or a new one made up on the spot, so nobody reads an address out
+loud. The fee is always in dollars.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any
+
+from app.numbers import extract_money, extract_numbers
+from app.seed import COINS, LEAST_COIN_USD
+
+SEND, BUY, SELL, SWAP = "send_coin", "buy_coin", "sell_coin", "swap_coin"
+SWAPS = (BUY, SELL, SWAP)  # Dollars for a coin, a coin for dollars, and one coin for another.
+ACTIONS = (SEND, *SWAPS)
+NAMES = {coin: item["spoken"] for coin, item in COINS.items()}
+DOLLAR_COINS = {coin for coin, item in COINS.items() if item["price_usd"] == 1}  # One is worth a dollar.
+
+_WORDS = {
+    "BTC": r"bit ?coins?|btc|xbt",
+    "ETH": r"eth(?:ereum|erium|er|ers)?",
+    "USDT": r"usdt|(?:u|you)[ .-]s[ .-]d[ .-]t|usd[ -]?t(?:ea|ee)?|tethers?",
+    "USDC": r"usdc|(?:u|you)[ .-]s[ .-]d[ .-]c|usd[ -]?c(?:oins?)?",
+}
+_ANY = "|".join(_WORDS.values())
+COIN = re.compile(rf"\b(?:{_ANY})\b", re.IGNORECASE)
+_OTHERS = re.compile(
+    r"\b(?:doge(?:coin)?|solana|xrp|ripple|cardano|ada coin|lite ?coins?|ltc|bnb|shiba(?: inu)?|monero|xmr|polkadot|avalanche|"
+    r"chainlink|tron|pepe|trump coin|meme ?coins?|nfts?|dai|alt ?coins?)\b",
+    re.IGNORECASE,
+)
+_GENERIC = re.compile(r"\b(?:crypto\w*|digital (?:coins?|currenc(?:y|ies)|money)|(?:stable ?)?coins?|block ?chain)\b", re.IGNORECASE)
+_SWAP = re.compile(r"\bswap\w*\b", re.IGNORECASE)
+DOLLARS = re.compile(r"\$|\b(?:dollars?|usd|bucks|cash|grand)\b", re.IGNORECASE)
+ADDRESS = re.compile(r"\b(?:0x[0-9a-f]{6,}|bc1[a-z0-9]{6,})\b|\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{26,64}\b", re.IGNORECASE)
+PHRASE = re.compile(r"\b(?:seed|recovery|secret|backup|mnemonic) (?:phrase|words)\b|\bprivate keys?\b", re.IGNORECASE)
+ADVICE = re.compile(
+    r"\bshould i (?:buy|sell|hold|swap|get|wait|invest)\b|\b(?:good|right|best|bad) (?:time|moment|investment|buy|bet)\b|\b(?:go|going|goes) (?:up|down)\b|"
+    r"\bworth (?:buying|selling|holding)\b|\bpredict\w*\b|\bto the moon\b|\bwill (?:it|bitcoin|btc|eth\w*|the price) (?:rise|fall|drop|crash|recover|climb)\b",
+    re.IGNORECASE,
+)
+BALANCE = re.compile(
+    r"\bbalances?\b|\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|"
+    r"\b(?:my|the) (?:holdings|portfolio|wallet)\b|\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there))\b",
+    re.IGNORECASE,
+)
+CONTACTS = re.compile(
+    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwho(?:'s| is| do i have) saved\b",
+    re.IGNORECASE,
+)
+# A question about networks. "Send it on Base" isn't one: that's a request, and the money rules hear it.
+NETWORK = re.compile(
+    r"\b(?:which|what) (?:network|chain|blockchain)s?\b|\b(?:network|chain) (?:is|do|does|will)\b"
+    r"|\bnetworks? (?:do|does|can) (?:you|it|they)\b|\bwhy (?:that|this) network\b",
+    re.IGNORECASE,
+)
+PRICE = re.compile(
+    r"\bprices?\b|\bworth\b|\bhow much (?:is|are|for|does|would)\b|\b(?:trading|going) (?:at|for)\b|\bwhat(?:'s| is) (?:a |one |the )?(?:rate|"
+    rf"{_ANY})\b|\brate\b",
+    re.IGNORECASE,
+)
+
+_ONES = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789")) | {"oh": "0", "o": "0"}
+_TENS = dict(zip("ten twenty thirty forty fifty sixty seventy eighty ninety".split(), "123456789"))
+_DIGIT = rf"(?:{'|'.join([*_ONES, *_TENS])}|\d)"
+_NUMBER = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|and)"
+_POINT = re.compile(rf"(?:\b((?:{_NUMBER}[\s-]+)*{_NUMBER}|\d+)[\s-]+)?\bpoint((?:[\s-]+{_DIGIT})+)\b", re.IGNORECASE)
+# "Two hundred of ether" is dollars: nobody has two hundred ether here.
+_MANY_OF = re.compile(rf"(?<![\w$.,])(\d[\d,]*|(?:{_NUMBER}[\s-]+)*{_NUMBER}) of (?=(?:{_WORDS['BTC']}|{_WORDS['ETH']})\b)", re.IGNORECASE)
+_PARTS = (
+    (rf"\b(?:a |one )?half (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.5 "),
+    (rf"\b(?:a |one )?quarter (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.25 "),
+    (rf"\b(?:a |one )?tenth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.1 "),
+    (rf"\b(?:a |one )?hundredth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.01 "),
+    (rf"(?<![\w.] )\ban? (?:whole |full |single )?(?={_ANY}\b)(?!{_ANY} (?:price|address|swap|transfer|payment|wallet))", "1 "),
+)
+_WORTH = r"(?:worth )?(?:of |in |into |to |for )?(?:my |some |the )?"
+_SHARE = re.compile(rf"\b(all|everything|half|max|maximum)\b(?: (?:of )?(?:my|the|it|that|your))?(?: (?:{_ANY}))?", re.IGNORECASE)
+_SELLS = re.compile(r"\b(?:sell\w*|sold|cash(?:ing)? (?:out|in|it)|liquidate|off-?load)\b", re.IGNORECASE)
+_BUYS = re.compile(r"\b(?:buy\w*|invest\w*|purchas\w*|stack)\b", re.IGNORECASE)
+_TURNS = re.compile(r"\b(?:swap\w*|convert\w*|exchang\w*|trad(?:e|ing)|change|turn|switch)\b(?! rate)", re.IGNORECASE)
+_SENDS = re.compile(r"\b(?:send\w*|transfer\w*|pay|wire|give|move)\b", re.IGNORECASE)
+_FOR = re.compile(r"\b(?:into|to|for|in)\b", re.IGNORECASE)
+
+
+def which(text: str) -> list[str]:
+    """The coins a text names, in order."""
+    found = []
+    for match in COIN.finditer(text or ""):
+        found += [coin for coin, words in _WORDS.items() if re.fullmatch(words, match.group(0), re.IGNORECASE)][:1]
+    return found
+
+
+def rounded(coin: str, amount: float) -> float:
+    return round(float(amount), COINS[coin]["places"])
+
+
+def figure(coin: str, amount: float) -> str:
+    """1,500 and 0.0025: no zeros that say nothing."""
+    text = f"{rounded(coin, amount):,.{COINS[coin]['places']}f}"
+    return text.rstrip("0").rstrip(".") if coin not in DOLLAR_COINS else text.removesuffix(".00")
+
+
+def as_amount(value: Any) -> float | None:
+    """A number of coins from a tool call: finite and more than zero."""
+    try:
+        number = float(str(value).replace(",", ""))
+    except ValueError:
+        return None
+    return number if 0 < number < 1e9 else None
+
+
+def named(coin: str, amount: float) -> str:
+    return f"{figure(coin, amount)} {NAMES[coin]}"
+
+
+def dollars(amount: float) -> str:
+    return f"${amount:,.2f}".removesuffix(".00")
+
+
+def list_of(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}" if parts else ""
+
+
+def balance_line(balances: dict[str, float], only: str = "") -> str:
+    held = [dollars(balances["USD"]) if coin == "USD" else named(coin, balances.get(coin, 0)) for coin in ([only] if only else ["USD", *COINS])]
+    return f"You have {list_of(held)}."
+
+
+def price_line(coin: str) -> str:
+    name = NAMES[coin]
+    return f"{name[0].upper() + name[1:]} is {dollars(COINS[coin]['price_usd'])} here. Prices in this demo are made up."
+
+
+def plain(text: str) -> str:
+    """"Zero point zero five bitcoin", "half a bitcoin" and ".05 btc", all with the number in digits."""
+
+    def point(match: re.Match[str]) -> str:
+        whole, digits = match.group(1), ""
+        said = re.split(r"[\s-]+", match.group(2).strip().lower())
+        for at, word in enumerate(said):
+            if word in _TENS:
+                digits += _TENS[word] + ("" if said[at + 1 : at + 2] and _ONES.get(said[at + 1], "0") != "0" else "0")
+            else:
+                digits += _ONES.get(word, word)
+        numbers = extract_numbers(whole) if whole else [0]
+        return f"{numbers[0] if numbers else 0:g}.{digits}"
+
+    text = (text or "").replace("\u2019", "'")
+    text = _POINT.sub(point, text)
+    text = _MANY_OF.sub(lambda m: f"{m.group(1)} dollars of " if (extract_numbers(m.group(1)) or [0])[-1] >= 10 else m.group(0), text)
+    text = re.sub(rf"(?<![\w$])(\d[\d,]*(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) worth (?=of\b)", r"\1 dollars worth ", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\b(\w+) and a half (?={_ANY}\b)", lambda m: f"{(extract_numbers(m.group(1)) or [0])[0] + 0.5:g} ", text, flags=re.IGNORECASE)
+    for said, digits in _PARTS:
+        text = re.sub(said, digits, text, flags=re.IGNORECASE)
+    text = re.sub(
+        rf"\b((?:{_NUMBER}[\s-]+)+)(?=(?:sats?|satoshis?)\b)", lambda m: f"{(extract_numbers(m.group(1)) or [0])[0]:.0f} ", text, flags=re.IGNORECASE
+    )
+    text = re.sub(r"(?<![\w.,])\.(\d+)", r"0.\1", text)
+    text = re.sub(r"(?<![\w.,])0,(\d+)\b", r"0.\1", text)
+    return re.sub(
+        r"(\d[\d,]*) ?(?:sats?|satoshis?)\b", lambda m: f"{int(m.group(1).replace(',', '')) / 1e8:.8f}".rstrip("0").rstrip(".") + " bitcoin", text, flags=re.I
+    )
+
+
+_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of )?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of )?({_ANY})\b", re.IGNORECASE)
+
+
+def counted(text: str) -> list[tuple[str, float, int, int]]:
+    """Every "0.0025 bitcoin" in a text: the coin, how much, and where it stands."""
+    found = []
+    for match in _COUNTED.finditer(text):
+        if match.group(1):
+            continue  # "$250 bitcoin" is dollars.
+        coin = (which(match.group(4) or match.group(6)) or [""])[0]
+        values = [float(match.group(2).replace(",", "")) * (1000 if match.group(3) else 1)] if match.group(2) else extract_numbers(match.group(5))
+        if coin and values:
+            found.append((coin, values[-1], match.start(), match.end()))
+    return found
+
+
+@dataclass
+class Said:
+    """What one thing the caller said tells about coins."""
+
+    action: str = ""
+    coins: list[str] = field(default_factory=list)
+    amount: float | None = None  # In the coin.
+    usd: float | None = None
+    share: float = 0.0  # "All my bitcoin" is 1, "half of it" is 0.5.
+    two_coins: bool = False  # One coin for another.
+    other: bool = False  # A coin we don't have.
+    rest: str = ""  # The words without the amounts.
+
+    @property
+    def about_coins(self) -> bool:
+        return bool(self.coins or self.other)
+
+
+def talk(text: str) -> bool:
+    """Coins are what this is about. "Change" and "convert" alone aren't enough: people say them of pesos."""
+    return bool(COIN.search(text) or _OTHERS.search(text) or _GENERIC.search(text) or _SWAP.search(text))
+
+
+_MEND = re.compile(
+    r"[\s,.;-]*\b(?:no|wait|actually|sorry|hold on|i mean|i meant|or rather|make (?:it|that)|change (?:it |that )?to|but change(?: it)? to|(?:let's|let us) (?:say|do))\b[\s,.;-]*",
+    re.IGNORECASE,
+)
+_AMOUNT = re.compile(rf"\$?\s?\b(?:\d[\d,]*(?:\.\d+)?k?|(?:(?!and\b){_NUMBER}[\s-]+)(?:{_NUMBER}[\s-]+)*)(?:(?:dollars?|bucks|usd)\b)?", re.IGNORECASE)
+
+
+def _mended(text: str) -> str:
+    """"Buy 300 USDC, wait, make it 500": the amount he ends on, in the place of the one he took back."""
+    parts = _MEND.split(text)
+    head, tail = " ".join(parts[:-1]), parts[-1]
+    numbers = extract_numbers(tail)
+    if len(parts) < 2 or not numbers or not (counted(head) or extract_numbers(head)):
+        return text
+    unit = ""
+    if not (which(tail) or DOLLARS.search(tail)):
+        before = counted(head)
+        unit = f"{numbers[-1]:.8f}".rstrip("0").rstrip(".") + " " + (NAMES[before[-1][0]] if before and not DOLLARS.search(head) else "dollars")
+        tail = _AMOUNT.sub(" ", tail + " ")
+    for _, _, start, end in reversed(counted(head)):
+        head = head[:start] + " " + head[end:]
+    return " ".join(f"{_AMOUNT.sub(' ', head + ' ')} {unit} {tail}".split())
+
+
+def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
+    """`at_work`: a coin is being sent or swapped already. `bare`: he asked how much, so a number alone is an answer."""
+    text = _mended(plain(text))
+    said = Said(coins=which(text), other=bool(_OTHERS.search(text)))
+    said.action, said.two_coins = _action(text, at_work)
+    rest = text
+    for coin, amount, start, end in reversed(counted(text)):
+        said.amount = amount
+        rest = rest[:start] + " " * (end - start) + rest[end:]
+    money = extract_money(re.sub(r"\bgrand\b", "thousand dollars", re.sub(r"\$(\d+(?:\.\d+)?)k\b", lambda m: f"${float(m.group(1)) * 1000:g}", rest, flags=re.I), flags=re.I))
+    if money:
+        said.usd = money[-1]
+    if said.amount is None and said.usd is None:
+        share = _SHARE.search(rest)
+        if share and (said.coins or at_work) and not re.search(r"\b(?:that's|that is|is that|and that's) all\b|\ball (?:right|good|set)\b", rest, re.I):
+            said.share = 0.5 if share.group(1).lower() == "half" else 1.0
+        elif bare or at_work:
+            numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b", " ", rest, flags=re.IGNORECASE))
+            if numbers and (bare or re.search(r"\b(?:make|only|just|actually|instead|no|wait|sorry|change|rather|want|say|meant|send|swap|buy|sell)\b", rest, re.I)):
+                said.usd, said.amount = (None, numbers[-1]) if 0 < numbers[-1] < 1 else (numbers[-1], None)
+    said.rest = rest
+    return said
+
+
+def _action(text: str, at_work: bool) -> tuple[str, bool]:
+    turned = _TURNS.search(text)
+    if turned and not (at_work and turned.group(0).lower() in {"change", "turn", "switch"}):
+        after = text[turned.end() :]
+        cut = _FOR.search(after)
+        left, right = (after[: cut.start()], after[cut.end() :]) if cut else (after, "")
+        give, get = which(left), which(right)
+        if give and get and give[0] != get[0]:
+            return "", True
+        if get and not give:
+            return BUY, False
+        if give:
+            return SELL, False
+        if DOLLARS.search(left) and not right:
+            return BUY, False
+        if DOLLARS.search(right) and not DOLLARS.search(left):
+            return SELL, False
+    if not at_work and which(text) and re.search(r"\b(?:for|with)\b[^.?!]*(?:\$|\b(?:dollars?|bucks|usd)\b)", text, re.IGNORECASE) and not (_SENDS.search(text) or _SELLS.search(text)):
+        return BUY, False  # "Ether for 100 bucks."
+    if _SELLS.search(text):
+        return SELL, False
+    if _BUYS.search(text) and not re.match(r"\W*(?:please |can you |could you |i want to |i need to |i'd like to )?(?:send|pay|wire|transfer)\b", text, re.IGNORECASE):
+        return (SELL if re.search(r"\bbuy (?:back )?(?:some |us |my )?(?:dollars|cash|usd)\b", text, re.IGNORECASE) else BUY), False
+    if _SENDS.search(text) and not re.search(r"\b(?:don't|do not|never) send\b", text, re.IGNORECASE):
+        return SEND, False
+    return "", False
+
+
+# Networks by what a caller calls them. Some are real networks we don't send on, named so that "send it on Polygon" gets a
+# plain no instead of being missed.
+_NETS = {
+    "Ethereum": r"ethereum(?: main ?net)?|main ?net|layer one|erc[ -]?20",
+    "Arbitrum": r"arbitrum(?: one)?|arb ?one",
+    "Base": r"base(?! (?:rate|price|fee|amount|pay|salary|currency))",
+    "Solana": r"solana",
+    "Bitcoin": r"bitcoin(?: main ?net)?",
+    "Polygon": r"polygon|matic",
+    "Optimism": r"optimism",
+    "Tron": r"tron|trc[ -]?20",
+    "BNB Chain": r"bnb(?: smart)? chain|bsc|bep[ -]?20|binance(?: smart)? chain",
+    "Lightning": r"lightning",
+    "Avalanche": r"avalanche",
+    "Aurora": r"aurora",
+}
+_NET_ANY = "|".join(f"(?:{words})" for words in _NETS.values())
+_NET_NAMED = re.compile(
+    rf"\b(?:on|over|via|through|across) (?:the )?({_NET_ANY})(?: (?:network|chain|block ?chain))?\b|\b({_NET_ANY}) (?:network|chain|block ?chain)\b"
+    r"|\b((?:trc|erc|bep)[ -]?20)\b",
+    re.IGNORECASE,
+)
+_NOT_THERE = re.compile(r"\b(?:not|don't|never|instead of|rather than)\b[^,.;!?]{0,20}$", re.IGNORECASE)
+
+
+def network_named(turns: list[str]) -> str:
+    """The network the caller last asked to send on, by our name for it, or nothing."""
+    found = ""
+    for turn in turns:
+        turn = (turn or "").replace("\u2019", "'")
+        for match in _NET_NAMED.finditer(turn):
+            if _NOT_THERE.search(turn[: match.start()]):
+                continue
+            said = match.group(1) or match.group(2) or match.group(3)
+            found = next((name for name, words in _NETS.items() if re.fullmatch(words, said, re.IGNORECASE)), found)
+    return found
+
+
+def off_network(text: str, known: bool = False) -> str:
+    """The turn without the network in it: "USDC on Ethereum" is no ether. "100 dollars on bitcoin" names only a coin, so
+    it stays, unless which coin it is was `known` already."""
+    rest = _NET_NAMED.sub(" ", text)
+    return rest if known or COIN.search(rest) or re.search(r"\b(?:network|chain|block ?chain)\b", text, re.IGNORECASE) else text
+
+
+def yes_on(turn: str, network: str) -> str:
+    """"Yes, on Solana", to a read-back on Solana, without the network, which the rule for a yes doesn't know."""
+    return off_network(turn, True) if network and network_named([turn]) == network else turn
+
+
+def networks_taken(person: dict[str, Any], coin: str) -> tuple[str, ...]:
+    """The networks a contact's saved address for this coin can take. Without a record, every one the coin goes on."""
+    return tuple((person.get("networks") or {}).get(coin) or (net["name"] for net in COINS[coin]["networks"]))
+
+
+def or_list(parts: list[str] | tuple[str, ...]) -> str:
+    return list_of(list(parts)).replace(" and ", " or ")
+
+
+def contact(said: str, contacts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The saved contact a name means: "maria", "Maria Gonzales", "Pria"."""
+    words = [word for word in re.findall(r"[^\W\d_]+", (said or "").lower()) if len(word) > 1]
+    best: tuple[float, dict[str, Any] | None] = (0.0, None)
+    for person in contacts:
+        name = person["name"].lower().split()
+        like = [max((SequenceMatcher(None, word, part).ratio() for word in words), default=0) for part in name]
+        if not words or like[0] < 0.78:
+            continue
+        if len(words) > 1 and like[-1] < 0.7:
+            continue  # Maria Lopez isn't Maria Gonzalez.
+        best = max(best, (sum(like), person), key=lambda found: found[0])
+    return best[1]
+
+
+def _same(coin: str, one: float, other: float) -> bool:
+    return rounded(coin, one) == rounded(coin, other)
+
+
+def made_up_address() -> str:
+    """The end of a wallet address nobody has. Only the end exists, so nobody can send real coins to it."""
+    return "".join(secrets.choice("23456789abcdefghjkmnpqrstuvwxyz") for _ in range(4))
+
+
+def saved_for(coin: str, contacts: list[dict[str, Any]]) -> list[str]:
+    return [person["name"] for person in contacts if coin in person["coins"]]
+
+
+def _turned_round(text: str, kind: str) -> bool:
+    """"Sell it", to a read-back that buys. A bare "send it" is a yes to either."""
+    action = _action(text, True)[0]
+    if kind == SWAP:
+        return action == SELL  # The coin that goes out was taken from the words, so this names the other one first.
+    return bool(action) and action != kind and not (action == SEND and kind != SEND)
+
+
+def yes_words(turn: str, kind: str, coin: str, amount: float, give: tuple[str, float] | None = None) -> str:
+    """A yes to this coin, in the words the rule for dollars knows. One that names another coin or amount stays as it was.
+    `give` is the coin that goes out, when one coin is swapped for another."""
+    text = plain(turn)
+    if give:
+        text = _without(text, *give)
+    if kind == SEND and DOLLARS.search(text) and coin not in which(text):
+        return f"{turn} instead"  # "Yes to the dollars", when he read out coins.
+    if _turned_round(text, kind):
+        return turn
+    for said, value, start, end in reversed(counted(text)):
+        if said == coin and _same(coin, value, amount):
+            text = text[:start] + " " + text[end:]
+    if set(which(text)) == {coin}:
+        text = re.sub(rf"(?:\b(?:to|for|of|into|in|as|with)\s+)?(?:\b(?:my|the|some)\s+)?\b(?:{_ANY})\b(?: address)?", " ", text, flags=re.IGNORECASE)
+    if kind == SEND:
+        return text
+    text = re.sub(r"\b(?:do|make|confirm) the (?:swap|trade|exchange)\b|\b(?:swap|convert|exchange|trade|buy|sell) (?:it|that)\b", "do it", text, flags=re.I)
+    return re.sub(r"\b(?:swap|buy|sell|convert)\b", "send", text, flags=re.IGNORECASE)
+
+
+def _without(text: str, coin: str, amount: float) -> str:
+    for said, value, start, end in reversed(counted(text)):
+        if said == coin and _same(coin, value, amount):
+            text = text[:start] + " " + text[end:]
+    if any(said == coin for said, *_ in counted(text)):
+        return text
+    return re.sub(rf"(?:\b(?:my|the|some)\s+)?\b(?:{_WORDS[coin]})\b", " ", text, flags=re.IGNORECASE)
+
+
+def another(turn: str, kind: str, coin: str, amount: float, give: tuple[str, float] | None = None) -> bool:
+    """The caller named another coin, another amount of this one, or the other way round."""
+    text = plain(turn)
+    if give:
+        text = _without(text, *give)
+    if "?" in text and not re.search(r"\b(?:can|could) (?:you|we|i)\b", text, re.IGNORECASE):
+        return False
+    if re.match(r"\W*(?:what|how|which|why|who|when|where|is|are|does|do)\b", text, re.IGNORECASE) and not re.search(
+        r"\b(?:make|change|switch|instead|send|swap|buy|sell)\b", text, re.IGNORECASE
+    ):
+        return False  # "What is the bitcoin price" asks, and changes nothing.
+    if any(name != coin for name in which(text)) or _turned_round(text, kind):
+        return True
+    if any(not _same(coin, value, amount) for name, value, _, _ in counted(text) if name == coin):
+        return True
+    small = [value for value in extract_numbers(text) if 0 < value < 1]
+    return any(not _same(coin, value, amount) for value in small)

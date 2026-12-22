@@ -1,0 +1,57 @@
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --ground: #050b16;
+  --ground-raised: #081426;
+  --panel: #0a1a30;
+  --panel-raised: #0d2138;
+  --text: #dceeff;
+  --muted: #9dbbd8;
+  --button: #4d9fff;
+  --button-hover: #7aa7ff;
+  --live: #00c4ff;
+  --confirmed: #4ade80;
+  --hold: #ff6b63;
+  --stopped: #e0a15a;
+  --line: rgba(0, 196, 255, 0.16);
+  --line-strong: rgba(0, 196, 255, 0.3);
+  --glass: #0a1a30;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --phone-pad: 16px;
+
+  --press: 120ms;
+  --ease: ease-out;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --font: Inter, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}

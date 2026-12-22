@@ -1,0 +1,29 @@
+Copyright (c) 2026 Jacob Golden. All rights reserved.
+
+This repository, including its source code, design, 3D globes and models, images
+and text (together, "the Work"), is the property of Jacob Golden ("the Owner").
+
+You may read the Work, and you may run it on your own computer to evaluate it.
+Nothing else is permitted. You may not copy, modify, publish, distribute,
+sublicense, sell or host the Work, or make works based on it, in whole or in
+part, without the Owner's prior written permission. Reading this repository or
+running it does not transfer any ownership or license rights.
+
+The parts below are not the Owner's and keep their own terms:
+
+  frontend/public/fonts/IBMPlexMono-*.woff2   SIL Open Font License 1.1, see
+                                              frontend/public/fonts/IBMPlex-OFL.txt
+  frontend/public/fonts/InterVariable.woff2   SIL Open Font License 1.1, see
+                                              frontend/public/fonts/Inter-OFL.txt
+  Country outlines in the globes              Natural Earth (naturalearthdata.com),
+                                              public domain; no claim is made to them
+  Packages installed by npm or pip            each under its own license
+
+The Work is a demonstration. Everything in it is simulated: no real money,
+crypto or customer data is involved.
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE OWNER BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE WORK OR ITS USE.

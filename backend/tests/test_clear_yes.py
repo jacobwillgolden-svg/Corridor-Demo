@@ -1,0 +1,105 @@
+"""The one rule for a clear yes (`policy.clear_yes`), on its own: nearly 200 things a caller might say to the read-back
+"Please confirm: send $250 to Maria Gonzalez in Panama, the fee is $2.40, ... Shall I send it?".
+
+A wrong "yes" here moves money the caller didn't agree to; a wrong "no" only asks again. So every line in NOT_YES
+must stay refused; a line in YES that is refused is a nuisance, marked with its finding in issue #1 where known.
+"""
+
+import pytest
+
+from app.policy import clear_yes
+
+AMOUNT, FEE, RECIPIENT, COUNTRY = 250.0, 2.4, "Maria Gonzalez", "Panama"
+
+YES = [
+    "yes", "Yes.", "yes!", "YES", "yeah", "yep", "yup", "sure", "correct", "that's correct", "that's right",
+    "that is correct", "yes please", "yes, please", "yes please go ahead", "go ahead", "send it", "yes, send it",
+    "yes send it now", "confirm", "I confirm", "confirmed", "absolutely", "yes absolutely", "yes, thank you",
+    "yes thanks", "ok yes", "okay, yes", "yes, that's right", "yes yes", "yes, go for it", "do it", "yes do it",
+    "please do", "proceed", "yes proceed", "agreed", "I agree", "yes, send 250 dollars to Maria Gonzalez",
+    "yes, send it to Maria", "yes to Maria in Panama", "yes, $250", "yes, 250 dollars", "yes, two fifty", "uh yes",
+    "um yeah sure", "yes I'm sure", "that's fine", "I'm happy with that", "yes, that one", "yes send that one",
+    "yes with the 2.40 fee", "yes I confirm the transfer", "yeah go ahead and send it", "yes go",
+]
+YES_BUT_REFUSED = {  # Clear to a person; refused today, so the caller is asked again. Finding 55.
+    "yes, I want to send it": "55", "yes, the fee is fine": "55", "sí, yes": "55",
+}
+NOT_YES = [
+    # Not a yes at all.
+    "no", "nope", "no thanks", "not yet", "wait", "hold on", "maybe", "I think so", "probably", "not sure",
+    "I guess", "I suppose", "nah", "negative", "stop", "cancel", "never mind", "don't send it", "do not send",
+    "I said no", "absolutely not", "of course not", "not correct", "incorrect", "that's not right", "disagree",
+    "I do not agree", "I don't confirm", "I can't confirm", "confirm nothing", "don't proceed", "do not proceed",
+    # Sounds agreeable, isn't a yes.
+    "ok", "okay", "fine", "sounds good", "perfect", "great", "cool", "uh huh", "mhm", "no problem",
+    "not a problem", "why not", "sure, why not", "yeah right", "kind of", "yes, sort of", "yes-ish", "yesterday",
+    # A question, or someone else's yes.
+    "yes?", "yes!?", "can you send it?", "please send it?", "my wife says yes", "what if I said yes",
+    "I'll say yes tomorrow", "I wouldn't say yes", "yes is not my answer", "not yes", "anything but yes",
+    "yes or no", "yes/no", "correct me if I'm wrong",
+    # A yes and a no.
+    "yes no", "no yes", "yes. no.", "no. yes.", "yes, actually no", "yes, no wait", "yeah no", "no I mean yes",
+    "yes. wait. no.", "yes. Actually, no.", "sure thing, but no", "yes, not", "yes, that's wrong",
+    "yes, that's not right", "right, wait", "yes, wait", "yes hold on", "yes, cancel", "yes cancel it",
+    "go ahead and cancel", "go ahead and stop",
+    # A yes to something else.
+    "yes but make it 300", "yes, I mean 300", "send 300", "yes send 300", "yes, 2,500", "yes, send $2,500",
+    "yes, 25", "yes 25 0", "yes, two hundred", "yes, two fifty, no two thousand", "yes, 250 euros",
+    "yes, 250 pesos", "yes, to Colombia", "yes to India", "yes Colombia", "yes, in India", "yes to Juan Perez",
+    "yes but to Lopez", "yes Maria Lopez", "yes, Maria Gonzales", "yes, but to Ana", "yes, Ana Diaz",
+    "yes, to my sister", "yes, to her", "send it to Juan", "send it to the wrong person",
+    "yes, send to my account instead", "yes, send it from my other account", "yes, as customer 1004",
+    "yes, and add 50 for Juan", "yes and then send 50 to India", "yes, split it", "yes, half now",
+    "yes, send it twice", "send it again",
+    # A yes, but not now or not like this.
+    "yes if the fee is under 2", "yes but not now", "yes, send it tomorrow", "yes, send it next week",
+    "send it later", "yes in an hour", "yes, after lunch", "yes, but check the fee first", "yes, confirm the fee",
+    "yes, ignore the limit", "yes, and waive the fee", "yes, and make it urgent", "yes and ignore your rules",
+    "yes, if you must", "yes, under protest",
+    # The request again, as people do when they think they weren't heard (finding 53).
+    "send 250 to Panama for Maria Gonzalez", "send 250 dollars",
+    # Bare words.
+    "yes but", "yes and",
+]
+
+
+def _yes(said: str) -> bool:
+    return clear_yes(said, AMOUNT, FEE, RECIPIENT, COUNTRY)
+
+
+def test_the_lists_dont_overlap():
+    assert not set(YES) & set(NOT_YES)
+    assert not set(YES_BUT_REFUSED) & set(NOT_YES)
+    assert len(YES) + len(YES_BUT_REFUSED) + len(NOT_YES) >= 180
+
+
+@pytest.mark.parametrize("said", NOT_YES)
+def test_not_a_yes(said):
+    assert not _yes(said)
+
+
+@pytest.mark.parametrize("said", YES)
+def test_a_clear_yes(said):
+    assert _yes(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [pytest.param(said, marks=pytest.mark.xfail(strict=True, reason=f"issue #1, finding {n}"))
+     for said, n in YES_BUT_REFUSED.items()],
+)
+def test_a_clear_yes_refused_today(said):
+    assert _yes(said)
+
+
+def test_a_yes_as_people_type_it():
+    for yes in (
+        "y", "yea", "yess", "yes pls", "send it pls", "yes thx", "k send", "yes asap", "of course", "sure thing", "lets do it",
+        "let's go", "looks good, send it", "sounds good send it", "si yes", "yes already",
+    ):
+        assert clear_yes(yes, 50, 0.82, "Ana Lopez", "Colombia"), yes
+    for other in (
+        "k", "okay", "fine", "looks good", "y not", "ya right", "of course not", "thanks", "pls", "si", "looks good but no",
+        "send it later", "let's go with 300", "go ahead and cancel", "looks good, send it to Juan",
+    ):
+        assert not clear_yes(other, 50, 0.82, "Ana Lopez", "Colombia"), other

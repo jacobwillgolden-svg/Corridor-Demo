@@ -1,0 +1,2541 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+html {
+  color-scheme: dark;
+  scroll-behavior: smooth;
+}
+
+/* A thin signal-rail scrollbar: a hairline down the middle and a pill in the call's blue. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--button) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: var(--ground);
+  }
+
+  ::-webkit-scrollbar-track {
+    background: linear-gradient(90deg, transparent calc(50% - 1px), var(--line) calc(50% - 1px), var(--line) calc(50% + 1px), transparent calc(50% + 1px));
+  }
+
+  ::-webkit-scrollbar-track:horizontal {
+    background: linear-gradient(180deg, transparent calc(50% - 1px), var(--line) calc(50% - 1px), var(--line) calc(50% + 1px), transparent calc(50% + 1px));
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--live), var(--button)) padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background: var(--live) padding-box;
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  ::-webkit-scrollbar-thumb {
+    background: CanvasText padding-box;
+  }
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  min-height: 44px;
+  /* The edge is what shows a button on a panel of the same colour: 0.55 gives 3.4:1, the 0.3 line only 1.9:1. */
+  border: 1px solid rgba(0, 196, 255, 0.55);
+  background: var(--panel-raised);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 10px 14px;
+  transition: background var(--press) var(--ease), border-color var(--press) var(--ease), color var(--press) var(--ease);
+}
+
+button:hover,
+button:focus-visible {
+  border-color: var(--live);
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--live);
+  outline-offset: 2px;
+}
+
+.primary {
+  background: var(--button);
+  color: var(--ground);
+  border-color: var(--button);
+  font-weight: 600;
+}
+
+.primary:hover,
+.primary:focus-visible {
+  background: var(--button-hover);
+  border-color: var(--button-hover);
+}
+
+.quiet {
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+}
+
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: 0;
+  transform: translateY(-120%);
+  background: var(--panel);
+  color: var(--text);
+  padding: var(--space-2) var(--space-3);
+  z-index: 5;
+}
+
+.skip:focus {
+  transform: translateY(var(--space-2));
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.top {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) 6%;
+  pointer-events: none;
+}
+
+.brand,
+.top-note {
+  font-family: var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.brand {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.top-note,
+.muted,
+.sim-note,
+.hero-line,
+.lede {
+  color: var(--muted);
+}
+
+.top-note {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.hero {
+  position: relative;
+  min-height: 100svh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.hero:focus {
+  outline: none;
+}
+
+.hero-sky {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 92% 88% at 36% 78%, #1c3350 0%, #0a192d 48%, transparent 100%), #040915;
+  transition: opacity 1.2s var(--ease);
+}
+
+.in-call .hero-sky {
+  opacity: 0.35;
+}
+
+.hero-canvas,
+.hero .fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100svh;
+  display: block;
+  object-fit: cover;
+}
+
+/* In a call the planet rises behind the paper. */
+.money-globe {
+  position: absolute;
+  left: 41%;
+  right: -3%;
+  top: 0;
+  height: 88svh;
+  animation: planet-in 1.1s var(--out) both;
+}
+
+.money-globe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes planet-in {
+  from {
+    opacity: 0;
+    transform: translateY(7%) scale(0.94);
+  }
+}
+
+.in-call .hero-canvas {
+  pointer-events: none;
+}
+
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(5, 11, 22, 0.88) 0%, rgba(5, 11, 22, 0.6) 26%, rgba(5, 11, 22, 0.14) 40%, transparent 52%);
+  pointer-events: none;
+}
+
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 9rem;
+  background: linear-gradient(transparent, var(--ground));
+  pointer-events: none;
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 2;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: 13vh 6% 5%;
+  max-width: min(42rem, 50vw);
+  pointer-events: none;
+}
+
+.hero-copy > * {
+  margin: 0;
+  animation: rise 0.8s var(--out) both;
+}
+
+.hero-copy > :nth-child(2) { animation-delay: 0.28s; }
+.hero-copy > :nth-child(3) { animation-delay: 0.4s; }
+.hero-copy > :nth-child(n + 4) { animation-delay: 0.5s; }
+
+.hero-copy button,
+.hero-copy label,
+.hero-copy a {
+  pointer-events: auto;
+}
+
+.hero h1:not(.sr-only) {
+  font-size: clamp(3rem, 6vw, 6.4rem);
+  line-height: 0.95;
+  font-weight: 500;
+  letter-spacing: -0.06em;
+  text-shadow: 0 2px 20px var(--ground), 0 0 12px var(--ground);
+  animation: none;
+}
+
+.hero h1 span {
+  display: block;
+  animation: line-up 1s var(--out) both;
+}
+
+.hero h1 span + span {
+  animation-delay: 0.12s;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+@keyframes line-up {
+  from {
+    opacity: 0;
+    transform: translateY(0.5em);
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(-0.2em -0.2em -0.3em);
+  }
+}
+
+.hero-line,
+.sim-note {
+  text-shadow: 0 2px 16px var(--ground), 0 0 10px var(--ground);
+}
+
+.hero-line {
+  font-size: 1.1rem;
+  max-width: 32rem;
+}
+
+.start-row,
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.start-row .primary {
+  position: relative;
+  padding-inline: 22px;
+}
+
+/* A slow ring, as from a phone that could be picked up. */
+.start-row .primary::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid var(--button);
+  animation: ring 2.8s ease-out 1.6s infinite;
+  pointer-events: none;
+}
+
+@keyframes ring {
+  0% {
+    opacity: 0.8;
+    transform: none;
+  }
+  45%,
+  100% {
+    opacity: 0;
+    transform: scale(1.14, 1.5);
+  }
+}
+
+.to-record {
+  padding: 10px 6px;
+  color: var(--button);
+}
+
+input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+  border: 1px solid rgba(0, 196, 255, 0.55);
+  background: var(--glass);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* These lines can reach the lit paper, where the shade is thin: they need a backing to be read. */
+.sim-note {
+  width: fit-content;
+  max-width: 26rem;
+  background: rgba(5, 11, 22, 0.72);
+  box-shadow: 0 0 14px 12px rgba(5, 11, 22, 0.72);
+}
+
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--stopped);
+  background: var(--glass);
+  border-radius: 10px;
+}
+
+.notice p {
+  margin: 0;
+}
+
+.notice p + p {
+  margin-top: var(--space-1);
+  color: var(--muted);
+}
+
+.notice button {
+  margin-top: var(--space-2);
+}
+
+/* ---------- The call ---------- */
+
+.call-panel {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(33rem, 40vw);
+  min-height: min(49rem, calc(100svh - 112px));
+  margin: 76px 0 36px 5%;
+  padding: 26px 28px 22px;
+  background: rgba(7, 20, 38, 0.9);
+  border: 1px solid rgba(77, 159, 255, 0.24);
+  border-radius: 22px;
+  box-shadow: 0 30px 80px rgba(0, 4, 14, 0.55), inset 0 1px 0 rgba(160, 210, 255, 0.07);
+  animation: panel-in 0.7s var(--out) both;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.985);
+  }
+}
+
+.call-panel p {
+  margin: 0;
+}
+
+.call-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.live {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.05rem;
+  color: #8cc2ff;
+}
+
+.live::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #2f9bff;
+  animation: live-dot 2s ease-in-out infinite;
+}
+
+@keyframes live-dot {
+  50% {
+    box-shadow: 0 0 0 7px rgba(47, 155, 255, 0.16);
+  }
+}
+
+.state {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.state-listening,
+.state-hearing {
+  color: var(--live);
+}
+
+.steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.steps li {
+  position: relative;
+  padding-top: 9px;
+}
+
+.steps li::before,
+.steps li::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(120, 180, 240, 0.16);
+}
+
+.steps li::after {
+  background: var(--button);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.7s var(--out);
+}
+
+.steps .now::after {
+  transform: scaleX(0.5);
+}
+
+.steps .done::after {
+  transform: none;
+}
+
+.steps .now {
+  color: var(--text);
+}
+
+.wave {
+  flex: 0 0 auto;
+  display: block;
+  width: 100%;
+  height: 48px;
+}
+
+/* Who the caller is. Big enough to read out while he listens. */
+.caller-card {
+  padding: 12px 16px 14px;
+  border: 1px solid rgba(0, 196, 255, 0.42);
+  border-radius: 12px;
+  background: rgba(0, 196, 255, 0.07);
+  animation: rise 0.6s var(--out) 0.25s both;
+}
+
+.caller-card p {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.caller-card strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.caller-card dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 32px;
+  margin: 8px 0 0;
+}
+
+.caller-card dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.caller-card dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+/* Beside a price there's room for one row. */
+.caller-card.small {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  animation: none;
+}
+
+.caller-card.small p {
+  font-size: 0.85rem;
+}
+
+.caller-card.small dl {
+  flex-wrap: nowrap;
+  gap: 16px;
+  margin: 0;
+}
+
+.caller-card.small dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.caller-card.small dd {
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+/* What they have, in two pockets: dollars, and coins. Each with our own round mark. It counts when money moves. */
+.wallet {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 5px 14px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  animation: rise 0.6s var(--out) both;
+}
+
+.wallet dt {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.wallet dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 14px;
+  margin: 0;
+}
+
+.wallet-bank {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.held {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.held-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #04101f;
+  background: var(--mark, var(--button));
+}
+
+.held-usd { --mark: var(--confirmed); }
+.held-usdt { --mark: #4fc3a1; }
+.held-usdc { --mark: #4d9fff; }
+.held-btc { --mark: #e0a15a; }
+.held-eth { --mark: #a9b4ff; }
+
+.held-figure {
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.held-name {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+/* While a price is open the quote has the room; what they have is back as soon as it has changed, or when it's short. */
+.wallet:not(.wallet-short):has(~ .quote:not(.quote-sent)) {
+  display: none;
+}
+
+/* Beside a quote the wallet takes one row per pocket, so End call stays on the screen. */
+.wallet:has(~ .quote) .held-name {
+  display: none;
+}
+
+.wallet:has(~ .quote) ~ .captions {
+  min-height: 5rem;
+}
+
+/* Keep the moving reference above the fixed transfer details. */
+.quote {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(20, 48, 82, 0.55), rgba(10, 26, 48, 0.55));
+  font-variant-numeric: tabular-nums;
+  animation: rise 0.6s var(--out) both;
+}
+
+.quote-chart {
+  margin-bottom: 8px;
+}
+
+.quote-current {
+  margin-bottom: 5px;
+  font-size: 0.75rem;
+  color: var(--live);
+}
+
+.quote-chart-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 3px 8px;
+}
+
+.quote-chart-svg {
+  display: block;
+  width: 100%;
+  height: 76px;
+  overflow: visible;
+}
+
+.quote-gridline {
+  stroke: rgba(157, 187, 216, 0.2);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.quote-axis-line {
+  stroke: rgba(157, 187, 216, 0.26);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.quote-chart-line {
+  fill: none;
+  stroke: var(--live);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.quote-chart-halo {
+  fill: var(--live);
+  fill-opacity: 0.24;
+}
+
+.quote-chart-dot {
+  fill: var(--live);
+  stroke: var(--ground);
+  stroke-width: 1.5;
+}
+
+.quote-chart-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 3.4rem;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  line-height: 1;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-chart-dates {
+  display: flex;
+  justify-content: space-between;
+  grid-column: 1;
+  padding-right: 1.4%;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.quote-rate-block {
+  margin-bottom: 10px;
+}
+
+.quote-rate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.quote-rate-line {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.quote-badge-last {
+  border: 1px solid rgba(224, 161, 90, 0.55);
+  background: rgba(224, 161, 90, 0.12);
+  color: var(--stopped);
+}
+
+.quote-badge-lock {
+  border: 1px solid var(--line-strong);
+  background: rgba(0, 196, 255, 0.1);
+  color: var(--live);
+}
+
+.quote .quote-desk {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote .quote-source-note {
+  margin-top: 4px;
+  font-size: 0.73rem;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.quote-stack {
+  position: relative;
+  display: grid;
+  gap: 6px;
+}
+
+.quote-box {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.quote-box-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.quote-box-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quote-box-amount {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: clamp(1.35rem, 1.9vw, 1.7rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-expired .quote-box-amount {
+  color: var(--muted);
+}
+
+.quote-box-code {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--live);
+}
+
+.quote-swap-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  box-shadow: 0 2px 8px rgba(4, 10, 22, 0.5);
+}
+
+.quote-swap-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--button);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Their initials, the way a banking app shows a person you send to. */
+.quote-who {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(0, 196, 255, 0.18);
+  border: 1px solid rgba(0, 196, 255, 0.45);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.quote-gets {
+  margin-top: 6px !important;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+/* The end of the wallet's address, the one thing here to compare with their own records. */
+.quote-gets b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--live);
+}
+
+/* Split fee and arrival panel, matching the reference card layout. */
+.quote-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(10, 26, 48, 0.72);
+  overflow: hidden;
+}
+
+.quote-meta-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+}
+
+.quote-meta-cell + .quote-meta-cell {
+  border-left: 1px solid var(--line);
+}
+
+.quote-meta-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.quote-meta-value {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The choice he made so they don't have to: one way, and why, in a line. */
+.quote-way {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px !important;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* Once it has gone, what was sent and when it lands are what is left to read. */
+.quote-sent .quote-way {
+  display: none;
+}
+
+.quote-way strong {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.quote-way svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  fill: none;
+  stroke: var(--live);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* He says what looks wrong. This keeps it in sight until the yes. */
+.quote-slip {
+  width: fit-content;
+  margin-top: 10px !important;
+  padding: 3px 11px;
+  border: 1px solid rgba(224, 161, 90, 0.5);
+  border-radius: 999px;
+  background: rgba(224, 161, 90, 0.1);
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #f0c48f;
+  animation: slip-in 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+
+@keyframes slip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+.quote-word {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-top: 12px !important;
+  font-size: 1.05rem;
+  color: var(--live);
+  animation: rise 0.5s var(--out) both;
+}
+
+.quote-ready .quote-word {
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  border: 1px solid rgba(0, 196, 255, 0.4);
+  border-radius: 999px;
+  background: rgba(0, 196, 255, 0.08);
+  font-weight: 500;
+}
+
+.quote-ready .quote-word::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live);
+  animation: live-dot 1.2s ease-in-out infinite;
+}
+
+.quote-sent .quote-word {
+  color: var(--live);
+  font-weight: 600;
+}
+
+.quote-expired .quote-word,
+.quote-held .quote-word {
+  color: var(--stopped);
+}
+
+.quote-word svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.quote-word circle {
+  stroke-dasharray: 66;
+  animation: ink 0.7s var(--ease) both;
+}
+
+.quote-word path {
+  stroke-dasharray: 18;
+  animation: ink 0.35s var(--ease) 0.5s both;
+}
+
+@keyframes ink {
+  from {
+    stroke-dashoffset: 66;
+  }
+}
+
+.captions {
+  flex: 1 0 auto;
+  min-height: 6.4rem;
+}
+
+/* When the start of a long answer has scrolled out of its box, it fades out instead of being cut. */
+.captions.clipped {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.6rem);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 1.6rem);
+}
+
+.caption-who {
+  margin-bottom: 4px !important;
+  font-size: 0.85rem;
+  color: var(--button);
+}
+
+.caption-text {
+  font-size: 1.22rem;
+  line-height: 1.36;
+  overflow-wrap: anywhere;
+}
+
+.decided {
+  padding: 10px 14px;
+  border-left: 3px solid var(--line-strong);
+  background: rgba(120, 180, 240, 0.06);
+  border-radius: 4px 10px 10px 4px;
+  font-size: 0.95rem;
+  animation: decided-in 0.5s var(--out) both;
+}
+
+@keyframes decided-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+.decided-none,
+.decided-why {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* A note to the caller needs the room the reason had. */
+.decided:has(+ .notice) .decided-why {
+  display: none;
+}
+
+.call-panel .notice {
+  padding: 8px 14px;
+  font-size: 0.95rem;
+}
+
+.decided-none span {
+  color: var(--text);
+}
+
+.decided-allowed {
+  border-color: var(--confirmed);
+}
+
+.decided-allowed strong {
+  color: var(--confirmed);
+}
+
+.decided-refused,
+.decided-needs-a-person {
+  border-color: var(--hold);
+}
+
+.decided-refused strong,
+.decided-needs-a-person strong {
+  color: var(--hold);
+}
+
+.decided-stopped {
+  border-color: var(--stopped);
+  background: rgba(224, 161, 90, 0.1);
+}
+
+.decided-stopped strong {
+  color: var(--stopped);
+}
+
+.call-dock {
+  display: grid;
+  gap: 10px;
+}
+
+.suggest button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 0.9rem;
+  border-color: rgba(77, 159, 255, 0.35);
+  border-radius: 99px;
+  background: transparent;
+}
+
+.suggest button:hover {
+  background: rgba(77, 159, 255, 0.12);
+}
+
+.text-form {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.text-form input {
+  flex: 1 1 0;
+  min-width: 0;
+  background: rgba(4, 12, 25, 0.8);
+}
+
+.end {
+  min-height: 50px;
+  border: 0;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #2a7cf0, #155cc4);
+  color: #fff;
+  font-size: 1.08rem;
+  font-weight: 600;
+}
+
+.end:hover,
+.end:focus-visible {
+  background: linear-gradient(180deg, #1f6fe0, #124fac);
+}
+
+.simulated {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.band {
+  padding: var(--space-7) 6%;
+  background: var(--ground);
+}
+
+.band h2,
+.rule-text h2 {
+  text-wrap: balance;
+}
+
+.band h2 {
+  margin: 0 0 var(--space-3);
+  font-size: clamp(2rem, 3.6vw, 3.2rem);
+  font-weight: 500;
+}
+
+.lede,
+.band > p {
+  max-width: 42rem;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity 0.9s var(--out), transform 0.9s var(--out);
+}
+
+.reveal.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- Who regulates: the regulators' globe ---------- */
+
+.regulators {
+  position: relative;
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 33rem) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+  overflow: clip;
+  background: radial-gradient(ellipse 50% 60% at 74% 52%, #0a1c36 0%, transparent 100%), var(--ground);
+}
+
+/* It stays in sight while the list beside it scrolls. */
+.regulators-globe {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  margin: calc(-1 * var(--space-7)) -6% calc(-1 * var(--space-7)) -4%;
+}
+
+.regulators-globe > div {
+  position: absolute;
+  inset: 0;
+}
+
+.country-select {
+  display: none;
+  margin-top: var(--space-4);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+select {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: var(--space-2);
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid rgba(0, 196, 255, 0.55);
+  border-radius: 10px;
+}
+
+.country-groups {
+  display: grid;
+  gap: 10px;
+  margin: var(--space-5) 0 var(--space-4);
+}
+
+.country-group {
+  display: grid;
+  grid-template-columns: 5.4rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.country-group:first-child {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.country-group > p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  color: var(--muted);
+}
+
+.country-group > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.country-group button {
+  min-height: 30px;
+  padding: 3px 9px;
+  font-size: 0.88rem;
+  border-color: transparent;
+  border-radius: 99px;
+  background: transparent;
+}
+
+.country-group button.near {
+  background: rgba(0, 196, 255, 0.1);
+}
+
+.country-group button:hover {
+  border-color: rgba(0, 196, 255, 0.55);
+}
+
+.country-group button[aria-pressed="true"] {
+  background: var(--live);
+  color: var(--ground);
+  font-weight: 600;
+}
+
+.country-group:first-child button {
+  min-height: 40px;
+  padding: 6px 18px;
+  border-color: rgba(0, 196, 255, 0.55);
+  font-size: 1rem;
+}
+
+.regulator-slot {
+  min-height: 19rem;
+}
+
+.regulator {
+  padding: var(--space-4) var(--space-5);
+  background: rgba(7, 20, 38, 0.86);
+  border: 1px solid rgba(77, 159, 255, 0.24);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  animation: rise 0.5s var(--out) both;
+}
+
+.regulator h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.regulator ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bodies {
+  color: #8cc2ff;
+  line-height: 1.35;
+}
+
+.bodies li + li {
+  margin-top: 2px;
+}
+
+.regulator .facts {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  font-size: 0.95rem;
+}
+
+.regulator a {
+  color: var(--button);
+  white-space: nowrap;
+}
+
+.regulator-note {
+  margin: var(--space-3) 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* ---------- The one rule: a cube the scroll solves ---------- */
+
+.rule-band {
+  position: relative;
+  height: 340svh;
+  background: var(--ground);
+}
+
+@media (max-width: 699px) {
+  .rule-band {
+    height: 260svh;
+  }
+}
+
+.rule-stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+}
+
+.rule-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% 50%;
+}
+
+.rule-text {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  max-width: 34rem;
+  margin-left: 6%;
+}
+
+.rule-text h2 {
+  margin: 0;
+  font-size: clamp(2.2rem, 4.2vw, 4rem);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  text-shadow: 0 2px 24px var(--ground);
+}
+
+/* Steps hanging on a rail that fills as each one holds. */
+.rule-list {
+  position: relative;
+  list-style: none;
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  font-size: 1.15rem;
+}
+
+.rule-list li {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding-left: 34px;
+  color: var(--muted);
+  text-shadow: 0 0 12px var(--ground);
+  transition: color 0.4s;
+}
+
+.rule-list li > span {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: rgba(157, 187, 216, 0.75);
+}
+
+/* The dot. */
+.rule-list li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0.32em;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid rgba(157, 187, 216, 0.55);
+  border-radius: 50%;
+  background: var(--ground);
+  transition: background 0.3s, border-color 0.3s, box-shadow 0.5s, transform 0.4s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+/* The rail from this dot to the next. */
+.rule-list li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: calc(0.32em + 13px);
+  bottom: calc(-14px - 0.32em);
+  width: 1.5px;
+  background: linear-gradient(var(--live) 50%, rgba(157, 187, 216, 0.28) 50%) 0 100% / 100% 200%;
+  transition: background-position 0.5s var(--out);
+}
+
+.rule-list .true:not(:last-child)::after {
+  background-position: 0 0;
+}
+
+.rule-list .now,
+.rule-list .true {
+  color: var(--text);
+}
+
+.rule-list .now::before {
+  border-color: var(--live);
+}
+
+.rule-list .true::before {
+  background: var(--live);
+  border-color: var(--live);
+  box-shadow: 0 0 16px rgba(0, 196, 255, 0.55);
+  transform: scale(1.1);
+}
+
+.rule-list .true > span {
+  color: var(--live);
+}
+
+/* The points that drift behind it all, and the five stars. */
+.rule-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* One call, played beside the checks. */
+.rule-side {
+  position: absolute;
+  z-index: 1;
+  right: 6%;
+  bottom: 7svh;
+  width: min(27rem, 36vw);
+}
+
+.acted {
+  min-height: 15.6rem;
+  padding: 18px 20px 20px;
+  border: 1px solid rgba(77, 159, 255, 0.24);
+  border-radius: 18px;
+  background: rgba(7, 20, 38, 0.86);
+  box-shadow: 0 24px 60px rgba(0, 4, 14, 0.5), inset 0 1px 0 rgba(160, 210, 255, 0.07);
+}
+
+.acted p {
+  margin: 0;
+}
+
+.acted-who {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.acted .acted-line {
+  margin-top: 6px;
+  font-size: 1.08rem;
+  line-height: 1.4;
+}
+
+/* What is still to be typed holds its place, so nothing under it jumps. */
+.acted-line span {
+  visibility: hidden;
+}
+
+.acted-line i {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin: 0 -1px 0 1px;
+  vertical-align: -0.16em;
+  background: var(--live);
+}
+
+.acted-line .rest {
+  animation: caret 1.1s steps(1) infinite;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+.acted-found {
+  position: relative;
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.acted-found::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  bottom: 10px;
+  width: 1.5px;
+  background: rgba(0, 196, 255, 0.5);
+  transform: scaleY(var(--landed));
+  transform-origin: top;
+  transition: transform 0.4s var(--out);
+}
+
+.acted-found li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0 3px 24px;
+  font-size: 0.95rem;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateX(18px);
+  transition: opacity 0.3s, transform 0.45s var(--out);
+}
+
+.acted-found li.in {
+  opacity: 1;
+  transform: none;
+}
+
+.acted-found li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.66em;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2a5f9e;
+}
+
+.acted-found em {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.acted-found .picked,
+.acted-found li:only-child {
+  color: var(--text);
+}
+
+.acted-found .picked::before,
+.acted-found li:only-child::before {
+  background: var(--live);
+  box-shadow: 0 0 10px rgba(0, 196, 255, 0.7);
+}
+
+.acted .acted-verdict {
+  width: fit-content;
+  margin-top: 14px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 196, 255, 0.14);
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: #8fdfff;
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.acted .acted-verdict.in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.2s, transform 0.45s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+.rule-credit {
+  margin: 12px 2px 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-shadow: 0 0 10px var(--ground), 0 0 10px var(--ground);
+}
+
+.rule-after {
+  margin: var(--space-6) 0 0;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.6s var(--out), transform 0.6s var(--out);
+}
+
+.rule-after.in {
+  opacity: 1;
+  transform: none;
+}
+
+.foot {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--space-7) 6% 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.foot p {
+  max-width: 44rem;
+  margin: 0 0 var(--space-3);
+}
+
+.foot-name {
+  color: var(--text);
+  font-size: 1.1rem;
+}
+
+.foot a {
+  color: var(--button);
+}
+
+/* The page ends on the other side of the chain it began with. The picture's empty sky reaches up behind the words. */
+.foot-scene {
+  position: relative;
+  z-index: -1;
+  width: 100vw;
+  margin: -13vw calc(50% - 50vw) 0;
+  -webkit-mask: linear-gradient(transparent, #000 26%);
+  mask: linear-gradient(transparent, #000 26%);
+}
+
+.foot-scene img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.foot-scene canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+/* deepPicture.ts moves the blocks, and --shift-x and --shift-y keep the light on their joints. */
+.foot-scene i {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: calc(-50% + var(--shift-x, 0px)) calc(-50% + var(--shift-y, 0px));
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(214, 234, 255, 0.95), rgba(58, 142, 255, 0.55) 30%, rgba(40, 120, 255, 0.14) 62%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+
+/* Light goes over the bridge from joint to joint, as the money would. */
+.crossing i {
+  animation: cross 4.6s linear calc(0.4s + var(--i) * 0.17s) infinite;
+}
+
+@keyframes cross {
+  0% {
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  22%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Short windows ---------- */
+
+@media (min-width: 900px) and (max-height: 960px) {
+  .captions {
+    flex: 1 1 5rem;
+    height: 0; /* As on a phone: a long answer scrolls in its box and the buttons stay on the screen. */
+    min-height: 5rem;
+    overflow-y: auto;
+  }
+
+  .call-dock .suggest {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .suggest button {
+    flex: 1 0 auto;
+  }
+}
+
+@media (min-width: 900px) and (max-height: 820px) {
+  .wallet:has(~ .quote:not(.quote-sent)) {
+    display: none;
+  }
+
+  .suggest button {
+    flex: 0 0 auto;
+  }
+
+  .caller-card {
+    padding: 8px 14px 10px;
+  }
+
+  .caller-card dl {
+    margin-top: 4px;
+  }
+
+  .call-panel {
+    gap: 11px;
+    margin-top: 58px;
+    margin-bottom: 18px;
+    min-height: calc(100svh - 76px);
+    padding: 18px 24px 16px;
+  }
+
+  .wave {
+    height: 52px;
+  }
+
+  .quote-chart-svg {
+    height: 58px;
+  }
+
+  .quote-box-amount {
+    font-size: 1.35rem;
+  }
+
+  .quote {
+    padding: 10px 12px;
+  }
+
+  .quote-way {
+    margin-top: 8px !important;
+  }
+
+  .quote-word {
+    margin-top: 6px !important;
+  }
+
+  .captions {
+    min-height: 5rem;
+  }
+
+  .caption-text {
+    font-size: 1.1rem;
+  }
+
+  .end {
+    min-height: 44px;
+  }
+
+  .rule-list {
+    margin-top: var(--space-5);
+    gap: var(--space-2);
+  }
+}
+
+@media (min-width: 900px) and (max-height: 700px) {
+  .steps,
+  .quote:not(.quote-coin) .quote-gets,
+  .simulated,
+  .decided-none {
+    display: none;
+  }
+
+  .call-panel {
+    gap: 8px;
+  }
+
+  .wave {
+    height: 36px;
+  }
+
+  .call-dock {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .suggest {
+    grid-column: 1 / -1;
+  }
+
+  .end {
+    padding-inline: 22px;
+  }
+}
+
+/* ---------- Tablets and phones ---------- */
+
+@media (max-width: 1099px) {
+  .regulators {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .regulators-globe {
+    position: relative;
+    order: -1;
+    height: min(74svh, 46rem);
+    margin: 0 -6%;
+  }
+
+  .regulators-text {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 899px) {
+  .top,
+  .band,
+  .foot {
+    padding-left: var(--phone-pad);
+    padding-right: var(--phone-pad);
+  }
+
+  .hero-canvas,
+  .hero .fallback {
+    top: auto;
+    bottom: 0;
+    height: 62svh;
+  }
+
+  .hero-shade {
+    background: linear-gradient(var(--ground) 30%, transparent 62%);
+  }
+
+  .hero-copy {
+    max-width: none;
+    padding: 72px var(--phone-pad) 48svh;
+  }
+
+  .hero h1:not(.sr-only) {
+    font-size: clamp(2.8rem, 14vw, 4.6rem);
+  }
+
+  .hero-line {
+    font-size: 1rem;
+  }
+
+  .call-panel {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 22px 22px 0 0;
+    padding: 16px var(--phone-pad) max(14px, env(safe-area-inset-bottom));
+    gap: 8px;
+    background: #071426;
+    flex: 1 1 auto;
+  }
+
+  /* The scene above, the call below, all of it on one screen. */
+  .hero.in-call {
+    --scene: clamp(96px, calc(100dvh - 600px), 46dvh);
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: min-content;
+    padding-top: var(--scene);
+  }
+
+  /* Let the call grow when a quote and captions need more than one screen. */
+  .hero.in-call:has(.quote) {
+    --scene: clamp(64px, calc(100dvh - 800px), 32dvh);
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .in-call .hero-canvas,
+  .in-call .fallback {
+    top: 0;
+    bottom: auto;
+    height: calc(var(--scene) + 24px);
+  }
+
+  .in-call .money-globe {
+    left: 0;
+    right: 22%;
+    top: 0;
+    height: calc(var(--scene) + 12px);
+  }
+
+  .in-call .hero-shade,
+  .in-call.hero::after {
+    display: none;
+  }
+
+  .wave {
+    height: 36px;
+  }
+
+  .steps {
+    font-size: 0.72rem;
+  }
+
+  .suggest button {
+    padding-inline: 9px;
+  }
+
+  .caller-card {
+    padding: 9px 14px 10px;
+  }
+
+  .caller-card.small p {
+    font-size: 0.8rem;
+  }
+
+  .caller-card.small dl {
+    gap: 10px;
+  }
+
+  .caller-card.small dd {
+    font-size: 0.92rem;
+  }
+
+  .quote {
+    padding: 9px 10px;
+    border-radius: 14px;
+  }
+
+  .quote-chart-svg {
+    height: 54px;
+  }
+
+  .quote-chart {
+    margin-bottom: 5px;
+  }
+
+  .quote-rate-block {
+    margin-bottom: 6px;
+  }
+
+  .quote-rate-line {
+    font-size: 0.94rem;
+  }
+
+  .quote-box {
+    padding: 6px 10px;
+  }
+
+  .quote-box-amount {
+    font-size: 1.2rem;
+  }
+
+  .quote-meta {
+    margin-top: 6px;
+  }
+
+  .quote-meta-cell {
+    padding: 5px 9px;
+  }
+
+  .quote-meta-value {
+    font-size: 0.84rem;
+  }
+
+  .quote-who {
+    width: 18px;
+    height: 18px;
+    font-size: 0.55rem;
+  }
+
+  .quote-way {
+    margin-top: 3px !important;
+    font-size: 0.8rem;
+  }
+
+  .quote-way svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .quote-why {
+    display: none;
+  }
+
+  /* A slip he caught matters more, just then, than how he picked the way. */
+  .quote:has(.quote-slip) .quote-way {
+    display: none;
+  }
+
+  .quote-slip {
+    margin-top: 5px !important;
+    padding: 2px 10px;
+    font-size: 0.82rem;
+  }
+
+  .quote-ready .quote-word {
+    margin-top: 6px !important;
+    padding: 3px 11px;
+  }
+
+  .quote:not(.quote-coin) .quote-gets {
+    display: none;
+  }
+
+  .quote-word {
+    margin-top: 4px !important;
+    font-size: 0.95rem;
+  }
+
+  .captions {
+    flex: 1 1 4.4rem;
+    height: 0; /* So a long answer scrolls in its box and the buttons stay on the screen. */
+    min-height: 4.4rem;
+    overflow-y: auto;
+  }
+
+  .caption-who {
+    display: none;
+  }
+
+  .caption-text {
+    font-size: 1.05rem;
+  }
+
+  .decided {
+    padding: 6px 10px;
+    font-size: 0.85rem;
+  }
+
+  .decided-none,
+  .decided-why {
+    font-size: 0.82rem;
+  }
+
+  .call-panel .notice {
+    padding: 6px 10px;
+    font-size: 0.85rem;
+  }
+
+  .suggest {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 calc(-1 * var(--phone-pad));
+    padding: 0 var(--phone-pad);
+    scrollbar-width: none;
+  }
+
+  .suggest::-webkit-scrollbar {
+    display: none;
+  }
+
+  .suggest button {
+    flex: 1 0 auto;
+    min-height: 44px;
+  }
+
+  .simulated {
+    position: absolute;
+    left: var(--phone-pad);
+    top: calc(-1.2rem - 8px);
+    font-size: 0.75rem;
+  }
+
+  .country-select {
+    display: block;
+  }
+
+  .country-groups {
+    display: none;
+  }
+
+  .regulator-slot {
+    min-height: 22rem;
+    margin-top: var(--space-4);
+  }
+
+  .regulator {
+    padding: var(--space-4);
+  }
+
+  .regulators-globe {
+    height: min(48svh, 105vw);
+    margin: 0 calc(-1 * var(--phone-pad));
+  }
+
+  .wallet:has(~ .quote:not(.quote-sent)) {
+    display: none;
+  }
+
+  .wallet {
+    gap: 2px 10px;
+    padding: 6px 10px;
+  }
+
+  .wallet dd {
+    gap: 2px 10px;
+  }
+
+  .held {
+    gap: 4px;
+  }
+
+  .held-mark {
+    width: 14px;
+    height: 14px;
+    font-size: 0.5rem;
+  }
+
+  .held-figure {
+    font-size: 0.82rem;
+  }
+
+  /* On a phone the round marks name the coins; screen readers still hear them. */
+  .held-name {
+    display: none;
+  }
+
+  /* From the bottom up: the call that plays, the checks, and the cube in what is left. */
+  .rule-stage {
+    container: rule / size; /* Its height stays the same when the browser's bar slides away. The window's doesn't. */
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .rule-canvas {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    margin-bottom: -32px; /* Its lower edge fades out behind the first words. */
+  }
+
+  img.rule-canvas {
+    mask-image: linear-gradient(#000 60%, transparent 92%);
+  }
+
+  .rule-text {
+    flex: none;
+    height: auto;
+    margin: 0 var(--phone-pad);
+  }
+
+  .rule-text h2 {
+    font-size: 1.9rem;
+  }
+
+  .rule-list {
+    margin-top: var(--space-4);
+    gap: 6px;
+    font-size: 0.98rem;
+  }
+
+  .rule-list li:not(:last-child)::after {
+    bottom: calc(-6px - 0.32em);
+  }
+
+  .rule-after {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 10px);
+    margin: 0;
+    font-size: 1.1rem;
+    text-shadow: 0 0 12px var(--ground), 0 0 12px var(--ground);
+  }
+
+  .rule-side {
+    position: relative;
+    flex: none;
+    right: auto;
+    bottom: auto;
+    width: auto;
+    margin: var(--space-4) var(--phone-pad) 14px;
+  }
+
+  .acted {
+    min-height: 11.4rem;
+    padding: 12px 14px;
+    border-radius: 14px;
+  }
+
+  .acted .acted-line {
+    margin-top: 4px;
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  .acted-found {
+    margin-top: 8px;
+    gap: 3px;
+  }
+
+  .acted-found li {
+    font-size: 0.88rem;
+  }
+
+  .acted-found em {
+    font-size: 0.78rem;
+  }
+
+  .acted .acted-verdict {
+    position: absolute;
+    right: 12px;
+    top: 8px;
+    margin: 0;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+  }
+
+  .rule-credit {
+    margin-top: 8px;
+    font-size: 0.78rem;
+  }
+}
+
+/* A short phone: tighter words, so the cube above them keeps its size. */
+@container rule (max-height: 700px) {
+  .rule-after {
+    display: none;
+  }
+
+  .rule-text .section-tag {
+    margin-bottom: 4px;
+  }
+
+  .rule-text h2 {
+    font-size: 1.6rem;
+  }
+
+  .rule-list {
+    margin-top: 10px;
+    gap: 3px;
+    font-size: 0.92rem;
+  }
+
+  .rule-side {
+    margin-top: 10px;
+  }
+
+  .acted {
+    min-height: 10.3rem; /* The longest of its five parts, so the words above it stay where they are. */
+    padding: 9px 14px;
+  }
+
+  .acted .acted-line {
+    margin-top: 2px;
+    font-size: 0.95rem;
+    line-height: 1.3;
+  }
+
+  .acted-found {
+    margin-top: 6px;
+    gap: 1px;
+  }
+}
+
+/* Shorter still: the cube and the checks, without the call that plays. */
+@container rule (max-height: 620px) {
+  .acted {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) and (max-height: 740px) {
+  /* The name stands above "Simulated" in what little is left over the call. */
+  .top:has(+ .in-call) {
+    padding-top: 8px;
+  }
+
+  .decided-allowed .decided-why, /* So what he says has the room. */
+  .steps,
+  .quote-way,
+  .decided-none,
+  .decided:has(+ .notice) {
+    display: none;
+  }
+
+  /* A small phone shows the quote or what they have, not both. */
+  .wallet:has(~ .quote) {
+    display: none;
+  }
+
+  .hero.in-call {
+    --scene: clamp(54px, calc(100dvh - 516px), 40dvh);
+  }
+
+  .call-panel {
+    gap: 8px;
+    padding-top: 12px;
+  }
+
+  .wave {
+    height: 30px;
+  }
+
+  .quote-chart-svg {
+    height: 46px;
+  }
+
+  .quote-box-amount {
+    font-size: 1.05rem;
+  }
+
+  .captions {
+    min-height: 3.6rem;
+  }
+
+  .end {
+    min-height: 46px;
+  }
+}
+
+/* A phone on its side: the scene stands beside the call, not above it. */
+@media (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
+  .hero.in-call {
+    padding: 0 0 0 36%;
+    height: 100dvh;
+  }
+
+  .in-call .hero-canvas,
+  .in-call .fallback {
+    width: 38%;
+    height: 100dvh;
+  }
+
+  .in-call .money-globe {
+    right: 62%;
+    height: 78dvh;
+  }
+
+  .call-panel {
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    gap: 6px;
+    padding: 10px var(--phone-pad);
+  }
+
+  .call-panel .wave,
+  .decided-why,
+  .simulated {
+    display: none;
+  }
+
+  .quote-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .quote-swap-icon {
+    transform: translate(-50%, -50%) rotate(-90deg);
+  }
+
+  .quote-box-row {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+
+  .quote-word {
+    margin: 0 !important;
+  }
+
+  .call-dock {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+
+  .suggest {
+    grid-column: 1 / -1;
+  }
+
+  .end {
+    padding-inline: 18px;
+    font-size: 0.95rem;
+  }
+
+  .hero-copy {
+    max-width: 62%;
+    padding-bottom: var(--space-5);
+  }
+
+  .hero:not(.in-call) .hero-canvas,
+  .hero:not(.in-call) .fallback {
+    left: auto;
+    right: 0;
+    width: 60%;
+    height: 100svh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.page-broken {
+  max-width: 34rem;
+  margin: 20vh auto;
+  padding: 0 24px;
+}

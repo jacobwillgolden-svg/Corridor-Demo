@@ -1,0 +1,53 @@
+"""The name a caller gives for themselves. In a demo they may pick any: the ID and the phone's digits are what's checked."""
+
+from __future__ import annotations
+
+import re
+
+from app.script import _CAP, _PARTICLES, Desk
+
+_MINE = re.compile(r"\b(?:my (?:first |full )?name(?:'s| is|s)|(?:you can |just |please )*call me|i go by)\s+", re.IGNORECASE)
+_I_AM = re.compile(r"\b(?:this is|i am|i'm|i’m|im)\s+(?:called\s+)?", re.IGNORECASE)
+_HERE = re.compile(rf"^\W*(?:(?i:hi|hello|hey|good (?:morning|afternoon|evening))\W+)?({_CAP}(?:\s+{_CAP})?)\s+(?:here|speaking)\b")
+_HELLO = re.compile(r"^\W*(?:(?:hi|hello|hey|yes|yeah|um+|uh+|well|so|ok|okay|sure|good (?:morning|afternoon|evening|day)|there)\b\W*)+", re.IGNORECASE)
+_ANSWER = re.compile(r"^\W*(?:(?:it's|it’s|its|it is|(?:the )?name is|(?:the )?name's)\s+)?", re.IGNORECASE)
+# What may follow a name that was typed, or heard, without a capital: "im taylor and my id is 1001", not "im hoping to pay".
+_ENDS = re.compile(r"\s*(?:$|[.,!?;:\d-]|(?:and|with|from|here|speaking|calling|my|id|customer|i|i'm|i'd)\b)", re.IGNORECASE)
+_NOT_ONE = re.compile(
+    r"(?i:(?:american|british|english|irish|israeli|jewish|muslim|indian|mexican|canadian|spanish|french|german|italian|"
+    r"retired|disabled|blind|deaf|tired|worried|scared|unsure|elderly|curious|busy|hungry|bored|broke|user|guest|nervous|desperate|grateful|afraid|lazy|dumb|old-fashioned|"
+    r"id|cust|bitcoins?|btc|eth|ether|ethereum|usdc|usdt|tether|solana|crypto|coins?|balance|swap|exchange|convert|wallet|deposit|withdraw|withdrawal|"
+    r"remittance|receipt|history|hola|bonjour|shalom|salaam|ciao|namaste|howdy|hiya|yo|sup|greetings|nah|huh))|[a-z]+(?:ing|ed)"
+)
+
+
+def _read(text: str, bare: bool = False) -> str:
+    """The name a text starts with, if it can only be one."""
+    words, after = Desk()._run(text, text)
+    while words and words[0].lower() in _PARTICLES:
+        words.pop(0)
+    if not words or len(words) > 4 or any(len(word) > 20 or re.search(r"['’]s$", word) for word in words):
+        return ""  # "I'm Alex Rivera's wife" isn't Alex Rivera.
+    if _NOT_ONE.fullmatch(words[0]):
+        return ""
+    if (bare or words[0].islower()) and not _ENDS.match(after if not text[: len(text) - len(after)].rstrip().endswith((",", ".", "!", "?", ";")) else ""):
+        return ""
+    return " ".join(word if word[0].isupper() or word in _PARTICLES else word[0].upper() + word[1:] for word in words)
+
+
+def callers_name(turns: list[str]) -> str:
+    """What the caller said they're called, the last time they said it, or nothing."""
+    name, answering = "", True  # He opens with "Who's calling?", so a name alone is an answer to that, not a recipient.
+    for turn in turns:
+        told = ""
+        for match in [*_I_AM.finditer(turn), *_MINE.finditer(turn)]:
+            told = _read(turn[match.end() :]) or told
+        here = _HERE.match(turn)
+        if not told and here:
+            told = _read(here.group(1))
+        rest = _HELLO.sub("", turn)
+        if not told and answering and rest:
+            told = _read(_ANSWER.sub("", rest), bare=True)
+        answering = answering and not rest  # "Hello?" alone: he asks again.
+        name = told or name
+    return name

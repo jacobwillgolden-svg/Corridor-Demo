@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Corridor</title>
+  <rect width="64" height="64" rx="14" fill="#050b16"/>
+  <rect x="9" y="9" width="46" height="46" rx="2" fill="#fffefa"/>
+  <rect x="12" y="15" width="40" height="1.6" fill="#262635"/>
+  <rect x="16.5" y="24" width="12" height="12" fill="#071018"/>
+  <rect x="35.5" y="24" width="12" height="12" fill="#071018"/>
+  <rect x="18" y="25.5" width="9" height="9" fill="#00c4ff"/>
+  <rect x="37" y="25.5" width="9" height="9" fill="#00c4ff"/>
+  <rect x="26" y="42" width="12" height="4" fill="#071018"/>
+  <rect x="27" y="43" width="10" height="2" fill="#00c4ff"/>
+</svg>
