@@ -19,7 +19,7 @@ YES = [
     "please do", "proceed", "yes proceed", "agreed", "I agree", "yes, send 250 dollars to Maria Gonzalez",
     "yes, send it to Maria", "yes to Maria in Panama", "yes, $250", "yes, 250 dollars", "yes, two fifty", "uh yes",
     "um yeah sure", "yes I'm sure", "that's fine", "I'm happy with that", "yes, that one", "yes send that one",
-    "yes with the 2.40 fee", "yes I confirm the transfer", "yeah go ahead and send it", "yes go",
+    "Panama yes", "two fifty, yes", "yes, Panama, that's correct", "yes with the 2.40 fee", "yes I confirm the transfer", "yeah go ahead and send it", "yes go",
 ]
 YES_BUT_REFUSED = {  # Clear to a person; refused today, so the caller is asked again. Finding 55.
     "yes, I want to send it": "55", "yes, the fee is fine": "55", "sí, yes": "55",
@@ -42,6 +42,8 @@ NOT_YES = [
     "yes. wait. no.", "yes. Actually, no.", "sure thing, but no", "yes, not", "yes, that's wrong",
     "yes, that's not right", "right, wait", "yes, wait", "yes hold on", "yes, cancel", "yes cancel it",
     "go ahead and cancel", "go ahead and stop",
+    # What's right is the country, or the name, and not the sending of it.
+    "Panama, correct.", "Panama correct", "Maria Gonzalez, that's right", "250 is correct", "correct, Maria Gonzalez", "that's right, Panama", "two fifty, that's fine",
     # A yes to something else.
     "yes but make it 300", "yes, I mean 300", "send 300", "yes send 300", "yes, 2,500", "yes, send $2,500",
     "yes, 25", "yes 25 0", "yes, two hundred", "yes, two fifty, no two thousand", "yes, 250 euros",

@@ -50,7 +50,7 @@ from app.manners import filthy
 from app.redaction import redact, redact_value
 from app.coins import SWAPS
 from app.numbers import extract_numbers
-from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, read_call, signs_off, speaks_another_language
+from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, out_of_place, read_call, signs_off, speaks_another_language
 from app.transport.protocol import AudioTransport
 
 log = logging.getLogger("corridor.session")
@@ -540,8 +540,12 @@ class CallSession:
                     final = await self._from_the_script(caller_text, before)
                 else:
                     final = self._note_turn(caller_text, ASK_PHONE)
+            elif self.live and self._agrees(caller_text):
+                final = await self._from_the_script(caller_text, before)  # The rules know a clear yes. The model once missed one.
             else:
                 final = self._with_read_back(caller_text, await self._answer(caller_text))
+                if self.live and not self._just_sent() and out_of_place(final, before, caller_text):
+                    final = await self._from_the_script(caller_text, before)
                 if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
                     final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
             sent = self._just_sent()
@@ -579,6 +583,12 @@ class CallSession:
         if desk.told_id and desk.customer and (desk.phone or re.fullmatch(r"\s*(?:CUST-)?\d{4}\W*", caller_text, re.I)):
             return desk
         return None
+
+    def _agrees(self, caller_text: str) -> bool:
+        """A clear yes to a read-back they have heard. `confirm_transfer` still decides whether it moves the money."""
+        if not (self.policy.prepared and self.policy.readback_played):
+            return False
+        return read_call([*self.history, {"role": "user", "content": caller_text}]).agrees()
 
     def _with_read_back(self, caller_text: str, answer: str) -> str:
         """"It takes about twelve minutes. Shall I send it?" A yes to that wouldn't count, so he reads it back again."""
@@ -714,6 +724,8 @@ class CallSession:
             return str(result.get("final_response") or FIXED_LINE)
         except Exception as exc:
             log.warning("the script failed too: %s", type(exc).__name__)
+            if self._just_sent():
+                return self._note_turn(caller_text, SWAPPED_BUT_LATE if self._was_a_swap() else SENT_BUT_LATE)
             return self._note_turn(caller_text, FIXED_LINE)
         finally:
             self._replace_agent()  # The model answers the next turn again.

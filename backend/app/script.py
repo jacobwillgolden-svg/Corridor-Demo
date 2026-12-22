@@ -1501,6 +1501,41 @@ def _after_tool(desk: Desk, name: str, result: dict[str, Any]) -> dict[str, Any]
     return say(MISHEARD)
 
 
+_ASKS_FOR = {  # In the model's words.
+    "amount": re.compile(r"\b(?:how much|how many dollars|(?:what|which) amount)\b", re.IGNORECASE),
+    "country": re.compile(r"\b(?:which|what) (?:country|destination)\b|\bwhere (?:is|are|should|would|do|to)\b(?! you\b[^?]*\b(?:from|calling))", re.IGNORECASE),
+    "name": re.compile(r"\bwho (?:is|are|should|would|do|to)\b(?! (?:calling|speaking|this))|\b(?:recipient'?s?|person'?s?|their|full|last) name\b", re.IGNORECASE),
+    "id": _ASKED_FOR_ID,
+}
+_SET_LINES = re.compile(r"\b(?:didn't|did not) (?:quite )?(?:catch|follow|get|hear|understand) (?:that|you)\b|\bsay (?:it|that) (?:once more|again)\b", re.IGNORECASE)
+_NOT_DONE_HERE = re.compile(r"\b(?:not|isn't) (?:something|anything) (?:this desk|I|we) (?:do|does|can)\b|\boutside (?:of )?this desk\b", re.IGNORECASE)
+
+
+def out_of_place(line: str, messages: list[dict[str, Any]], text: str) -> bool:
+    """What the live model said doesn't answer what it was told: the greeting in the middle of a call, "I didn't catch that" to plain words,
+    or a question that has been answered. Then the script answers the same words."""
+    desk = read_call([*messages, {"role": "user", "content": text}])
+    if "fine print" in line.lower():
+        return True  # His greeting, once more.
+    if RUSHED in line and not desk.prepared:
+        return True  # There's nothing to read back yet.
+    if _SET_LINES.search(line):
+        if desk.waiting_for_yes():
+            return bool(restated(desk) or _aside(desk))
+        step = answer({"messages": [*messages, {"role": "user", "content": text}]})
+        return not any(lost in str(step.get("content") or "") for lost in (NOT_FOLLOWED, MISHEARD, ENGLISH))
+    if _NOT_DONE_HERE.search(line) and desk.news and not (_TRICK.search(text) or _is_outside(text)):
+        return True
+    questions = " ".join(re.findall(r"[^.?!]*\?", line))
+    asked = [what for what, words in _ASKS_FOR.items() if words.search(line if what == "id" else questions)]  # "I still need your customer ID."
+    known = {
+        "amount": desk.amount is not None or desk.coin_amount is not None or desk.from_amount is not None,
+        "country": bool(desk.country) or desk.coin_on, "name": " " in desk.name or bool(desk.coin_on and desk.name), "id": desk.verified,
+    }
+    # Not after "no", when any of them may be what they want changed.
+    return bool(asked) and all(known[what] for what in asked) and not (desk.objects or desk.declined or _says_no(desk) or desk.somebody_else)
+
+
 def signs_off(text: str, last_line: str) -> bool:
     """"I'm good, thanks", to "Anything else?"."""
     text = text.replace("\u2019", "'")

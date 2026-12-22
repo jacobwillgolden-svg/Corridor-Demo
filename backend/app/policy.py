@@ -154,6 +154,7 @@ _AFFIRM = (
     "i do",
     "send",
 )
+_THAT_IS_RIGHT = {phrase for phrase in _AFFIRM if re.search(r"\b(?:right|correct|fine)$", phrase)}  # "Panama, correct." says that of Panama.
 
 
 @dataclass
@@ -1247,7 +1248,7 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
         return False
     if "fee" in tokens and ("confirm" in tokens or "with" not in tokens and not any(ch.isdigit() for ch in turn)):
         return False  # "Yes, confirm the fee" and "yes, just the fee" ask for something.
-    agreed = said_send = named = False
+    agreed = said_send = named = more_than_right = False
     index = 0
     recipient_words = [part.lower() for part in recipient.replace("'", "").split()]
     country_words = [part.lower() for part in country.split()]
@@ -1256,6 +1257,7 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
         phrase = next((p for p in _AFFIRM if rest[: len(p.split())] == p.split()), None)
         if phrase:
             agreed = agreed or phrase not in {"no problem", "send"}
+            more_than_right = more_than_right or phrase not in {"no problem", "send"} | _THAT_IS_RIGHT
             said_send = said_send or phrase == "send"
             index += len(phrase.split())
             continue
@@ -1295,7 +1297,7 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
         named = True
         index += width
     # "Send 250 to Panama" again is what people say when they think they weren't heard. It isn't a yes.
-    return agreed or said_send and not named
+    return agreed and (more_than_right or not named) or said_send and not named
 
 
 _TYPED = (  # As people type it: "yess", "y", "yes pls", "ok send it asap thx".
