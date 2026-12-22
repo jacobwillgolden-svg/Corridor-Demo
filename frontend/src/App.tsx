@@ -7,7 +7,7 @@ import { Wallet } from "./call/Wallet";
 import { Steps, stepOf } from "./call/Steps";
 import { Waveform, type WaveHandle } from "./call/Waveform";
 import {
-  balancesFromTool, decisionFromStop, decisionFromTool, isSwap, offerFromTool, quoteFromTool, readyFromTool,
+  balancesFromTool, decisionFromStop, decisionFromTool, isStranger, isSwap, offerFromTool, quoteFromTool, readyFromTool,
   type Balances, type Decision, type QuoteView, type ReadyView,
 } from "./decisions";
 import { HeroStage, type ClerkMood, type HeroHandle } from "./HeroStage";
@@ -306,7 +306,13 @@ export default function App() {
           turn: () => {
             freshTurn.current = true;
           },
-          stage: setStage,
+          stage: (next) => {
+            setStage(next);
+            if (!isStranger(next)) return;
+            setKnown(false);
+            setBalances(null);
+            setBank(false);
+          },
           tool: (event) => {
             const name = String(event.name ?? "");
             const result = (event.result ?? {}) as Record<string, unknown>;
