@@ -3,7 +3,6 @@
 import pytest
 
 from app import coins, gemini
-from app.own_voice import as_said
 from tests.test_corrections import _call
 
 
@@ -39,5 +38,4 @@ def test_it_is_sent_and_swapped(turns, sent):
 
 
 def test_it_is_said_by_letter():
-    assert as_said("You have 50 USDT and 20 USDC.") == "You have fifty U S D T and twenty U S D C."
     assert gemini._speech_request("50 USDT.")["contents"][0]["parts"][0]["text"] == "fifty U-S-D-T."

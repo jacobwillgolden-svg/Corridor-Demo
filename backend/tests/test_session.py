@@ -81,15 +81,15 @@ async def test_slow_audio_turn_logs_stage_times_only_on_the_server(tmp_path, mon
         now += 2.5
         return "Who's calling?"
 
-    def speak(text):
+    def speak(text, live=False):
         nonlocal now
         now += 0.25
-        return b"audio"
+        yield b"\1\0" * 2400
 
     monkeypatch.setattr(session.ears, "words", words)
     monkeypatch.setattr(session, "_answer", answer)
-    monkeypatch.setattr("app.session.CALL_VOICE", "kokoro")
-    monkeypatch.setattr("app.session.own_voice.say", speak)
+    monkeypatch.setattr("app.session.speak_stream", speak)
+    session.live = session.google_voice = True
     session._finish_turn = AsyncMock()
     session.pcm_buf.extend(bytes(4000))
     await session._speech_ended_audio()

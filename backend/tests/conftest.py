@@ -15,11 +15,9 @@ os.environ["FAKE_MODEL"] = "1"
 os.environ["CALL_SECONDS"] = "40"
 os.environ["DATABASE_PATH"] = str(Path(OWN) / "corridor.db")
 os.environ["HERMES_HOME"] = str(Path(OWN) / "hermes")
-os.environ["CALL_VOICE"] = "google"
 os.environ["FAKE_MODEL_PORT"] = str(PORT)
 os.environ["EARS_URL"] = ""
 os.environ["SAID_DIR"] = ""
-os.environ["OWN_VOICE_DIR"] = str(Path(OWN) / "voice")  # Empty, also where the voice is installed.
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("GOOGLE_API_KEY", None)
 

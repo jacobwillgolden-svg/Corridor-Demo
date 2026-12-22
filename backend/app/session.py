@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from app import backup, explainers, limits, own_voice, shown
+from app import backup, explainers, limits, shown, spoken
 from app.calls import Ending, drop_call, register_call, replace_agent
 from app.config import (
     CALL_SECONDS,
@@ -17,7 +17,6 @@ from app.config import (
     ENGLISH,
     FAIL_LINE,
     GOODBYE,
-    CALL_VOICE,
     HELLO,
     MAX_AUDIO_BYTES,
     MAX_TEXT_CHARS,
@@ -26,7 +25,6 @@ from app.config import (
     AFTER_NO,
     MISHEARD,
     OUT_OF_TIME,
-    OWN_VOICE_TIMEOUT_SECONDS,
     QUIET_SECONDS,
     QUOTE_TTL_SECONDS,
     RUDE_GOODBYE,
@@ -78,7 +76,7 @@ NEARLY_DONE_SECONDS = 2.0
 
 
 def _plain(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", own_voice.in_words(text).lower())
+    return re.findall(r"[a-z0-9]+", spoken.in_words(text).lower())
 
 
 def _his_words(heard: str, line: str, least: int) -> int:
@@ -469,7 +467,7 @@ class CallSession:
         await self._say_fixed(MISHEARD)
 
     async def _choose_voice(self) -> None:
-        if not self.live or CALL_VOICE == "kokoro":
+        if not self.live:
             return
         try:
             greeting = speak_stream(HELLO, True, greeting=True)
@@ -752,9 +750,6 @@ class CallSession:
         self.log.add(self.call_id, "turn", {"role": "agent", "text": redact(sentence)})
         await self.transport.send_event({"type": "agent", "text": shown.words(sentence), "fixed": fixed})
         await self._state("speaking")
-        if CALL_VOICE == "kokoro":
-            await self._speak_test_voice(sentence)
-            return
         if self.google_voice and self.live and await self._speak_live(sentence):
             return
         if not self.muted:
@@ -762,24 +757,6 @@ class CallSession:
             self.speaking = True
             await self._report_latency()
             await self.transport.send_event({"type": "voice", "text": shown.words(sentence)})
-
-    async def _speak_test_voice(self, sentence: str) -> None:
-        """Explicit browser test mode only."""
-        for part in own_voice.parts(sentence):
-            try:
-                pcm = await asyncio.wait_for(asyncio.to_thread(own_voice.say, part), timeout=OWN_VOICE_TIMEOUT_SECONDS)
-            except Exception as exc:
-                log.warning("our own voice failed: %s", type(exc).__name__)
-                pcm = b""
-            if self.muted:
-                return
-            self._text_only = not pcm
-            self.speaking = True
-            await self._report_latency()
-            if pcm:
-                await self.transport.send_audio(pcm)
-            else:
-                await self.transport.send_event({"type": "voice", "text": shown.words(part)})
 
     async def _speak_live(self, sentence: str) -> bool:
         """After the greeting, a failed line is shown in full and never replayed."""

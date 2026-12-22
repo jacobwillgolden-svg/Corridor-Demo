@@ -57,7 +57,6 @@ All settings are environment variables. `.env.example` lists the common ones.
 | `FREE_TALK_SECONDS_PER_DAY` / `_EACH` | 600 / 120 | Speech-to-text seconds a day on scripted calls, in total and per visitor. |
 | `CALL_SECONDS` | 300 | Length of one call. |
 | `DATABASE_PATH` | `corridor.db` | Call log. Daily counts are kept next to it, so a restart doesn't reset them. |
-| `CALL_VOICE` | `google` | `kokoro` is for automated browser tests only (see below). |
 
 The call and talk limits restart at midnight UTC. The count of Google voice requests follows Google's own day, which
 restarts at midnight Pacific time.
@@ -70,14 +69,6 @@ cd frontend && npm test && npm run typecheck
 ```
 
 The tests make no network requests. Gemini, speech and rates are all faked.
-
-### Kokoro, for browser tests only
-
-`CALL_VOICE=kokoro` makes the server speak with Kokoro, an open speech model that runs on the processor. It exists so
-automated browser tests can hear a voice without spending Gemini requests. It is not used on the public site and is not
-in the Docker image. To use it, install `onnxruntime`, `numpy`, `phonemizer` and `espeakng-loader`, and put
-`kokoro.onnx` and `voices.bin` from [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx/releases) in the folder
-named by `OWN_VOICE_DIR` (default `voice/`).
 
 ## Deploying
 

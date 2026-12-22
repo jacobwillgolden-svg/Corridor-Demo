@@ -17,9 +17,7 @@ design
 !design/break/*.webp
 frontend/node_modules
 frontend/dist
-/voice
 backend/tests
 backend/.hermes-test
 hermes-home
 *.md
-.playwright-mcp

@@ -14,11 +14,10 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
-from app.config import CALL_SECONDS, FRONTEND_DIST, CALL_VOICE, use_fake_model
+from app.config import CALL_SECONDS, FRONTEND_DIST, use_fake_model
 from app.backup import gemini_out
 from app.fake_gemini import start_fake
 from app.gemini import warm_up
-from app import own_voice
 from app.daily import opens_at
 from app.hermes_runtime import startup_check
 from app.limits import (
@@ -44,9 +43,7 @@ def _boot() -> None:
     if not ours.handlers:
         ours.addHandler(logging.StreamHandler())
         ours.propagate = os.getenv("PYTEST_VERSION") is not None
-    if CALL_VOICE == "kokoro":
-        threading.Thread(target=own_voice.warm_up, daemon=True).start()
-    elif not use_fake_model():
+    if not use_fake_model():
         threading.Thread(target=warm_up, daemon=True).start()
 
 

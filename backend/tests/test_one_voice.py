@@ -10,9 +10,8 @@ ID = "My customer id is CUST-1001 and the last four is 4412."
 
 @pytest.fixture
 def voices(monkeypatch):
-    said = {"gemini": [], "ours": []}
+    said = {"gemini": []}
     monkeypatch.setattr("app.session.speak_stream", lambda text, live=False, preferred="", **kwargs: iter([said["gemini"].append(text) or b"\1\0" * 2400]))
-    monkeypatch.setattr("app.own_voice.say", lambda text: said["ours"].append(text) or b"\1\0" * 2400)
     return said
 
 
@@ -21,7 +20,7 @@ async def test_geminis_voice_says_all_of_a_live_call(google, voices):  # noqa: F
     await caller.turn()
     await caller.says(ID)
     await caller.hang_up()
-    assert voices["gemini"][0] == HELLO and len(voices["gemini"]) == 2 and not voices["ours"]
+    assert voices["gemini"][0] == HELLO and len(voices["gemini"]) == 2
 
 
 @pytest.mark.parametrize("ready", [lambda *args, **kwargs: iter(()), lambda *args, **kwargs: 1 / 0])
@@ -31,7 +30,7 @@ async def test_text_only_when_geminis_isnt_there(google, voices, monkeypatch, re
     await caller.turn()
     await caller.says(ID)
     await caller.hang_up()
-    assert caller.seen("voice") and not voices["ours"] and not caller.transport.audio
+    assert caller.seen("voice") and not caller.transport.audio
     assert not caller.seen("mode"), "only the voice is missing: the model still answers"
 
 
@@ -49,7 +48,7 @@ async def test_a_failed_line_is_text_and_the_next_keeps_the_same_voice(google, v
     monkeypatch.setattr("app.session.speak_stream", lambda text, live=False, preferred="", **kwargs: iter([good.append(text) or b"\1\0"]))
     await caller.says("Send 250 dollars to Panama for Maria Gonzalez.")
     await caller.hang_up()
-    assert len(good) == 2 and not voices["ours"] and caller.seen("voice")
+    assert len(good) == 2 and caller.seen("voice")
 
 
 def test_the_voice_is_tried_before_the_call(google, monkeypatch):  # noqa: F811

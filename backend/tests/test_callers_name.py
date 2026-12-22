@@ -56,7 +56,5 @@ def test_the_accounts_own_name_is_never_told():
 
 def test_usdc_is_said_by_letter():
     from app import gemini
-    from app.own_voice import as_said
 
-    assert as_said("You have 50 USDC.") == "You have fifty U S D C."
     assert gemini._speech_request("You have 50 USDC.")["contents"][0]["parts"][0]["text"] == "You have fifty U-S-D-C."

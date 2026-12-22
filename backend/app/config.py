@@ -61,17 +61,10 @@ STT_VOCABULARY = [
     "PAY-24018",
     "PAY-24019",
 ]
-CALL_VOICE = os.getenv("CALL_VOICE", "google").strip().lower()
 TTS_MODEL = "gemini-3.8-flash-tts"
 PREBUILT_VOICE = "Umbriel"
 _STYLE = "corporate, brisk pace, read exactly as written"  # Without the last part, the voice once said other words than the text.
 TTS_STYLE = os.getenv("TTS_STYLE", _STYLE).strip() or _STYLE
-# Optional Kokoro fixtures for automated browser tests only.
-OWN_VOICE = os.getenv("OWN_VOICE", "am_michael").strip() or "am_michael"
-OWN_VOICE_DIR = Path(os.getenv("OWN_VOICE_DIR", str(ROOT / "voice")))
-OWN_VOICE_SPEED = _float("OWN_VOICE_SPEED", 1.0)
-OWN_VOICE_THREADS = _int("OWN_VOICE_THREADS", 4)
-OWN_VOICE_TIMEOUT_SECONDS = _float("OWN_VOICE_TIMEOUT_SECONDS", 8.0)
 QUOTE_TTL_SECONDS = _int("QUOTE_TTL_SECONDS", 90)
 FORCE_FAKE_MODEL = _flag("FAKE_MODEL")
 CALL_SECONDS = _int("CALL_SECONDS", 300)

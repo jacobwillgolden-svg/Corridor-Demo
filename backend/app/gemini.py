@@ -19,7 +19,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from weakref import WeakValueDictionary
 
-from app import backup, limits, own_voice, said_before
+from app import backup, limits, said_before, spoken
 from app.config import (
     FAIL_LINE,
     FAKE_MODEL_HOST,
@@ -374,7 +374,7 @@ def speak(text: str, live: bool = False, *, new_call: bool = False) -> bytes:
 
 def as_read(line: str) -> str:
     """What the voice is given to read. No figures: it once read a fee of "$0.25" as 25 dollars, right before the yes."""
-    return re.sub(r"\bUSD([CT])\b", r"U-S-D-\1", own_voice.in_words(line)).replace("ACH", "A-C-H")
+    return re.sub(r"\bUSD([CT])\b", r"U-S-D-\1", spoken.in_words(line)).replace("ACH", "A-C-H")
 
 
 def _speech_request(line: str) -> dict[str, Any]:
