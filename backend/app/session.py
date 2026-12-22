@@ -42,7 +42,7 @@ from app.config import (
 from app.db import EventLog
 from app.ears import Ears
 from app.gemini import speak_stream, transcribe
-from app.guard import FIXED_LINE, Guard, sentences
+from app.guard import FIXED_LINE, Guard, fits_a_stranger, sentences
 from app.daily import opens_at
 from app.hermes_runtime import SYSTEM_PROMPT, echoes_prompt, make_agent
 from app.limits import talk_refused, talked
@@ -505,16 +505,16 @@ class CallSession:
         async with self.turn_lock:
             if self.closing:
                 return
-            self.muted = False
+            self.muted, stranger = False, False
             if record:
                 known = self.policy.verified
                 dropped = self.state.record_caller(caller_text)
+                stranger = known and not self.policy.verified  # Somebody else has the phone now.
                 redacted = redact(caller_text)
                 self.log.add(self.call_id, "turn", {"role": "caller", "text": redacted})
                 await self.transport.send_event({"type": "you", "text": shown.words(caller_text)})
-                if dropped:
-                    await self.transport.send_event({"type": "dropped"})  # The page puts the quote away.
-                if dropped or known and not self.policy.verified:  # Or the account, when somebody else has the phone now.
+                if dropped or stranger:
+                    await self.transport.send_event({"type": "dropped"})  # The page puts the quote away, and the account with it.
                     await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
             self.speech_ended_at = stopped_at or self.clock()
             self.transcription_ms = transcription_ms
@@ -525,6 +525,8 @@ class CallSession:
             self._steps = []
             # Right after the warning, a bare "Fuck Munchkin" is still that name.
             if filthy(caller_text, "name" if self.line == MIND_YOUR_WORDS else self.line):
+                if stranger:
+                    self.history = []  # Or the script would go on with the one before.
                 await self._mind_your_words()
                 return
             await self._state("thinking")
@@ -535,6 +537,8 @@ class CallSession:
                 final = self._note_turn(caller_text, AFTER_NO)
             elif self.live and self.policy.objection == "late":
                 final = self._note_turn(caller_text, SWAPPED_ALREADY if self._was_a_swap() else SENT_ALREADY)  # Too late to change.
+            elif self.live and stranger:
+                final = await self._from_the_script(caller_text, before)  # The model still has the last account in its talk.
             elif self.live and (identity := self._identity_turn(caller_text)):
                 if identity.phone:
                     final = await self._from_the_script(caller_text, before)
@@ -544,7 +548,7 @@ class CallSession:
                 final = await self._from_the_script(caller_text, before)  # The rules know a clear yes. The model once missed one.
             else:
                 final = self._with_read_back(caller_text, await self._answer(caller_text))
-                if self.live and not self._just_sent() and out_of_place(final, before, caller_text):
+                if self.live and not self._just_sent() and (out_of_place(final, before, caller_text) or self._too_knowing(final)):
                     final = await self._from_the_script(caller_text, before)
                 if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
                     final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
@@ -560,6 +564,8 @@ class CallSession:
                 final = WHAT_NEXT
                 if self.history and self.history[-1].get("role") == "assistant":
                     self.history[-1]["content"] = final
+            if stranger:
+                self.history = self.history[len(before) :]  # So nobody who answers from here on knows the one before.
             self.answer_ready_at = self.clock()
             await self._speak_checked(final)
             await self._finish_turn()
@@ -589,6 +595,12 @@ class CallSession:
         if not (self.policy.prepared and self.policy.readback_played):
             return False
         return read_call([*self.history, {"role": "user", "content": caller_text}]).agrees()
+
+    def _too_knowing(self, answer: str) -> bool:
+        """Before the ID he may only say what fits a stranger. The guard stops the plain claims, and says so on the page."""
+        if self.policy.verified or self._checked(answer)[1]:
+            return False
+        return not fits_a_stranger(answer, " ".join(self.state.caller_turns[self.policy.known_since :]))
 
     def _with_read_back(self, caller_text: str, answer: str) -> str:
         """"It takes about twelve minutes. Shall I send it?" A yes to that wouldn't count, so he reads it back again."""
@@ -708,6 +720,8 @@ class CallSession:
             )
             if again or result.get("quiet"):
                 continue  # The model did it and was stopped, and the script did it again: one step to the caller.
+            if item.get("switched"):
+                await self.transport.send_event({"type": "stage", "stage": "verification"})  # The page puts the last account away.
             await self.transport.send_event(shown.step(name, result))
             if item.get("dropped"):
                 await self.transport.send_event({"type": "dropped"})  # A price from before the ID. He looks it up again.

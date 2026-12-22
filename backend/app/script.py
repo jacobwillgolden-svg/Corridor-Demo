@@ -16,7 +16,8 @@ from typing import Any
 from app import chat, coin_script, coins, countries, explainers, funding, slips, where, who
 from app.calls import NO_DESTINATION, NOT_DOLLARS, by_name, last_word, over_limit, picked, thanks
 from app.config import AFTER_NO, CLEAR_YES, ENGLISH, FLATTERED, GOODBYE, HANDED_OVER, LIMITS, LIMITS_FIRST, MISHEARD, PICKED, PICKED_TWO, RUSHED, SCAM
-from app.guard import FIRST_NAMES, amounts_heard
+from app.first_names import FIRST_NAMES
+from app.guard import amounts_heard
 from app.numbers import close_enough, extract_money, extract_numbers
 from app.seed import DESTINATIONS, SPOKEN_CURRENCY
 from app.policy import CHANGED, WHO_FIRST, asks_what_it_costs, clear_yes, objection
@@ -42,6 +43,7 @@ ASK_ID = "May I have your customer ID and the last four digits of your phone num
 ASK_ID_AGAIN = "I'll need those two numbers before we go on: your customer ID, and the last four digits of your phone number."
 ON_SCREEN = "Both are on your screen."
 BOTH_AGAIN = "I'm sorry, those don't match what I have. Could you give me both again, please?"
+CANT_SAY_WHICH = "I can't say which of the two it was. Could you give me both again, please?"
 ASK_ID_ONLY = "And your customer ID, please?"
 ASK_ID_ONLY_AGAIN = "Now I only need your customer ID."
 ASK_PHONE = "And the last four digits of your phone number, please?"
@@ -63,6 +65,7 @@ CAN_DO = "I can send money, send or swap coins, or look up a payment."
 ALL_RIGHT = "All right, I'll leave it at that."
 CANCELLED = "No problem, it's cancelled, and nothing was sent."
 HOLD = "I'm sorry, a person has to look at this account first."  # Only once he knows whose it is.
+CANT_CALL_BACK = "I'm sorry, nobody can call a transfer back once it's sent. With its number, I can tell you where it is."
 NOT_CHECKED = "I'm sorry, I couldn't check who you are, so a person has to take it from here."
 WHY_NOT_CHECKED = "The two numbers didn't match three times, and I don't open anything on a guess. Shall I hand you over?"
 SOMEBODY_NEW = "Then I need to check who you are first."
@@ -243,7 +246,7 @@ _NOTHING_ELSE = re.compile(
 )
 _BYE = re.compile(r"\b(bye|goodbye|good night|hang up|see you|have a (?:good|nice) (?:day|one))\b", re.IGNORECASE)
 _DONE = re.compile(r"\b(that's all|that is all|that's it|nothing else|i'm done|all done|no thanks?|no thank you)\b", re.IGNORECASE)
-_STATUS = re.compile(r"\b(?:i|we) (?:already )?(?:sent|transferred|wired)\b|\bcheck (?:up )?on (?:it|that|a|my|the)\b|\b(?:hasn't|didn't|has it|did it) arrived?\b|\b(status|where(?:'s| is) my|track|arrived yet|is it there|look up|check (?:a|my|on) (?:a |my )?payment)\b|\bpay[- ]?\s?\d", re.I)
+_STATUS = re.compile(r"\b(?:i|we) (?:already )?(?:sent|transferred|wired)\b|\bcheck (?:up )?on (?:it|that|a|my|the)\b|\b(?:hasn't|didn't|has it|did it) arrived?\b|\b(status|where(?:'s| is) my|track|arrived yet|is it there|look up|check (?:a|my|on) (?:a |my )?payment)\b|\bpay[- ]?\s?\d{5}\b", re.I)
 _TO_SEND = re.compile(  # "I'd like to send some money to my mom" asks for something, though none of it is exact yet.
     r"\b(?:i(?:'d| would) (?:like|love)|i(?:'ll| will)|i (?:\w+ )?(?:want|need|have|wish)|i(?:'m| am) (?:trying|looking|hoping|here|calling)|i wanna|i gotta|(?:can|could|may|would|will) (?:i|you|we)|"
     r"let's|let me|help me|how (?:can|do|would|could) i)\b[^.?!]{0,40}?\b(?:send|sending|transfer|wire|wiring|remit)\b(?! (?:it |that |them )?back\b)|"
@@ -252,6 +255,14 @@ _TO_SEND = re.compile(  # "I'd like to send some money to my mom" asks for somet
     r"\b(?:want|need|have|like|going|gotta|wanna) (?:to )?pay (?:for |off )?(?:my|the|our|her|his|their|somebody|someone|a|him|them)\b", re.IGNORECASE
 )
 _DO_YOU_SEND = re.compile(r"\b(?:do|can|could|does) (?:you|y'all|i|we|this)\b[^.?!]*\b(?:send|sending|transfer|wire|cover|serve|support|do|reach)\b[^.?!]*\?", re.IGNORECASE)
+_ABOUT_THEIR_OWN = re.compile(  # "Do I have enough to send to Panama?" isn't "do you send to Panama?".
+    r"\b(?:my|mine|enough|limits?|account|hold|balance|more than|less than|over|above|under|everything|all|half|afford|allowed|able|still|left|okay|ok|approved|blocked)\b|\d", re.IGNORECASE
+)
+_OF_THEIR_ACCOUNT = re.compile(  # Before the ID, a question that only an account answers: "Do I have money left today?", "Is it okay for my account?".
+    r"\b(?:do|does|did|is|are|am|have|has|can|could|will|would|what|which|how|who)\b[^.?!]*\b(?:my (?:\w+ )?(?:account|balance|limits?|bank|contacts?|wallet|money|coins?|bitcoin|ether|history)|i (?:still )?have (?:\w+ )?(?:enough|money|left)|enough (?:money|in)|"
+    r"money left|left (?:for )?today|on hold|(?:a|the) hold|blocked|frozen|'s address|saved)\b[^.!]*\?", re.IGNORECASE
+)
+_WHICH_WRONG = re.compile(r"\b(?:is|was|which|what)\b[^.?!]*\b(?:phone|id|numbers?|digits|one|two|them|it)\b[^.?!]*\b(?:wrong|right|correct|incorrect|bad|invalid)\b|\bwhich (?:one|of (?:them|the two))\b", re.IGNORECASE)
 _WANTS = re.compile(r"\b(send|quote|transfer|wire|fees?|charge|cost|rate|how much|money|dollars?|bucks|usd|remit)\b|\$", re.IGNORECASE)
 _RUDE = re.compile(r"\b(stupid|idiot|dumb|useless|hate you|shut up|suck\w*|moron|garbage|trash|f+u+c+k\w*|sh[i1]t\w*|bitch|asshole|damn)\b", re.I)
 _FOREIGN = re.compile(
@@ -291,8 +302,9 @@ _RECEIPT = re.compile(r"\b(?:receipt|proof|confirmation (?:number|email)|email m
 _ROUGHLY = re.compile(
     r"\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b", re.IGNORECASE
 )
+_BEFORE_AMOUNT = re.compile(r"\b(?:make (?:it|that)|send|sending|transfer|wire|pay|say|change it to|instead of|rather than)\W*$|^\W*is\W*$", re.IGNORECASE)
 _ODD_AMOUNT = re.compile(  # 250,50 and 1e3 and 2 50 and 250.999: he asks, he doesn't guess.
-    r"(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}|\b(?:to|too|for|ate) hundred\b", re.IGNORECASE
+    r"(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}|\b(?:to|too|for|ate) (?:hundred|thousand)\b", re.IGNORECASE
 )
 _MENDED = re.compile(
     r"\b(?:no|wait|sorry|actually|i mean|i meant)\b.*?\b(?:to|for|name is|name's|it's|mean|meant|make it|no|wait|sorry|actually)[\s,]+(?=[a-z])"
@@ -515,6 +527,9 @@ class Desk:
     handed: bool = False
     told_id: bool = False  # The caller's last words had some of their ID in them.
     new_person: bool = False  # They've just said that they are somebody else.
+    asks_of_another: bool = False  # "What does customer 1004 have?"
+    was_at_work: bool = False  # Before what they've just said.
+    said_goodbye: bool = False  # He did, so whoever says hello next may be anybody.
     opening: str = ""  # Said first in the turn that checks who they are: his thanks, and what they had asked before.
     news: bool = False  # Their last words brought something about what they want.
     took_in: bool = False  # He has said once what he took in.
@@ -642,11 +657,13 @@ class Desk:
         return True
 
     def hear(self, text: str) -> None:
-        self.new_person = self.verified and who.another(text, self.customer) == "claims"
-        if self.new_person:
+        theirs = self._about_another(text)
+        self.new_person = theirs == "claims"
+        if self.new_person or self.said_goodbye and who.starts_a_call(text):
             self._start_again()
+        self.said_goodbye, self.asks_of_another = False, theirs == "asks"
         self.turns.append(text)
-        before, amounts = self._asked_for, (self.amount, self.coin_amount, self.from_amount)
+        before, amounts, self.was_at_work = self._asked_for, (self.amount, self.coin_amount, self.from_amount), self.at_work
         self._hear(text)
         self.news = self._asked_for != before
         if (self.amount, self.coin_amount, self.from_amount) != amounts:
@@ -654,6 +671,11 @@ class Desk:
         self.only_asks = self.amount_at == len(self.turns) and bool(_MAY_I.search(text)) and (self.country, self.name) == (before[1], before[2])
         wants = "" if self.verified else self._wants(text)
         self.wants, self.wants_at = (wants, len(self.turns)) if wants or self.verified else (self.wants, self.wants_at)
+
+    def _about_another(self, text: str) -> str:
+        from app.callers_name import callers_name  # It reads names as this module does.
+
+        return who.another(text, self.customer, self.phone, callers_name(self.turns), self.last_line) if self.verified else ""
 
     def _start_again(self) -> None:
         """Somebody else has the phone. What was said, found and set up before stays with the one before."""
@@ -725,7 +747,7 @@ class Desk:
                 return
         if not self.verified or re.search(r"\b(?:id|cust(?:omer)?|phone)\b", text, re.IGNORECASE):
             rest = _IN_PAIRS.sub(r"\1\2", rest)
-        if self.verified and who.another(text, self.customer) == "asks":
+        if self.verified and self.asks_of_another:
             self.somebody_else = True
             return
         if not self.verified:
@@ -792,8 +814,8 @@ class Desk:
             spans = [pair.span(1), pair.span(2)]
         elif asking or bare or spans:
             for group in re.finditer(r"(?<![\d$.,-])(\d{4})(?![\d,.]\d|\d)(?!\s*(?:dollars?|bucks|usd)\b)(?:(?<=\d{4}[ ,]\d{4})|(?!\s*to\b))", text):
-                if group.span(1) in spans:
-                    continue
+                if group.span(1) in spans or _BEFORE_AMOUNT.search(text[: group.start(1)]):
+                    continue  # "Make it 6000." "Is 6000 okay?"
                 given = found["customer"] and found["customer"].end(1) <= group.start(1)
                 if given and self.asked != ASK_PHONE and not _ONLY_ID.fullmatch(text[found["customer"].end(1) : group.start(1)]):
                     continue  # "ID 1001, and I want to send 2000."
@@ -1016,10 +1038,11 @@ class Desk:
 
     def spoke(self, line: str) -> None:
         self.last_line = line
+        self.said_goodbye = GOODBYE in line
         self.took_in = self.took_in or CAN_HELP in line
         self.greeted = self.greeted or bool(re.match(r"(?:Hello|Good (?:morning|afternoon|evening))\b", line))
         self.told_pick = self.told_pick or PICKED in line or PICKED_TWO in line
-        said = [*((question, question) for question in QUESTIONS), *((words, question) for question, words in AGAIN.items()), (YOUR_CARD, ASK_ID), (BOTH_AGAIN, ASK_ID)]
+        said = [*((question, question) for question in QUESTIONS), *((words, question) for question, words in AGAIN.items()), (YOUR_CARD, ASK_ID), (BOTH_AGAIN, ASK_ID), (CANT_SAY_WHICH, ASK_ID)]
         asked = [(line.rfind(words), question) for words, question in said if words in line]
         if whose := re.search(r"What's your \w+'s (first and last )?name\?", line):
             asked.append((whose.start(), ASK_NAME if whose[1] else coin_script.ASK_CONTACT))
@@ -1236,7 +1259,7 @@ def _took_in(desk: Desk) -> str:
         return ""
     if desk.only_asks:
         return "" if desk.verified else coin_script.NOT_UNTIL  # A "got it" would sound like a yes to that.
-    if desk.country and desk.amount is None and not desk.name and _DO_YOU_SEND.search(desk.said):
+    if desk.country and desk.amount is None and not desk.name and _DO_YOU_SEND.search(desk.said) and not _ABOUT_THEIR_OWN.search(desk.said):
         return f"Yes, we send to {countries.spoken(desk.country)}."
     first = _on_the_way(desk)
     return f"{first} Got it, {wanted}.".lstrip() if wanted else first or ("" if desk.took_in else CAN_HELP)
@@ -1569,7 +1592,8 @@ def _after_tool(desk: Desk, name: str, result: dict[str, Any]) -> dict[str, Any]
         if allowed:
             status = str(result.get("status")).replace("_", " ")
             pending = desk.country or desk.amount is not None
-            return say(f"Payment {result.get('payment_id')} is {status}.", GO_ON if pending else ANYTHING_ELSE)
+            back = "Nobody can call it back now." if _CALLS_IT_OFF.search(desk.said) or _UNDO.search(desk.said) else ""
+            return say(f"Payment {result.get('payment_id')} is {status}.", back, GO_ON if pending else ANYTHING_ELSE)
         return say("I'm sorry, I can't find that payment on your account. Could you check the number for me?")
     return say(MISHEARD)
 
@@ -1725,6 +1749,10 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(GOODBYE)
     if _WHY.search(text) and desk.stopped and not desk.handed:
         return say(WHY_NOT_CHECKED if desk.locked else WHY_A_PERSON)
+    if not (desk.verified or desk.told_id or desk.locked) and "?" in text and _WHICH_WRONG.search(text):
+        return say(CANT_SAY_WHICH, ON_SCREEN)
+    if not (desk.verified or desk.told_id or desk.locked) and _OF_THEIR_ACCOUNT.search(text) and not (_MORE_LIMIT.search(text) or _MY_LIMIT.search(text)):
+        return _who_first(desk, coin_script.NOT_UNTIL)
     if not desk.verified and not desk.told_id and (_RATHER_NOT.search(text) or _WHY.search(text) and re.search(r"\b(?:id|number|digits|phone|who i am|that|you need|this)\b", text, re.I)):
         return say(WHY_AN_ID)
     if _PERSON.search(_TO_A_PERSON.sub(" ", text)) or (desk.asked == "hand you over?" and yes and not no):
@@ -1775,8 +1803,10 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(f"It's sent, and should arrive in about {funding.how_long(desk.takes)}.", ANYTHING_ELSE)
     if desk.sent and _UNDO.search(text) and not desk.at_work:
         return say(SENT_ALREADY)
-    if _calls_it_off(desk) and (desk.at_work or desk.payment):
-        return say(CANCELLED, ANYTHING_ELSE)
+    if _calls_it_off(desk) and desk.was_at_work:
+        return say(ALL_RIGHT if desk.sent else CANCELLED, ANYTHING_ELSE)
+    if _calls_it_off(desk) and (desk.at_work or desk.payment):  # Nothing was in hand, so it's about one that has gone out.
+        return say(CANT_CALL_BACK, ANYTHING_ELSE) if desk.verified else _who_first(desk, CANT_CALL_BACK)
     if waiting and desk.elsewhere:
         return _not_there(desk)
     if waiting:

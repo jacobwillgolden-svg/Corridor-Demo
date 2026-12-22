@@ -158,6 +158,8 @@ export default function App() {
   const [decisions, setDecisions] = useState<Seen[]>([]);
   const quoteLasts = useRef(90); // Seconds, as the server has it.
   const count = useRef(0); // The order things happened in, for the call record.
+  const opened = useRef(false); // He knew whose account it is.
+  const [closedAt, setClosedAt] = useState(0); // When he stopped knowing. What was decided before stays in the record, and off the call screen.
   const [quote, setQuote] = useState<QuoteView | null>(null);
   const [ready, setReady] = useState<ReadyView | null>(null); // The quote as it was read back.
   const [balances, setBalances] = useState<Balances | null>(null);
@@ -244,6 +246,8 @@ export default function App() {
     setStage("idle");
     setStep(0);
     setKnown(false);
+    opened.current = false;
+    setClosedAt(0);
     setCallState("idle");
     setMode(null);
     setMicOn(false);
@@ -312,11 +316,20 @@ export default function App() {
             setKnown(false);
             setBalances(null);
             setBank(false);
+            if (!opened.current) return;
+            opened.current = false; // Somebody else has the phone: the card that says "Sent" was the last one's too.
+            setQuote(null);
+            setReady(null);
+            setOffered(false);
+            setClosedAt(count.current);
           },
           tool: (event) => {
             const name = String(event.name ?? "");
             const result = (event.result ?? {}) as Record<string, unknown>;
-            if (name === "verify_caller" && result.allowed) setKnown(true);
+            if (name === "verify_caller" && result.allowed) {
+              setKnown(true);
+              opened.current = true;
+            }
             const held = balancesFromTool(event);
             if (held) setBalances(held);
             if (name === "verify_caller") setBank(Boolean(result.bank));
@@ -506,7 +519,7 @@ export default function App() {
             </div>
             {/* A sentence at a time, or a screen reader starts his answer over with each one. */}
             <p className="sr-only" aria-live="polite">{spoken}</p>
-            <LastDecision step={decisions.at(-1)} number={decisions.length} />
+            <LastDecision step={decisions.filter((step) => step.at > closedAt).at(-1)} number={decisions.length} />
             {noticeBox}
             <div className="call-dock">
               <div className="suggest">

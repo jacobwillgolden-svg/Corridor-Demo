@@ -10,7 +10,7 @@ from app.adapters.crm import CRMAdapter
 from app.adapters.payments import PaymentsAdapter
 from app import coins, countries, funding, routes, slips, where
 from app.clock import Clock, SystemClock
-from app.config import QUOTE_TTL_SECONDS
+from app.config import GOODBYE, QUOTE_TTL_SECONDS
 from app.seed import COINS, LEAST_COIN_USD, SPOKEN_CURRENCY, UNSUPPORTED
 from app.where import AGREES
 import unicodedata
@@ -284,6 +284,7 @@ class PolicyEngine:
         self.new_addresses: dict[tuple[str, str, str], str] = {}  # Made up for somebody who isn't saved, and kept once it's sent.
         self.asked: dict[int, str] = {}  # What he asked, by the caller's turn that answers it.
         self.known_since = 0  # The turn of whoever has the phone now. Digits said before it were somebody else's.
+        self.said_goodbye = False  # He did. Who says hello after that may be anybody.
         self.asked_for: dict[str, Any] = {}  # A quote he wouldn't give before the ID, so that it isn't forgotten after it.
 
     def record_caller_turn(self, text: str) -> None:
@@ -291,9 +292,10 @@ class PolicyEngine:
 
         line, since = self.line, self.caller_turns[self.sent_at_turn :]
         self.caller_turns.append(text)
-        if self.customer and who.another(text, _digits_of(str(self.customer["customer_id"]))) == "claims":
+        if self.customer and self._is_another(text, line) or self.said_goodbye and who.starts_a_call(text):
             self._somebody_else()
             line, since = "", []
+        self.said_goodbye = False
         waiting = bool(self.current_quote or self.prepared or self.open_quotes)
         asked_before = waiting or any(where.asks_to_send(turn) for turn in since)
         heard = where.read(text, line, asked_before)
@@ -323,6 +325,14 @@ class PolicyEngine:
         if self.readback_played:
             self.agent_speech = ""  # To tell a second read-back from the first.
 
+    def _is_another(self, text: str, line: str) -> bool:
+        from app import who
+        from app.callers_name import callers_name  # It reads names as the script does, and the script needs this module.
+
+        assert self.customer is not None
+        name = callers_name(self.caller_turns[self.known_since : -1])
+        return who.another(text, _digits_of(str(self.customer["customer_id"])), str(self.customer.get("phone_last4") or ""), name, line) == "claims"
+
     def _somebody_else(self) -> None:
         """Another customer, or somebody who has the phone now. Nothing said before this turn is theirs, and the account is closed."""
         self.discard_quotes()
@@ -330,6 +340,7 @@ class PolicyEngine:
         self.verified, self.customer, self.stage = False, None, "verification"
         self.known_since = self.sent_at_turn = len(self.caller_turns) - 1
         self.about = ""
+        self.said_goodbye = False
         self.relatives, self.new_addresses = {}, {}
 
     def _hear_what_is_sent(self, text: str, line: str, country: str) -> None:
@@ -376,6 +387,7 @@ class PolicyEngine:
         self.agent_speech = f"{self.agent_speech} {piece}".strip()
         self.line = piece if self.last_agent_at_caller != len(self.caller_turns) else f"{self.line} {piece}".strip()
         self.last_agent_at_caller = len(self.caller_turns)
+        self.said_goodbye = self.said_goodbye or GOODBYE in piece
         if "?" in piece:
             self.asked[len(self.caller_turns)] = piece
         # Not when he only says something after it, such as "I didn't catch that" to a noise.
@@ -398,6 +410,7 @@ class PolicyEngine:
         customer_id = _full_id(customer_id)
         tried = (_as_text(customer_id) or "").strip().upper()[:40]
         if self.verify_locked or (self.tries and self.tries.locked(tried)):
+            self._drop_transfer_state()
             self.verified = False
             self.customer = None
             self.stage = "handed_off"
@@ -418,6 +431,8 @@ class PolicyEngine:
                 "the caller has not said those digits; ask for them",
                 stage=self.stage,
             )
+        if self.customer and _digits_of(customer_text) != _digits_of(str(self.customer["customer_id"])):
+            self._somebody_else()  # The model checks the next one itself. The account of the one before is closed first.
         customer = self.crm.verify_identity(customer_text.strip(), phone_text.strip())
         if not customer:
             again = (len(self.caller_turns), tried, phone_text.strip())
@@ -934,7 +949,7 @@ class PolicyEngine:
         transfer_text = _as_text(transfer_id)
         if transfer_text is None or not transfer_text.strip():
             return PolicyResult(False, "transfer id is required", stage=self.stage)
-        if self.confirmed_transfer and self.confirmed_transfer["transfer_id"] == transfer_text.strip():
+        if self.verified and self.confirmed_transfer and self.confirmed_transfer["transfer_id"] == transfer_text.strip():
             self.stage = "confirmed"
             return PolicyResult(
                 True,

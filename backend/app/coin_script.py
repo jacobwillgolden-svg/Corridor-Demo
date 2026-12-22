@@ -34,6 +34,11 @@ NO_CONTACTS = "There are no saved contacts on this account yet. Give me a name, 
 MY_PRICES = "Prices in this demo are made up."
 THE_FEE = "It depends on the coin and the amount, and the quote has it before you say yes."
 HOW = re.compile(r"\bhow (?:does|do|would|can|will) [^.?!]*\b(?:work|swap|buy|sell|send)\b", re.IGNORECASE)
+# "Can you send bitcoin?" asks what this desk does. "Do I have enough?" asks about an account, and a yes would answer it.
+CAN_YOU = re.compile(
+    r"^\W*(?:can|could|do|does|may|is it possible to) (?:you|i|we|one|this desk|people)?\b(?![^?]*(?:\b(?:my|mine|enough|have|got|left|limits?|account|hold|balance|more|over|above|under|than|everything|all|half|afford|allowed|okay|ok|wrong|right|saved|address|bank|it|that|this|"
+    r"[A-Z][a-z]+'s)\b|\d))[^?]*\b(?:send|sell|buy|swap|do|handle|take|trade|bitcoins?|btc|ether|ethereum|eth|usd[tc]|tether|stablecoins?|crypto|coins?)\b[^?]*\?", re.IGNORECASE
+)
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
 AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
@@ -295,7 +300,7 @@ def next_step(desk: Desk, before: str, asks_id: str) -> dict[str, Any]:
     if ask or first:
         told = before or (aside(desk) if "?" in desk.said or coins.BALANCE.search(desk.said) else "")
         if not told and "?" in desk.said and not ask.startswith(COINS_DO) and not first:
-            told = "Yes." if re.match(r"\W*(?:can|could|do|may|is it)\b", desk.said, re.IGNORECASE) else ""
+            told = "Yes." if CAN_YOU.search(desk.said) else ""
         return say(told, first if first not in told else "", ask)
     if desk.share:  # "All my bitcoin" is an amount only once he knows what there is.
         if not desk.verified:

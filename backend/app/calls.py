@@ -257,7 +257,7 @@ def run_payment_tool(session_id: str | None, name: str, args: dict[str, Any]) ->
         if state.ending and state.ending.line:
             return {"allowed": False, "policy": "refused", "reason": "this turn is over", "stage": state.policy.stage}
         payload = args if isinstance(args, dict) else {}
-        quoted = bool(state.policy.open_quotes)
+        quoted, whose = bool(state.policy.open_quotes), (state.policy.customer or {}).get("customer_id")
         dollar_quote = name == "get_quote" and not payload.get("coin") and payload.get("kind") not in ACTIONS
         before = state.policy.prepared
         if name == "confirm_transfer" and state.talking():
@@ -291,13 +291,18 @@ def run_payment_tool(session_id: str | None, name: str, args: dict[str, Any]) ->
             given = callers_name(state.caller_turns[state.policy.known_since :])
             if given:
                 result["full_name"] = given
+        switched = bool(whose) and (state.policy.customer or {}).get("customer_id") != whose
+        if switched:
+            state.guard.knows_caller(False)  # Nothing of the one before is his to say to the next.
+            state.guard.hear(state.caller_turns[-1] if state.caller_turns else "")
         state.guard.knows_caller(state.policy.verified)
         if name == "verify_caller" and result.get("allowed"):
             state.guard.claims.discard_quote()  # A price from before the ID isn't one to go on with.
         state.guard.learned(result)
         if name == "confirm_transfer" and result.get("allowed"):
             state.guard.confirmed()
-        state.tool_events.append({"name": name, "args": payload, "result": result, "dropped": quoted and not state.policy.open_quotes and name == "verify_caller"})
+        dropped = quoted and not state.policy.open_quotes and name == "verify_caller"
+        state.tool_events.append({"name": name, "args": payload, "result": result, "dropped": dropped, "switched": switched})
         if state.ending:
             # The same transfer again, after a question: the model answers it first, and the read-back comes after.
             asked = name == "prepare_transfer" and _same_transfer(before, state.policy.prepared) and not (

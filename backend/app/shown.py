@@ -38,8 +38,8 @@ _STEPS = {
     UNSUPPORTED: f"We send to {DESTINATION_LIST}.",
     "payment found": "Found on this caller's account.",
     "payment id is required": "No payment number was given.",
-    "payment not found": "There's no payment with that number.",
-    "payment does not belong to this caller": "That payment isn't on this caller's account.",
+    "payment not found": "There's no payment with that number on this account.",
+    "payment does not belong to this caller": "There's no payment with that number on this account.",  # Not that somebody else has one.
     "read-back required before confirm": "Nothing moves until it's read back and the caller says yes.",
     "quote id is required": "There's no quote yet.",
     "quote not found": "There's no quote yet.",

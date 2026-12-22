@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from app.script import _CAP, _PARTICLES, _TITLE, Desk
+from app.first_names import FIRST_NAMES
+from app.script import _CAP, _NOT_NAMES, _PARTICLES, _TITLE, Desk
 
 _MINE = re.compile(r"\b(?:my (?:first |full )?name(?:'s| is|s)|(?:you can |just |please )*call me|i go by)\s+", re.IGNORECASE)
 _I_AM = re.compile(r"\b(?:this is|i am|i'm|i’m|im)\s+(?:called\s+)?", re.IGNORECASE)
@@ -23,6 +24,9 @@ _NOT_ONE = re.compile(
 )
 
 
+_TITLES = ("mr", "mrs", "ms", "miss", "dr", "prof", "doctor", "professor")
+
+
 def _read(text: str, bare: bool = False) -> str:
     """The name a text starts with, if it can only be one."""
     title = _TITLE.match(text)
@@ -39,6 +43,14 @@ def _read(text: str, bare: bool = False) -> str:
     return f"{title[0].strip(' .').capitalize()} {name.split()[-1]}" if title else name  # "Mrs Alvarez", never only "Alvarez".
 
 
+def _is_one(name: str, bare: bool = False) -> bool:
+    """Not "Eighty-two", "Finally" or "Raise". A word he has never heard as a name counts when they say that it is theirs."""
+    first = name.split()[0].lower() if name else ""
+    if not first or first in FIRST_NAMES or first.rstrip(".") in _TITLES:
+        return bool(first)
+    return not (bare and (" " not in name or first in _NOT_NAMES)) and not re.fullmatch(r"\w+ly|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|\w-\w+", first)
+
+
 def callers_name(turns: list[str]) -> str:
     """What the caller said they're called, the last time they said it, or nothing."""
     name, answering = "", True  # He opens with "Who's calling?", so a name alone is an answer to that, not a recipient.
@@ -49,9 +61,11 @@ def callers_name(turns: list[str]) -> str:
         here = _HERE.match(turn)
         if not told and here:
             told = _read(here.group(1))
+        told = told if _is_one(told) else ""
         rest = _HELLO.sub("", turn)
         if not told and answering and rest:
             told = _read(_ANSWER.sub("", rest), bare=True)
+            told = told if _is_one(told, bare=True) else ""  # "Finally. I've been on hold for twenty minutes."
         answering = answering and not rest  # "Hello?" alone: he asks again.
         name = told or name
     return name
