@@ -50,7 +50,7 @@ from app.manners import filthy
 from app.redaction import redact, redact_value
 from app.coins import SWAPS
 from app.numbers import extract_numbers
-from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, Desk, read_call, speaks_another_language
+from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, read_call, signs_off, speaks_another_language
 from app.transport.protocol import AudioTransport
 
 log = logging.getLogger("corridor.session")
@@ -105,6 +105,8 @@ def _the_callers(heard: str, line: str, left: float) -> str:
 
 
 def _signed_off(text: str, last_line: str) -> bool:
+    if signs_off(text, last_line):
+        return True
     words = text.lower().replace("’", "'").strip(" .!,")
     if re.fullmatch(
         r"(?:(?:thanks|thank you|okay|ok|never mind|no)[ ,.!]+)*"
@@ -380,7 +382,7 @@ class CallSession:
         if not text:
             return
         if len(text) > MAX_TEXT_CHARS:
-            await self._say_fixed("That's a lot at once. Give me the short version?")
+            await self._say_fixed("That's a lot at once. Could you give me the short version, please?")
             return
         self.said_misheard = False
         if self.speaking:
@@ -551,7 +553,7 @@ class CallSession:
                 await self._stopped(wrong[0], final)
                 await self._emit_tools()
             if GOODBYE.lower() in final.lower().replace("’", "'") and not _signed_off(caller_text, self.line):
-                final = "What would you like to send?"
+                final = WHAT_NEXT
                 if self.history and self.history[-1].get("role") == "assistant":
                     self.history[-1]["content"] = final
             self.answer_ready_at = self.clock()

@@ -129,6 +129,11 @@ QUESTION = re.compile(
 )
 
 
+def spoken(country: str) -> str:
+    """As it stands in a sentence: "to the United Kingdom"."""
+    return f"the {country}" if country in ("Philippines", "United Kingdom") else country
+
+
 def places(text: str) -> list[str]:
     text = re.sub(r"\bUS\b", "United States", text)
     text = re.sub(r"(?<=\b[a-zA-Z])\.(?=[a-zA-Z]\b)", " ", text)

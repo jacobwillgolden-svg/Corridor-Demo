@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -187,8 +188,13 @@ def picked(result: dict[str, Any]) -> str:
 
 def thanks(result: dict[str, Any]) -> str:
     """To somebody whose numbers match, by the first name they gave, or by none."""
-    first = str(result.get("full_name") or "").split(" ")[0]
+    first = by_name(str(result.get("full_name") or ""))
     return f"Thank you, {first}." if first else "Thank you."
+
+
+def by_name(name: str) -> str:
+    """How he speaks to them: "Rosa", or "Mrs Alvarez" to somebody who said so."""
+    return name if re.match(r"(?:Mr|Mrs|Ms|Miss|Dr|Prof|Doctor|Professor) ", name) else name.split(" ")[0]
 
 
 def last_word(name: str, result: dict[str, Any], readback: str = "") -> str:

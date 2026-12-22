@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from app.script import _CAP, _PARTICLES, Desk
+from app.script import _CAP, _PARTICLES, _TITLE, Desk
 
 _MINE = re.compile(r"\b(?:my (?:first |full )?name(?:'s| is|s)|(?:you can |just |please )*call me|i go by)\s+", re.IGNORECASE)
 _I_AM = re.compile(r"\b(?:this is|i am|i'm|i’m|im)\s+(?:called\s+)?", re.IGNORECASE)
@@ -12,17 +12,20 @@ _HERE = re.compile(rf"^\W*(?:(?i:hi|hello|hey|good (?:morning|afternoon|evening)
 _HELLO = re.compile(r"^\W*(?:(?:hi|hello|hey|yes|yeah|um+|uh+|well|so|ok|okay|sure|good (?:morning|afternoon|evening|day)|there)\b\W*)+", re.IGNORECASE)
 _ANSWER = re.compile(r"^\W*(?:(?:it's|it’s|its|it is|(?:the )?name is|(?:the )?name's)\s+)?", re.IGNORECASE)
 # What may follow a name that was typed, or heard, without a capital: "im taylor and my id is 1001", not "im hoping to pay".
-_ENDS = re.compile(r"\s*(?:$|[.,!?;:\d-]|(?:and|with|from|here|speaking|calling|my|id|customer|i|i'm|i'd)\b)", re.IGNORECASE)
+_ENDS = re.compile(r"\s*(?:$|[.,!?;:\d-]|(?:and|with|from|here|again|speaking|calling|my|id|customer|i|i'm|i'd)\b)", re.IGNORECASE)
 _NOT_ONE = re.compile(
     r"(?i:(?:american|british|english|irish|israeli|jewish|muslim|indian|mexican|canadian|spanish|french|german|italian|"
     r"retired|disabled|blind|deaf|tired|worried|scared|unsure|elderly|curious|busy|hungry|bored|broke|user|guest|nervous|desperate|grateful|afraid|lazy|dumb|old-fashioned|"
     r"id|cust|bitcoins?|btc|eth|ether|ethereum|usdc|usdt|tether|solana|crypto|coins?|balance|swap|exchange|convert|wallet|deposit|withdraw|withdrawal|"
-    r"remittance|receipt|history|hola|bonjour|shalom|salaam|ciao|namaste|howdy|hiya|yo|sup|greetings|nah|huh))|[a-z]+(?:ing|ed)"
+    r"remittance|receipt|history|hola|bonjour|shalom|salaam|ciao|namaste|howdy|hiya|yo|sup|greetings|nah|huh|sell|buy|purchase|trade|move|wire|check|find|look|see|tell|give|let|nobody|merry|happy|"
+    r"good|well|fine|great|early|young|rich|smart|sharp|best|sweet|lovely|small|little|noble|precious|long))|"
+    r"[a-z]+(?:ing|ed)"
 )
 
 
 def _read(text: str, bare: bool = False) -> str:
     """The name a text starts with, if it can only be one."""
+    title = _TITLE.match(text)
     words, after = Desk()._run(text, text)
     while words and words[0].lower() in _PARTICLES:
         words.pop(0)
@@ -32,7 +35,8 @@ def _read(text: str, bare: bool = False) -> str:
         return ""
     if (bare or words[0].islower()) and not _ENDS.match(after if not text[: len(text) - len(after)].rstrip().endswith((",", ".", "!", "?", ";")) else ""):
         return ""
-    return " ".join(word if word[0].isupper() or word in _PARTICLES else word[0].upper() + word[1:] for word in words)
+    name = " ".join(word if word[0].isupper() or word in _PARTICLES else word[0].upper() + word[1:] for word in words)
+    return f"{title[0].strip(' .').capitalize()} {name.split()[-1]}" if title else name  # "Mrs Alvarez", never only "Alvarez".
 
 
 def callers_name(turns: list[str]) -> str:

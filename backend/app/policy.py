@@ -199,7 +199,7 @@ class PreparedTransfer:
 
 # "What does it cost to send 500 to India?" asks for a price, and "send 500 to India" for more than that.
 _ASKS_PRICE = re.compile(
-    r"\b(?:fees?|costs?|charges?|rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
+    r"\b(?:fees?|costs?|charges?|(?<!interest )rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
     r"\bhow much (?:is|does|do|would|will|are|(?:she|he|they|it) (?:gets?|receives?))\b(?! i\b)",
     re.IGNORECASE,
 )
@@ -741,7 +741,7 @@ class PolicyEngine:
         self._transfer_seq += 1
         transfer_id = f"PREP-{self._transfer_seq:04d}"
         readback = (
-            f"Please confirm: send {_dollars(quote['amount_usd'])} to {recipient} in {quote['destination_name']}, "
+            f"Please confirm: send {_dollars(quote['amount_usd'])} to {recipient} in {countries.spoken(quote['destination_name'])}, "
             f"the fee is ${quote['fee_usd']:,.2f}, and they receive {_plain_amount(quote['receive_amount'])} "
             f"{SPOKEN_CURRENCY.get(quote['receive_currency'], quote['receive_currency'])}. {_from_the_bank(quote)}Shall I send it?"
             if not quote.get("kind")

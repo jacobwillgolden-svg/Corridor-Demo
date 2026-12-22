@@ -4,14 +4,14 @@ import pytest
 
 from app.calls import NO_DESTINATION, drop_call, register_call, run_payment_tool
 from app.config import AFTER_NO, ENGLISH, HANDED_OVER
-from app.script import ASK_AMOUNT, ASK_ID, ASK_PHONE, ASK_WHERE, CANCELLED, NO_DOMESTIC, SENT_ALREADY
+from app.script import ASK_AMOUNT, ASK_ID, ASK_PHONE, ASK_PHONE_AGAIN, ASK_WHERE, CANCELLED, NO_DOMESTIC, SENT_ALREADY
 from app.session import SENT_BUT_LATE
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_changed_requests import PANAMA, TO_MARIA, USDT
 from tests.test_corrections import _call
 from tests.test_endings import _model, _to_the_read_back
 
-NOT_THERE = "I can't send there."
+NOT_THERE = "we don't send to"
 
 
 @pytest.mark.parametrize("turns, line", [
@@ -56,11 +56,11 @@ NOT_THERE = "I can't send there."
     (("Swap 100 USDC for bitcoin", "200 dollars instead"), "swap 200 USDC for 0.002 bitcoin"),
     (("Buy 100 dollars of bitcoin", "make it 60 dollars instead"), "swap $60 for 0.0006 bitcoin"),
     # Places we don't send to.
-    ((PANAMA, "Make it Mexico"), NOT_THERE),
+    ((PANAMA, "Make it Mexico"), f"{NOT_THERE} Mexico."),
     ((PANAMA, "Make it Mexico", "okay"), ASK_WHERE),
     ((f"{PANAMA}, no, 60",), "send $60 to Maria Gonzalez in Panama"),
-    (("Send 50 dollars to Costa Rica",), NOT_THERE),
-    (("Send 50 dollars to New Zealand",), NOT_THERE),
+    (("Send 50 dollars to Costa Rica",), f"{NOT_THERE} Costa Rica."),
+    (("Send 50 dollars to New Zealand",), f"{NOT_THERE} New Zealand."),
     (("Send 50 dollars to Dallas Texas",), NO_DOMESTIC),
     (("Send 50 dollars", "Miami"), NO_DOMESTIC),
     (("Send 50 dollars to Georgia", "I mean the state, not the country"), NO_DOMESTIC),
@@ -84,7 +84,7 @@ def test_he_goes_on_with_what_still_holds(turns, line):
 @pytest.mark.parametrize("turns, line", [
     (("Hi, this is Georgia",), ASK_ID),
     (("Send money to Panama", "1500 dollars", "customer 1001 phone 4412"), "To send 1,500 dollars to Panama"),
-    (("1002", "no wait, 1001"), ASK_PHONE),
+    (("1002", "no wait, 1001"), ASK_PHONE_AGAIN),
     (("1002", "no wait, 1001", "4412"), "Thank you."),
 ])
 def test_before_the_id(turns, line):

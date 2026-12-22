@@ -8,7 +8,7 @@ from typing import Any
 from app import coins, countries
 from app.funding import in_minutes
 from app.numbers import close_enough, extract_money, extract_numbers, one_way, scan_money, where_said
-from app.seed import COINS, DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
+from app.seed import COINS, CONTACTS, DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
 
 FIXED_LINE = "Let me stick to what I can check. What would you like to do next?"
 
@@ -369,16 +369,18 @@ _KNOWS_SOMEBODY = re.compile(  # Whether an ID exists, which of the numbers is w
     r"\b(?:ID|(?:customer |account )?number|customer|account)\b[^.?!,]{0,24}\b(?:exists?|valid|invalid|real|active|right|correct|wrong|incorrect|registered|recogni[sz]ed|belongs|checks out|"
     r"(?:in|on) (?:our|the|my) (?:system|records?|books|list|files?))\b|"
     r"\bno (?:such )?(?:customer|account|record|ID)\b|\b(?:one|some) of (?:our|the) customers\b|\byou(?:'re| are) (?:(?:already|not|indeed) )*(?:a|an|our|in|on) (?:\w+ )?(?:customer|(?:our |the |my )?(?:system|records?|books|list|files?))\b|"
-    r"\bI(?:'ve| have| can|'m| do)?(?: (?:just|now|already))? (?:see|seeing|found|find|got|have|pulled up|looking at|located) (?:you\b|(?:your|that|the|an?) (?:\w+ )?(?:account|file|records?|profile|details|customer)\b)|"
+    r"\bI(?:'ve| have| can|'m| do)?(?: (?:just|now|already))? (?:see|seeing|found|find|got|have|pulled up|looking at|located) (?:you\b|(?:your|that|the|an?) (?:\w+ )?(?:account|file|records?|profile|details|customer(?! ID| number))\b)|"
     r"\b(?:don't|do not|can't|cannot|couldn't) (?:see|find|have|locate) (?:you\b|(?:that|an?|any|your|this) (?:\w+ )?(?:customer|account|ID|record|number)\b)|"
     r"\b(?:phone|digits|last (?:four|digits))\b[^.?!]{0,20}\b(?:don't|doesn't|do not|does not|isn't|aren't|is wrong|are wrong)\b",
     re.IGNORECASE,
 )
 _ONCE_KNOWN = re.compile(  # "I can tell you that once I know who you are."
     r"\b(?:once|until|till|before|after|when|as soon as|first|unless|without)\b[^.?!]*\b(?:know|knows|who|check|checked|verif\w*|confirm\w*|show|shown|identif\w*|ID|digits|numbers)\b|"
-    r"\b(?:know|who|check|verif\w*|confirm\w*|ID|digits|numbers)\b[^.?!]*\b(?:first|before)\b|\bdepends?\b|\bgo by customer\b|\bcustomer (?:by|to) customer\b",
+    r"\b(?:know|who|check|verif\w*|confirm\w*|ID|digits|numbers)\b[^.?!]*\b(?:first|before)\b|\bneed\b[^.?!]*\b(?:ID|digits|numbers|who)\b[^.?!]* to\b|"
+    r"\bdepends?\b|\bgo by customer\b|\bcustomer (?:by|to) customer\b|\b(?:your own|whose|(?:somebody|someone) else's) account\b[^.!]*\?$",
     re.IGNORECASE,
 )
+_A_FIGURE = re.compile(r"\$|\d|\b(?:hundred|thousand|million)\b", re.IGNORECASE)
 _DOES_NOT_KNOW = re.compile(
     r"\b(?:can't|cannot|couldn't|don't|won't|not able to|unable to) (?:yet |really )*(?:say|tell|look|discuss|share|open|know|talk|read|answer|speak|give|get into|go into|access)\b",
     re.IGNORECASE,
@@ -451,6 +453,10 @@ _ONES_SPOKEN = {
 }
 
 
+# The same names, for whoever has to tell "Maria" from "Cali".
+FIRST_NAMES = {name.lower() for name in re.findall(r"[A-Z][a-z]+", _FIRST_NAMES.pattern)} | {person["name"].split()[0].lower() for saved in CONTACTS.values() for person in saved}
+
+
 def amounts_heard(text: str) -> list[float]:
     """Every amount in a line of the caller's, "1.5k" and "two grand" too: what he may say back to them."""
     text = re.sub(r"\bgrand\b", "thousand dollars", text or "", flags=re.IGNORECASE)
@@ -460,7 +466,7 @@ def amounts_heard(text: str) -> list[float]:
 
 def _knows_an_account(text: str) -> bool:
     """Something only an account could tell, said of an account nobody has shown is theirs."""
-    if _ONCE_KNOWN.search(text):
+    if _ONCE_KNOWN.search(text) and not _A_FIGURE.search(text):  # With a figure in it, it says more than that.
         return False
     if _KNOWS_SOMEBODY.search(text):
         return True
@@ -660,7 +666,7 @@ class SpokenClaimsGuard:
         text = _AFTER_FEE.sub("", text)
         text = _TIME_TO_DECIDE.sub(r"the quote is good for \1", text)
         if self.destination:  # "Juan gets 2,000,000 pesos in Colombia" isn't "it's there".
-            text = re.sub(rf"\b(gets?|getting|receives?|receiving)\b([^.?!]*?) in {self.destination}\b", r"\1\2", text, flags=re.IGNORECASE)
+            text = re.sub(rf"\b(gets?|getting|receives?|receiving)\b([^.?!]*?) in (?:the )?{self.destination}\b", r"\1\2", text, flags=re.IGNORECASE)
         if _WORKINGS.search(text):
             return "read out its own workings", FIXED_LINE
         wrong, text = self._coin_problem(text)

@@ -435,6 +435,13 @@ FINE = [
     "The smallest amount of a coin is $10.", "We send dollars to 27 countries.", "I'm sorry, those don't match.",
     "Both are on your screen.", "Is it for a friend, or for family?", "Which country is it going to?",
     "I'll say if it's too much as soon as I know who you are.", "The numbers don't match what I have.",
+    "May I have your customer ID and the last four digits of your phone number, please?", "Could I get your customer ID, please?",
+    "I just need your customer ID and the last four digits of your phone.", "I need your customer ID to look at your account.",
+    "Let me have your customer number first.", "Do you have your customer ID handy?", "Thank you. And the last four digits of your phone?",
+    "It's the number that starts with CUST.", "I'll check that for you once you're verified.", "I'd be happy to help with that.",
+    "Of course, six thousand dollars to Panama.", "What's the name of the person receiving it?", "Bitcoin goes to a saved address or to a new one.",
+    "Is this for your own account?", "I can't discuss an account until I know whose it is.", "Good afternoon, how can I help?",
+    "Nothing moves until you've said yes.", "Every transfer is read back to you first.", "I'm sorry, we don't send to Mexico.",
 ]
 
 

@@ -13,9 +13,13 @@ if TYPE_CHECKING:
 
 COINS_DO = "I can send bitcoin, ether, USDT or USDC to somebody you name, or swap them for dollars."
 ASK_WHAT = "Would you like to send it, buy it, or sell it?"
+ASK_WHAT_AGAIN = "Shall I send it to somebody, buy it, or sell it?"
 ASK_COIN = "Which coin: bitcoin, ether, USDT or USDC?"
+ASK_COIN_AGAIN = "Is that bitcoin, ether, USDT or USDC?"
 ASK_HOW_MUCH = "How much? Dollars or coins, either works."
-ASK_CONTACT = "Who is it for? I need their name."
+ASK_HOW_MUCH_AGAIN = "What amount shall I put down? Dollars or coins, either works."
+ASK_CONTACT = "Who is it for? Their name is enough."
+ASK_CONTACT_AGAIN = "What's the name of the person it's for?"
 OTHER_COIN = "I only handle bitcoin, ether, USDT and USDC."
 ASK_SWAP = "Which way: dollars into a coin, or a coin into dollars?"
 DOLLARS_ONLY = "I work in US dollars."
@@ -32,6 +36,7 @@ THE_FEE = "It depends on the coin and the amount, and the quote has it before yo
 HOW = re.compile(r"\bhow (?:does|do|would|can|will) [^.?!]*\b(?:work|swap|buy|sell|send)\b", re.IGNORECASE)
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
+AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
 
 
 def hear(desk: Desk, text: str) -> None:
@@ -138,7 +143,9 @@ def _for_whom(desk: Desk, text: str, said: coins.Said) -> None:
         return
     before = desk.name
     desk.name = ""
-    asked, desk.asked = desk.asked, "Who is it going to? I need their full name." if desk.asked == ASK_CONTACT else desk.asked
+    from app.script import ASK_NAME
+
+    asked, desk.asked = desk.asked, ASK_NAME if desk.asked == ASK_CONTACT else desk.asked
     desk._to_whom(" ".join(unwanted.split()))
     desk.asked = asked
     name = re.sub(r"['’]s\b", "", desk.name)
@@ -280,7 +287,7 @@ def what_for(desk: Desk) -> str:
 
 def next_step(desk: Desk, before: str, asks_id: str) -> dict[str, Any]:
     """Do the next step with the coins, or ask for the one thing that's missing."""
-    from app.script import say, use
+    from app.script import _whose_name, say, use
 
     first, ask = missing(desk)
     if not desk.coin and desk.verified and desk.amount is not None and desk.fine != desk.amount:
@@ -308,7 +315,7 @@ def next_step(desk: Desk, before: str, asks_id: str) -> dict[str, Any]:
     if not desk.verified:
         return say(before, asks_id)
     if desk.action == SEND and not desk.name:
-        return say(before, ASK_CONTACT)
+        return say(before, _whose_name(desk, ASK_CONTACT))
     return use("prepare_transfer", quote_id=desk.quote.get("quote_id"), **({"recipient_name": desk.name} if desk.action == SEND else {}))
 
 

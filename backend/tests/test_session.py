@@ -48,9 +48,9 @@ async def _wait(transport: MemoryTransport, kind: str, timeout: float = 20.0):
 
 
 @pytest.mark.parametrize("caller, previous, expected", [
-    ("Actually, can I send", "Anything else?", "What would you like to send?"),
-    ("No, can I send", "Anything else?", "What would you like to send?"),
-    ("No.", "Shall I send it?", "What would you like to send?"),
+    ("Actually, can I send", "Anything else?", "What would you like to do?"),
+    ("No, can I send", "Anything else?", "What would you like to do?"),
+    ("No.", "Shall I send it?", "What would you like to do?"),
     ("No.", "Anything else?", GOODBYE),
     ("No thanks.", "Anything else?", GOODBYE),
     ("Thanks, goodbye!", "How much?", GOODBYE),

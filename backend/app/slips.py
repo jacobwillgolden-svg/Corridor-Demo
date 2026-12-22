@@ -10,6 +10,8 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
+from app.countries import spoken
+
 FAR_MORE = 5  # Times what they usually send this person: the size of a zero too many, with room for a generous month.
 ALIKE = 0.8
 AT_MOST = 2  # Warnings in one breath. The worst come first.
@@ -93,7 +95,7 @@ def find(
             found.append(("name", f"Check the name: it's spelled a little differently from the {near['name']} you have saved."))
             saved = near
     if saved and place and saved["place"] and place != saved["place"]:
-        found.append(("place", f"Check the country: your saved {saved['name']} is in {saved['place']}, not {place}."))
+        found.append(("place", f"Check the country: your saved {saved['name']} is in {spoken(saved['place'])}, not {spoken(place)}."))
     usual = float(saved.get("usual_usd") or 0) if saved else 0.0
     if usual and amount_usd >= FAR_MORE * usual:
         found.append(("zero", f"Check the zeros: you usually send {_first(name)} about {_dollars(usual)}, and this is {_dollars(amount_usd)}."))
