@@ -246,7 +246,10 @@ _BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 1
     rf"(?P<down>\b(?:take off|knock off|minus|subtract|deduct)\s+|\b(?:lower|reduce|cut|drop|decrease|bring) (?:it|that|this|the amount)(?: down)? by\s+)(?P<less>\$?{_NUM})\b|"
     rf"(?<![\w$.,])(?P<extra>\$?{_NUM})(?P<unit>\s*(?:dollars?|bucks|usd))? (?P<which>more|extra|on top|less|off)\b(?! than)", re.IGNORECASE
 )
-HALF_OF_IT = re.compile(r"\bhalf (?:of )?(?:that|it|the amount)\b|\bhalf now\b|^\W*(?:(?:no|just|only|make it|actually|wait|ok|okay|send|do)\W+)*half(?: then| instead| please)?\W*$", re.IGNORECASE)
+HALF_OF_IT = re.compile(  # Of the amount they are talking about. Not "I only heard half of that", and not half an hour.
+    r"(?<!heard )(?<!missed )(?<!caught )(?<!catch )(?<!got )(?<!get )(?<!understood )(?<!understand )\bhalf (?:of )?(?:that|it|(?:the|that) amount|the coins|as much|as many)\b|\bhalf now\b|\bcut (?:it|that) in half\b|\bhalve (?:it|that)\b|"
+    r"^\W*(?:(?:no|yes|but|just|only|make it|make that|actually|wait|ok|okay|well|send|sell|buy|swap|do|let's do|let's say)\W+)*half(?: then| instead| please| is (?:enough|fine|okay|plenty)| (?:would|will) (?:do|be (?:enough|fine|okay|plenty)))?\W*$", re.IGNORECASE
+)
 DOUBLE = re.compile(r"\b(?:double|twice|two times|2 times|2x) (?:that|it|the amount|as much)\b|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*double(?: please| instead)?\W*$", re.IGNORECASE)
 
 

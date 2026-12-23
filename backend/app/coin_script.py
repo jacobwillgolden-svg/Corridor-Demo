@@ -112,7 +112,7 @@ def hear(desk: Desk, text: str) -> None:
         desk.coin_amount, desk.amount, desk.share = said.amount, None, 0.0
     elif said.usd is not None:
         desk.coin_amount, desk.amount, desk.share = None, said.usd, 0.0
-    elif (times := hearing.by_what(text) or (0.5 if re.search(r"\bhalf(?: then| instead)?\W*$", text, re.IGNORECASE) else 0.0)) and desk.coin and any((desk.quote.get("kind"), desk.amount, desk.coin_amount, *desk.over)):
+    elif (times := hearing.by_what(text)) and desk.coin and any((desk.quote.get("kind"), desk.amount, desk.coin_amount, *desk.over)):
         usd, amount = desk.amount or desk.over[0], desk.coin_amount or desk.over[1]
         if amount is not None:  # Of the amount they are talking about, and not of all they own.
             desk.coin_amount, desk.amount, desk.share = coins.rounded(desk.coin, amount * times), None, 0.0
@@ -154,6 +154,11 @@ def _swap_amount(desk: Desk, text: str, said: coins.Said) -> None:
 
 def _still_swapping(desk: Desk, text: str) -> bool:
     """"Make it 0.02", while one coin is being swapped for another."""
+    if (times := hearing.by_what(text)) and any((desk.amount, desk.coin_amount, desk.from_amount)):
+        desk.amount = round(desk.amount * times, 2) if desk.amount else None
+        desk.from_amount = coins.rounded(desk.from_coin, desk.from_amount * times) if desk.from_amount else None
+        desk.coin_amount = coins.rounded(desk.coin, desk.coin_amount * times) if desk.coin_amount else None
+        return True
     said = coins.read(text, at_work=True, bare=desk.asked == ASK_HOW_MUCH or desk.declined)
     if said.two_coins or said.action not in ("", SWAP) and (said.coins or said.action == SEND) or not set(said.coins) <= {desk.from_coin, desk.coin}:
         return False

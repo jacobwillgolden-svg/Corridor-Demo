@@ -106,7 +106,14 @@ _PARTS = (
     (rf"(?:(?<![\w.] )|(?<=\bjust )|(?<=\bonly )|(?<=\bmake it ))\ban? (?={_ANY}\b)(?!(?:{_ANY}) (?:price|address|swap|transfer|payment|wallet))", "1 "),
 )
 _WORTH = r"(?:worth )?(?:of |in |into |to |for )?(?:my |some |the )?"
-_SHARE = re.compile(rf"\b(all|everything|half|max|maximum)\b(?: (?:of )?(?:my|the|it|that|your))?(?: (?:{_ANY}))?", re.IGNORECASE)
+_THE_LOT = r"(?:all|half|everything|(?:the )?max(?:imum)?|the (?:whole )?(?:lot|thing|amount))"
+_SHARE = re.compile(  # "All my bitcoin", "everything I have in ether", "send everything". "Everything looks good", at 50 USDC, was all 1,500 of them.
+    rf"\b(?:all|half|most|max(?:imum)?) (?:(?:of )?(?:my|the) (?:\w+ )?(?:{_ANY}|coins?|crypto)|(?:{_ANY}))\b|\b(?:everything|all)(?: that)? (?:i have|i've got|i own)\b(?! (?:is|to|here|ready)\b)|"
+    rf"\b(?:sell|send|swap|convert|exchange|trade|transfer|move|cash out|use|make it) (?:(?:me|him|her|them|just|only) )*{_THE_LOT}(?: of (?:it|them|that|those))?(?=\W*$|\W+(?:to|into|for|in|please|now|then|and)\b)", re.IGNORECASE
+)
+_ONLY_A_SHARE = re.compile(  # When he has asked how much.
+    rf"\W*(?:(?:just|only|about|well|um+|uh+|ok|okay|yes|yeah|no|let's do|let's say|i'd say)\W+)*{_THE_LOT}(?:(?: of)? (?:it|them|that|those|i have|i've got|that i have))?(?:\W+(?:please|then|now|instead))*\W*", re.IGNORECASE
+)
 _SELLS = re.compile(r"\b(?:sell\w*|sold|cash(?:ing)? (?:out|in|it)|liquidate|off-?load)\b", re.IGNORECASE)
 _BUYS = re.compile(r"\b(?:buy\w*|invest\w*|purchas\w*|stack)\b", re.IGNORECASE)
 _TURNS = re.compile(r"\b(?:swap\w*|convert\w*|exchang\w*|trad(?:e|ing)|change|turn|switch)\b(?! rate)", re.IGNORECASE)
@@ -356,9 +363,9 @@ def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
     if money:
         said.usd = money[-1]
     if said.amount is None and said.usd is None:
-        share = _SHARE.search(rest)
-        if share and (said.coins or at_work) and not re.search(r"\b(?:that's|that is|is that|and that's) all\b|\ball (?:right|good|set)\b", rest, re.I):
-            said.share = 0.5 if share.group(1).lower() == "half" else 1.0
+        share = _SHARE.search(rest) or bare and _ONLY_A_SHARE.fullmatch(rest)
+        if share and (said.coins or at_work):
+            said.share = 0.5 if "half" in share[0].lower() else 1.0
         elif bare or at_work:
             numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b|\b(?:not|instead of|rather than) \$?\d[\d,]*(?:\.\d+)?", " ", hearing.without_asides(rest), flags=re.IGNORECASE))
             if numbers and (bare or _ANOTHER_AMOUNT.search(rest)):
