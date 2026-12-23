@@ -38,7 +38,9 @@ def _float(name: str, default: float) -> float:
 
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
 TEXT_MODEL = "gemini-3.8-flash"
-REASONING_EFFORT = os.getenv("REASONING_EFFORT", "minimal").strip() or "minimal"
+# The least thinking the model takes. It refuses "minimal", and Hermes then asked again without a level: it thought at medium,
+# within the 400 tokens of the answer, and the turn ran out of time.
+REASONING_EFFORT = os.getenv("REASONING_EFFORT", "").strip() or "low"
 STT_MODEL = os.getenv("STT_MODEL", "gemini-transcribe-1").strip() or "gemini-transcribe-1"
 LISTEN_MODEL = os.getenv("LISTEN_MODEL", "gemini-transcribe-live-1").strip() or "gemini-transcribe-live-1"
 STT_VOCABULARY = [
