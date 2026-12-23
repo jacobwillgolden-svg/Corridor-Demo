@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -36,6 +37,8 @@ from app.config import (
 )
 
 PLUGIN_SRC = ROOT / "backend" / "hermes_plugin" / "tsc-payments"
+
+log = logging.getLogger("corridor.hermes")
 
 BUILTIN_TOOLSETS = [
     "web", "search", "x_search", "vision", "video", "image_gen", "video_gen", "computer_use",
@@ -313,6 +316,14 @@ def make_agent(session_id: str, stream_delta_callback=None, interim_assistant_ca
         max_tokens=400,
         run_budget_seconds=TURN_TIMEOUT_SECONDS,
     )
+
+
+def warm_up() -> None:
+    """One turn with our own script, before anybody calls. Hermes loads much of itself in its first turn, and the first caller waited for that."""
+    try:
+        make_agent("warm-up").run_conversation("hello")
+    except Exception as exc:
+        log.warning("Hermes isn't warm: %s", type(exc).__name__)
 
 
 def offered_tool_names(agent: Any) -> list[str]:

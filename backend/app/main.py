@@ -21,7 +21,7 @@ from app.backup import gemini_out
 from app.fake_gemini import start_fake
 from app.gemini import warm_up
 from app.daily import opens_at
-from app.hermes_runtime import startup_check
+from app.hermes_runtime import startup_check, warm_up as warm_hermes
 from app.limits import (
     begin_call,
     begin_live,
@@ -54,6 +54,7 @@ def _boot() -> None:
         ours.addHandler(logging.StreamHandler())
         ours.propagate = os.getenv("PYTEST_VERSION") is not None
     if not use_fake_model():
+        threading.Thread(target=warm_hermes, daemon=True).start()
         threading.Thread(target=warm_up, daemon=True).start()
 
 
