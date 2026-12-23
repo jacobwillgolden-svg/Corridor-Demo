@@ -454,6 +454,9 @@ _NO_THEN_NAME = re.compile(  # "To priya, no, maria rodriguez." "To Maria Gonzal
     r"^\W*(?:no|i mean|i meant|sorry|wait|actually)(?:,? (?:no|i mean|i meant|sorry|wait|actually))*,? ([a-z][\w'-]+ [a-z][\w'-]+)(?=\W*$|\W+in\b)", re.IGNORECASE
 )
 _SPOKEN = rf"\$?(?:\d[\d,]*(?:\.\d+)?|(?:{coins._NUMBER}[\s-]+)*(?!and\b){coins._NUMBER})"
+_SO_MUCH_TO = re.compile(  # "250 to Maria Gonzalez": all of a request, and no "10 to 5".
+    rf"^\W*(?:(?:and|now|then|so|ok|okay|just|please|hi|hello|hey|yes|no|well)\W+)*{_SPOKEN}\s+(?:to|for)\s+(my |our )?([^\W\d_][\w'’-]+)", re.IGNORECASE
+)
 _NO_AT_THE_END = re.compile(  # "50 dollars to Maria in Panama, no, 60."
     rf"\b(?:no|wait|sorry|actually|i mean|i meant|make (?:it|that)|let's (?:say|do|make it)|more like|rather|call it)\W+(?:a )?({_SPOKEN})(?:\s*(?:dollars?|bucks|usd))?\W*$", re.IGNORECASE
 )
@@ -1276,6 +1279,7 @@ class Desk:
         if not money and (
             self.asked in {ASK_AMOUNT, ASK_WHERE, ASK_CHANGE, AFTER_NO, "send less?"} or LIMITS in self.last_line or self.quote or self.country or self.to_send
             or self.amount is not None or _WANTS.search(text) or _MAY_I.search(self.said)
+            or (to := _SO_MUCH_TO.search(text)) and (to[1] and self.kin or to[2][0].isupper() or to[2].lower() in FIRST_NAMES)
         ):
             money = extract_numbers(text)
             if money == [1.0] and not re.search(r"\d|^\W*one\W*$", text, re.IGNORECASE):
@@ -2731,7 +2735,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(ALL_RIGHT, ANYTHING_ELSE)
     if desk.sent and desk.amount is not None and not desk.country and re.search(r"\b(make it|change|instead|actually|meant)\b", text, re.I):
         return say(SENT_ALREADY)
-    if desk.asked in {"send less?", "swap less?", GO_ON} and no:
+    if desk.asked in {"send less?", "swap less?", GO_ON} and no and not desk.news:
         return say(_called_off(desk), ANYTHING_ELSE)
     if desk.coin_on or desk.country or desk.either or desk.amount is not None or desk.name or desk.to_send:
         return _next(desk)

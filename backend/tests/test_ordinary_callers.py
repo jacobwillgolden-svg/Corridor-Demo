@@ -115,6 +115,25 @@ def test_whoever_needs_the_money_is_who_it_goes_to(line):
     assert READ_BACK in last(line, ID, "Panama")
 
 
+@pytest.mark.parametrize("line", ["250 to Maria Gonzalez", "250 for Maria Gonzalez, please", "hi, 250 to Maria Gonzalez", "two hundred and fifty to Maria Gonzalez", "now 250 to Maria Gonzalez", "$250 to Maria Gonzalez"])
+def test_a_bare_amount_with_a_name_is_a_request(line):
+    """He took the name, and asked how much two questions later."""
+    assert READ_BACK in last(line, ID, "Panama") and READ_BACK in last(ID, line, "Panama")
+    assert READ_BACK in last(ID, line.replace("Maria Gonzalez", "my sister"), "Panama", "Maria Gonzalez")
+
+
+@pytest.mark.parametrize("line", ["it's 10 to 5", "ten to five", "one for all", "two for the price of one", "I'm 45, to be honest"])
+def test_and_these_are_none(line):
+    assert "dollars" not in last(ID, line)
+
+
+@pytest.mark.parametrize("line", ["no, 250", "no, make it 250", "actually 250", "yes, but 250"])
+def test_another_amount_after_a_look_up_goes_on(line):
+    """"Shall I go on with the transfer?" "No, 250." And he called it off."""
+    assert READ_BACK in last(ID, "send 200 to Panama for Maria Gonzalez", "where is PAY-24018?", line)
+    assert "nothing moves" in last(ID, "send 200 to Panama for Maria Gonzalez", "where is PAY-24018?", "no")
+
+
 @pytest.mark.parametrize("line", ["I owe you one", "What do I owe you?", "I owe it to my brother", "She needs 250 dollars", "Nobody needs 250 dollars"])
 def test_and_no_name_is_made_of_the_rest(line):
     assert "to " not in last(line).split("May I have")[0].replace("to hear", "")
