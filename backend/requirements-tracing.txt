@@ -1,0 +1,14 @@
+# Only for tracing calls to Langfuse. They go on top of Hermes' own packages and change none of them.
+langfuse==5.3.0
+backoff==2.2.1
+googleapis-common-protos==1.76.0
+opentelemetry-api==1.46.2
+opentelemetry-exporter-http-transport==0.67b2
+opentelemetry-exporter-otlp-common==0.67b2
+opentelemetry-exporter-otlp-proto-common==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-proto==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-semantic-conventions==0.67b2
+protobuf==7.37.1
+wrapt==2.5.2

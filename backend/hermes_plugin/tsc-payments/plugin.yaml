@@ -9,3 +9,6 @@ provides_tools:
   - prepare_transfer
   - confirm_transfer
   - hand_off_to_human
+provides_hooks:
+  - post_api_request
+  - api_request_error

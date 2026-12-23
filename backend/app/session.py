@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from app import backup, explainers, handover, limits, shown, spoken
+from app import backup, explainers, handover, limits, shown, spoken, tracing
 from app.calls import Ending, drop_call, register_call, replace_agent
 from app.config import (
     CALL_SECONDS,
@@ -173,12 +173,15 @@ class CallSession:
         self.hung_up = asyncio.Event()  # By him.
         self.closing = False
         self.tasks: set[asyncio.Task] = set()
+        self.trace: tracing.CallTrace | tracing.NoTrace = tracing.OFF
 
     async def run(self, live: bool = False, backup: bool = False) -> None:
         self.live = live and not use_fake_for(live)
         closed = "" if self.live else talk_refused(self.address)
         self.hears = not closed
         self.log.start_call(self.call_id, "gemini" if self.live else "script", TEXT_MODEL if self.live else "script")
+        self.trace = self.state.trace = tracing.begin(self.call_id)
+        self.trace.note("start", mode="live" if self.live else "backup" if backup else "demo", microphone=self.hears)
         why = "over"
         try:
             await self._open_agent()
@@ -229,6 +232,10 @@ class CallSession:
             self.ears.close()
             self._count_talking()
             drop_call(self.state)
+            self.trace.end(why, stage=self.policy.stage, moved=[
+                {key: item.get(key) for key in ("kind", "amount_usd", "coin", "coin_amount", "recipient_name", "status") if item.get(key) is not None}
+                for item in self.state.transfers()
+            ])
             self.log.end_call(self.call_id)
             self.log.close()
             await self.transport.send_event({"type": "ended", "why": why})
@@ -271,6 +278,7 @@ class CallSession:
         self.live = self.hears = False
         self._replace_agent()
         self.ears.close()
+        self.trace.note("backup")
         self.log.add(self.call_id, "backup", {"turn": self.turn_index})
         await self.transport.send_event({"type": "mode", "mode": "backup"})
 
@@ -416,6 +424,7 @@ class CallSession:
                 await self._go_to_backup()
                 await self._say_fixed(CANT_HEAR)
             else:
+                self.trace.note("failed", what="speech to text", error=type(exc).__name__)
                 log.warning("speech to text failed: %s", type(exc).__name__)
                 await (self._carry_on("not written down") if over else self._say_fixed(MISHEARD))
             return
@@ -456,6 +465,7 @@ class CallSession:
     async def _carry_on(self, why: str, kept: str = "") -> None:
         """Nobody took the floor, so he goes on where he stopped. On a live call from a phone on 2026-12-20 his own voice
         cut him off, and he hardly finished a sentence."""
+        self.trace.note("carry_on", why=why)
         self.log.add(self.call_id, "carry_on", {"turn": self.turn_index, "why": why})
         await self.transport.send_event({"type": "carry_on", "nobody": why == "a noise", "yes": kept})
         await self._state("speaking" if self.speaking else "listening")
@@ -489,6 +499,7 @@ class CallSession:
             self.speech_ended_at = self.clock()
             self.latency_armed = True
             self.turn_index += 1
+            self.trace.note("turn", by="greeting")
             await self._choose_voice()
             await self._speak_checked(HELLO)
             self.history.append({"role": "assistant", "content": HELLO})
@@ -498,6 +509,7 @@ class CallSession:
         async with self.turn_lock:
             self.muted = False
             self.turn_index += 1
+            self.trace.note("turn", by="fixed")
             await self._say_line(line, fixed=True)
             await self._finish_turn()
 
@@ -525,6 +537,10 @@ class CallSession:
             self.answer_ready_at = None
             self.latency_armed = True
             self.turn_index += 1
+            self.trace.note(
+                "turn", by="caller", said=caller_text, how="typed" if stopped_at is None else "spoken",
+                transcription_ms=transcription_ms if stopped_at is not None else None, ago=self.clock() - self.speech_ended_at,
+            )
             self._steps = []
             # Right after the warning, a bare "Fuck Munchkin" is still that name.
             if filthy(caller_text, "name" if self.line == MIND_YOUR_WORDS else self.line):
@@ -533,35 +549,51 @@ class CallSession:
             await self._state("thinking")
             before = list(self.history)
             if self.policy.domestic:
+                self._because("a fixed line", "the desk sends no dollars inside the United States")
                 final = self._note_turn(caller_text, NO_DOMESTIC)
             elif self.policy.objection == "change":
+                self._because("a fixed line", "the caller wants to change something, so he asks what")
                 final = self._note_turn(caller_text, what_to_change(before, caller_text))
             elif self.live and self.policy.objection == "late":
+                self._because("a fixed line", "it was sent already, so it's too late to change")
                 final = self._note_turn(caller_text, SWAPPED_ALREADY if self._was_a_swap() else SENT_ALREADY)  # Too late to change.
             elif self.live and stranger:
+                self._because("the script", "somebody else has the phone now, and the model still has the last account in its talk")
                 final = await self._from_the_script(caller_text, before)  # The model still has the last account in its talk.
             elif self.live and (identity := self._identity_turn(caller_text)):
                 if identity.phone:
+                    self._because("the script", "code checks the customer ID and the phone's last four itself")
                     final = await self._from_the_script(caller_text, before)
                 else:
+                    self._because("a fixed line", "a customer ID without the phone's last four")
                     final = self._note_turn(caller_text, ASK_PHONE)
             elif self.live and self._agrees(caller_text):
+                self._because("the script", "a clear yes to a read-back the caller has heard is settled by rules")
                 final = await self._from_the_script(caller_text, before)  # The rules know a clear yes. The model once missed one.
             else:
-                final = self._with_read_back(caller_text, await self._answer(caller_text))
-                if self.live and not self._just_sent() and (out_of_place(final, before, caller_text) or self._too_knowing(final)):
-                    final = await self._from_the_script(caller_text, before)
+                answer = await self._answer(caller_text)
+                final = self._with_read_back(caller_text, answer)
+                if final != answer:
+                    self._replaced("The code", "the answer had to be a whole read-back, or one of the clerk's set lines", answer, final)
+                if self.live and not self._just_sent() and (
+                    why := "one of the clerk's set lines in the wrong place" if out_of_place(final, before, caller_text)
+                    else "it said more than somebody without an ID may hear" if self._too_knowing(final) else ""
+                ):
+                    was, final = final, await self._from_the_script(caller_text, before)
+                    self._replaced("The script", why, was, final)
                 if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
-                    final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
+                    was, final = final, await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
+                    self._replaced("The script", "the model took it for a no, and it wasn't one", was, final)
             sent = self._just_sent()
             await self._emit_tools()
             passed, wrong = self._checked(final)
             if wrong and self.live:
                 # The model said something untrue, so the caller hears the script's answer to the same words instead.
-                final = (SWAPPED if self._was_a_swap() else SENT_PLAINLY) if sent else await self._from_the_script(caller_text, before)
-                await self._stopped(wrong[0], final)
+                was, final = final, (SWAPPED if self._was_a_swap() else SENT_PLAINLY) if sent else await self._from_the_script(caller_text, before)
+                await self._stopped(wrong[0], final, was)
                 await self._emit_tools()
             if GOODBYE.lower() in final.lower().replace("’", "'") and not _signed_off(caller_text, self.line):
+                self._replaced("The code", "it said goodbye, and the caller hadn't", final, WHAT_NEXT)
                 final = WHAT_NEXT
                 if self.history and self.history[-1].get("role") == "assistant":
                     self.history[-1]["content"] = final
@@ -575,12 +607,19 @@ class CallSession:
         """Our own code answers, so it costs no model request. The line isn't kept in the talk the model and the script
         read: the next thing said answers what he asked before."""
         self.closing = self.warned
+        self._because("a fixed line", "the caller's language, for the second time" if self.warned else "the caller's language")
         self.log.add(self.call_id, "manners", {"turn": self.turn_index, "ended": self.warned})
         await self._say_line(RUDE_GOODBYE if self.warned else MIND_YOUR_WORDS, fixed=True)
         await self._finish_turn()
         if self.warned:
             self.hung_up.set()
         self.warned = True
+
+    def _because(self, by: str, why: str) -> None:
+        self.trace.note("answered", by=by, why=why)
+
+    def _replaced(self, by: str, why: str, was: str, now: str) -> None:
+        self.trace.note("replaced", by=by, why=why, was=was, now=now)
 
     def _identity_turn(self, caller_text: str) -> Desk | None:
         """Verify both numbers locally. With only a bare ID, ask for the phone before the model can reuse the ID."""
@@ -648,6 +687,7 @@ class CallSession:
             except Exception as exc:
                 # It may still be running, so it loses the call's tools for good.
                 self._replace_agent()
+                self.trace.note("failed", what="the model" if live else "the script", error=str(exc)[:300] or type(exc).__name__)
                 log.warning("turn %s failed: %s", self.turn_index, str(exc)[:300] or type(exc).__name__)
                 if self._just_sent():
                     return self._note_turn(caller_text, SWAPPED_BUT_LATE if self._was_a_swap() else SENT_BUT_LATE)
@@ -659,6 +699,8 @@ class CallSession:
                 backup.worked()
             elif self.live:
                 self._replace_agent()  # The model answers the next turn again.
+            self._because(*(("the model", "nothing in the rules settled it first") if live else
+                            ("the script", "the model didn't answer in time") if self.live else ("the script", "the model isn't used on this call")))
             self.history = list(result.get("messages") or self.history)
             return str(result.get("final_response") or "")
         return self._note_turn(caller_text, FAIL_LINE)
@@ -738,6 +780,7 @@ class CallSession:
             self.history = list(result.get("messages") or self.history)
             return str(result.get("final_response") or FIXED_LINE)
         except Exception as exc:
+            self.trace.note("failed", what="the script", error=type(exc).__name__)
             log.warning("the script failed too: %s", type(exc).__name__)
             if self._just_sent():
                 return self._note_turn(caller_text, SWAPPED_BUT_LATE if self._was_a_swap() else SENT_BUT_LATE)
@@ -745,7 +788,8 @@ class CallSession:
         finally:
             self._replace_agent()  # The model answers the next turn again.
 
-    async def _stopped(self, why: str, line: str) -> None:
+    async def _stopped(self, why: str, line: str, was: str) -> None:
+        self._replaced("The guard", why, was, line)
         if self.history and self.history[-1].get("role") == "assistant":
             self.history[-1] = {"role": "assistant", "content": line}  # So he doesn't think he said it.
         log.info("stopped a sentence: %s", why)
@@ -765,7 +809,7 @@ class CallSession:
         passed, wrong = self._checked(text)
         if wrong:
             line = wrong[1] or FIXED_LINE
-            await self._stopped(wrong[0], line)
+            await self._stopped(wrong[0], line, text)
             passed = [line]
         passed = passed[:6] or [FAIL_LINE]
         for line in [" ".join(passed)] if self.google_voice else passed:
@@ -780,6 +824,7 @@ class CallSession:
         self.line = f"{self.line} {sentence}" if self.line_turn == self.turn_index else sentence
         self.line_turn = self.turn_index
         self.policy.record_agent_speech(sentence)
+        self.trace.note("say", line=sentence)
         self.log.add(self.call_id, "turn", {"role": "agent", "text": redact(sentence)})
         await self.transport.send_event({"type": "agent", "text": shown.words(sentence), "fixed": fixed})
         await self._state("speaking")
@@ -829,6 +874,7 @@ class CallSession:
             latency_ms = round((now - self.speech_ended_at) * 1000, 1)
             self.latency_armed = False
             payload = {"turn": self.turn_index, "latency_ms": latency_ms}
+            self.trace.note("latency", ms=latency_ms)
             self.log.add(self.call_id, "latency", payload)
             if latency_ms > 3000 and self.answer_ready_at is not None and self.agent_started_at is not None:
                 output = "text_fallback_ms" if self._text_only else "first_audio_ms"
@@ -840,6 +886,7 @@ class CallSession:
                 })
 
     async def _finish_turn(self) -> None:
+        self.trace.note("turn_end")
         self.awaiting_played = True
         self.played.clear()  # Before the browser is told, or a quick "played" would be lost.
         await self.transport.send_event({"type": "turn"})
@@ -864,6 +911,7 @@ class CallSession:
         if self.policy.prepared and not self.policy.readback_played:
             self.policy.mark_readback_played(cut=True)
         await self.transport.flush()
+        self.trace.note("cut")
         self.log.add(self.call_id, "barge_in", {"turn": self.turn_index})
         await self._state("listening")
 

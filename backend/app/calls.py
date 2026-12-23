@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.adapters import MemoryCRMAdapter, MemoryPaymentsAdapter
-from app import countries, hearing
+from app import countries, hearing, tracing
 from app.coins import ACTIONS, SEND, SWAPS
 from app.funding import how_long
 from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED, WHICH_COUNTRY
@@ -94,6 +94,7 @@ class CallState:
     ending: Ending | None = None  # Of the live model's turn. The script ends its own.
     lock: threading.RLock = field(default_factory=threading.RLock)
     told_pick: bool = False  # He has said that he compared the ways.
+    trace: tracing.CallTrace | tracing.NoTrace = tracing.OFF
 
     def __post_init__(self) -> None:
         self.guard.knows_caller(self.policy.verified)
@@ -235,7 +236,14 @@ def _names_nobody_said(policy: PolicyEngine, payload: dict[str, Any]) -> bool:
 
 
 def run_payment_tool(session_id: str | None, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    state = get_call(session_id)
+    began, state = time.time(), get_call(session_id)
+    result = _run_payment_tool(state, session_id, name, args)
+    if state is not None:
+        state.trace.note("tool", name=name, args=args, result=result, began=began)
+    return result
+
+
+def _run_payment_tool(state: CallState | None, session_id: str | None, name: str, args: dict[str, Any]) -> dict[str, Any]:
     if state is None:
         return {
             "allowed": False,
