@@ -47,6 +47,7 @@ AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_H
 
 def hear(desk: Desk, text: str) -> None:
     """Take what this turn says about the coins: what to do, which, how much, and for whom."""
+    text = coins.without_the_network(text, desk.last_line) if desk.coin else text
     text = coins.off_network(text, bool(desk.coin))  # The policy hears which network. Here it would be a coin, or a name.
     if desk.asked == ASK_SWAP and not coins.read(text).action:
         if re.search(r"\b(?:first|former)\b", text, re.IGNORECASE):

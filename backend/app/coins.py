@@ -389,6 +389,17 @@ _NETS = {
     "Avalanche": r"avalanche",
     "Aurora": r"aurora",
 }
+_ONLY_NETS = {net: words for net, words in _NETS.items() if net not in ("Bitcoin", "Ethereum")}  # Those two are coins as well.
+
+
+def without_the_network(text: str, line: str) -> str:
+    """"OK, Solana then", when he has just spoken of the Solana network: it's no coin that he doesn't handle."""
+    for net, words in _ONLY_NETS.items():
+        if f"{net} network" in line:
+            text = re.sub(rf"\b(?:{words})\b(?: network)?", " ", text, flags=re.IGNORECASE)
+    return text
+
+
 _NET_ANY = "|".join(f"(?:{words})" for words in _NETS.values())
 _NET_NAMED = re.compile(
     rf"\b(?:on|over|via|through|across) (?:the )?({_NET_ANY})(?: (?:network|chain|block ?chain))?\b|\b({_NET_ANY}) (?:network|chain|block ?chain)\b"

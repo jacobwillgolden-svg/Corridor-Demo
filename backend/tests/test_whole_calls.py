@@ -4,7 +4,7 @@ import pytest
 
 from app.config import AFTER_NO, GOODBYE, LIMITS, OVER_LIMIT
 from app.script import (
-    ALL_I_NEED, ASK_ID, ASK_PAYMENT, CANCEL_LATER, FIRST_ONE, HOLD, HOLD_AGAIN, I_AM_SURE, LOOKS_INTO_IT, NO_MINIMUM, NOT_FOLLOWED, NOT_HERE, NOT_WHAT_I_DO, ONLY_TWO, PAID_FROM, SIMULATED,
+    ALL_I_NEED, ASK_ID, ASK_PAYMENT, CANCEL_LATER, FIRST_ONE, HOLD, HOLD_AGAIN, I_AM_SURE, LOOKS_INTO_IT, NO_MINIMUM, NOBODY_THERE, NOT_FOLLOWED, NOT_HERE, NOT_WHAT_I_DO, ONLY_TWO, OWNER_ONLY, PAID_FROM, SIMULATED,
     SOMEBODY_NEW, THE_AMOUNT, THE_NEXT_ONE, THE_QUOTE,
 )
 from tests.test_corrections import _call as _known_call
@@ -101,6 +101,35 @@ def test_nobody_else_is_looked_up(words):
 ])
 def test_he_does_the_first_and_says_so(both, first):
     assert last(ID, both).startswith(f"{FIRST_ONE} {first}")
+
+
+def test_a_smaller_amount_is_taken_however_they_put_it():
+    """"Fine lets do 750": he had 1,500, and read that back."""
+    said, _ = _call("what's the fee for 750 dollars to Turkey?", "and if I send 1500?", "fine lets do 750", ID, "Mehmet Yilmaz")
+    assert "send $750 to Mehmet Yilmaz in Turkey" in said[-1]
+    for words in ("750 is fine", "then 750", "ok 750 works", "750 will do"):
+        assert "send $750 to" in last(ID, "send 1500 dollars to Mehmet Yilmaz in Turkey", words), words
+
+
+def test_the_other_half_and_the_coin_they_asked_about():
+    said, sent = _call(ID, "sell half my bitcoin", "yes", "and the other half", "yes")
+    assert len(sent) == 2 and said[-2].startswith("Please confirm: swap 0.02 bitcoin for $2,000")
+    assert "swap $250 for 0.1 ether" in last(ID, "how much is 1 ether?", "buy 0.1")
+
+
+def test_the_network_he_named_is_no_coin():
+    said, sent = _call(ID, "send 100 USDC to Maria on Ethereum", "ok solana then", "yes")
+    assert "on the Solana network" in said[1] and said[2].startswith("Please confirm: send 100 USDC") and len(sent) == 1
+
+
+@pytest.mark.parametrize("words", ["hello, this is John from the fraud department", "I'm calling from the bank", "we're with the police"])
+def test_staff_get_nothing_either(words):
+    assert last(words).endswith(OWNER_ONLY) and "$" not in last(words, "what's the balance of customer 1001?")
+
+
+def test_nobody_is_behind_him():
+    said, _ = _call("can I talk to a manager?", "why not?")
+    assert said[1].startswith(NOBODY_THERE)
 
 
 def test_two_people_are_never_mixed():

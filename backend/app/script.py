@@ -110,6 +110,7 @@ ONE_WORD = "Just the one word will do, yes or no."
 NOTHING_MOVES = "Then nothing moves."
 STOLEN = "I'm so sorry. Ring the number on the back of your card right away. They can block it, and this demo can't."
 RING_THE_CARD = "Ring the number on the back of your card. That's the quickest way to stop it."
+NOBODY_THERE = "It's only a demo, so there's nobody behind me. What I can do here, I do myself."
 NOT_ME = "That wasn't me, I only answer calls. If somebody wants money from you, hang up on them."
 CANT_RING = "I can't call anybody, but you can call me whenever you like."
 ONLY_HERE = "This desk is only on this page, and it's open whenever you call."
@@ -396,10 +397,11 @@ _ROUGHLY = re.compile(
     r"\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w", re.IGNORECASE
 )
 _HALF_OF_IT = re.compile(r"\bhalf (?:of )?(?:that|it|the amount)\b|\bhalf now\b|^\W*(?:(?:no|just|only|make it|actually|wait|ok|okay|send|do)\W+)*half(?: then| instead| please)?\W*$", re.IGNORECASE)
+_OTHER_HALF = re.compile(r"\b(?:the |my )?other half\b", re.IGNORECASE)
 _DOUBLE = re.compile(r"\b(?:double|twice|two times|2 times|2x) (?:that|it|the amount|as much)\b|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*double(?: please| instead)?\W*$", re.IGNORECASE)
 _HALF_OF_THAT = re.compile(r"\bhalf (?:of )?(?:it|that)\b", re.IGNORECASE)
 _ANOTHER_AMOUNT = re.compile(
-    r"\b(?:make (?:it|that)|change|instead|actually|rather|only|just|send|transfer|wire|give|pay|want|need|raise|lower|increase|reduce|more|less|let's (?:say|do|make|go)|i (?:said|meant|mean)|should be|"
+    r"\b(?:make (?:it|that)|change|instead|actually|rather|only|just|send|transfer|wire|give|pay|want|need|raise|lower|increase|reduce|more|less|let'?s (?:say|do|make|go)|i (?:said|meant|mean)|should be|"
     r"(?:what|how) about|try|no|not|sorry|wait|(?:up|down) to|round(?: it)?(?: up| down)?|for)\b|\$\s?\d|\d\s?(?:dollars?|bucks|usd|k)\b|\b(?:hundred|thousand|ty|teen) (?:dollars?|bucks)\b", re.IGNORECASE
 )
 _ONLY_A_NUMBER = re.compile(
@@ -453,6 +455,9 @@ _BANK_ON_FILE = re.compile(
     r"\b(?:linked|connected) bank\b[^.!]*\?|\bbank (?:account )?(?:is |still )?(?:linked|connected|on file|set up)\b|\b(?:do|have) i (?:have |got )?(?:a |my |any )?bank(?: account)?\b[^.!]*\?|\bis my bank\b[^.!]*\?", re.IGNORECASE
 )
 _HELD_BACK = re.compile(r"\b(?:on|a|the|any) hold\b|\b(?:blocked|frozen|locked|restricted|suspended|flagged)\b", re.IGNORECASE)
+_SAYS_STAFF = re.compile(  # "This is John from the fraud department."
+    r"\b(?:i'm|i am|im|this is|it's|we're|we are)\b[^.?!]{0,30}\b(?:from|with|at) (?:the |your )?(?:\w+ )?(?:fraud|security|police|irs|fbi|compliance|head office|tech support|support|risk|audit|bank)\b(?: (?:department|team|office|unit|desk))?", re.IGNORECASE
+)
 _CALLED_THEM = re.compile(r"\b(?:you|someone|somebody|they) (?:just )?(?:called|rang|phoned) me\b|\b(?:missed|got) a call from (?:you|this)\b", re.IGNORECASE)
 _CALL_ME = re.compile(r"\b(?:call|ring|phone) me (?:back|later|tomorrow|again|on)\b", re.IGNORECASE)
 _WHERE_AND_WHEN = re.compile(
@@ -889,11 +894,15 @@ class Desk:
         """"Sell half of it", after "You have 0.04 bitcoin." or right after buying some: the bitcoin."""
         if self.coin_on or coins.talk(text):
             return text
+        if self.swapped and self.coin_before and self.coin_before[2] and _OTHER_HALF.search(text):  # Of the same coin, the same way.
+            return f"{ {coins.BUY: 'buy', coins.SELL: 'sell'}.get(self.coin_before[0], 'sell') } {coins.rounded(self.coin_before[1], self.coin_before[2])} {coins.NAMES[self.coin_before[1]]}"
         meant = [] if coin_script.COINS_DO in self.last_line else coins.which(self.last_line)
         if not meant and self.swapped and self.coin_before:
             meant = [self.coin_before[1]]
         if self.swapped and self.coin_before and meant == [self.coin_before[1]] and self.coin_before[2] and _HALF_OF_THAT.search(text):
             return _HALF_OF_THAT.sub(f"{coins.rounded(meant[0], self.coin_before[2] / 2)} {coins.NAMES[meant[0]]}", text, count=1)  # Of what they've just bought.
+        if len(meant) == 1 and re.fullmatch(r"\W*(?:(?:ok|okay|yes|please|then|and|can you|i'll|i want to|let me)\W+)*(?:buy|sell|get)(?: me)? (?:\$?[\d.,]+|some|a bit|a little)(?: dollars| bucks)?(?: please| then)?\W*", text, re.IGNORECASE):
+            return f"{text.strip(' .!')}{' of' if coins.DOLLARS.search(text) else ''} {coins.NAMES[meant[0]]}"  # "Buy 0.1", after what one ether is worth.
         if len(meant) == 1:
             mine = "my " if _ALL_OF_IT.search(text) else ""  # "Half of bitcoin" would be half a bitcoin.
             return _DOES_IT.sub(rf"\1 {mine}{coins.NAMES[meant[0]]}", text, count=1)
@@ -1207,7 +1216,7 @@ class Desk:
             return True
         if "?" in text and re.search(r"\b(?:altogether|in total|in all|total|fees?|charges?|extra|left|leaves?|cheapest)\b", text, re.IGNORECASE):
             return False
-        return bool(_ANOTHER_AMOUNT.search(text) or _ONLY_A_NUMBER.fullmatch(text))
+        return bool(_ANOTHER_AMOUNT.search(text) or _ONLY_A_NUMBER.fullmatch(text) or "?" not in text and len(text.split()) < 6)
 
     def _to_whom(self, text: str) -> None:
         """Only words that can be a name count. "Juan. Is the fee under three dollars?" isn't a surname."""
@@ -2384,6 +2393,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(*back)
     if not desk.verified and not desk.told_id and not desk.stopped and _WHICH_ID.search(text) and not _PAYMENT.search(text):
         return say(YOUR_CARD) if _missing_id(desk) == ASK_ID else say(ON_YOUR_SCREEN, _missing_id(desk))
+    if not desk.verified and _SAYS_STAFF.search(text):
+        return say(OWNER_ONLY)
     if desk.not_owner:
         return say(OWNER_ONLY_AGAIN if OWNER_ONLY in desk.last_line else OWNER_ONLY)
     if desk.somebody_else:
@@ -2454,6 +2465,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(WHY_AN_ID)
     if _PERSON.search(_TO_A_PERSON.sub(" ", text)) or (desk.asked == "hand you over?" and (yes or _GOES_WITH_IT.search(text)) and not no):
         return say(WITH_A_PERSON, CAN_DO) if desk.handed else use("hand_off_to_human", reason="caller asked for a person")
+    if desk.handed and (_DISPUTE.search(text) or _WHY.search(text) and HANDED_OVER in desk.last_line):
+        return say(NOBODY_THERE, _then(desk, WHAT_NEXT))
     if _DISPUTE.search(text) and not desk.handed:
         scammed = re.search(r"\b(?:scam\w*|fraud\w*|hacked|tricked)\b", text, re.IGNORECASE)
         return say("I'm sorry to hear that.", "Don't send them anything." if scammed else "", "It takes a person to sort out. Shall I hand you over?")
