@@ -36,6 +36,11 @@ def may_say(heard: str, line: str) -> bool:
     (SELL, "Before I can quote that, I need to know who you are."),
     (SELL, "Let me first check who I'm speaking with."),
     (SELL, "You'll see both numbers on your screen."),
+    # What Gemini said on December 23, on a live call. Each gave way to the script.
+    (SELL, "Got it, selling 3 bitcoin. To get started, please give me your customer ID and the last four digits of your phone, which you can find right on your screen."),
+    (SISTER, "Got it, two hundred dollars to Panama. Could you please share your customer ID and the last four digits of your phone number from your screen?"),
+    (SELL, "To proceed, please provide your customer ID and the last four digits of your phone number."),
+    (SELL, "May I have your customer ID and the last four digits of your phone number, both shown on your screen?"),
     (SELL, "They're right there on your screen."),
     (SISTER, "Got it, you want to send 200 dollars to your sister in Panama."),
     (SISTER, "Got it, two hundred dollars to your sister in Panama."),
@@ -67,6 +72,14 @@ def test_an_ordinary_first_answer_is_his_to_give(heard, line):
     (SISTER, "What's your sister's account number?"),
     (SISTER, "Before I can quote that, your limit is 5,000."),
     (SISTER, "You can find your balance on your screen."),
+    # The words that ask for the two numbers, with something else after them.
+    (SELL, "Please share, you do have that much."),
+    (SELL, "Could you share that you can do up to that?"),
+    (SELL, "Please provide your customer ID, I know the name."),
+    (SELL, "Please share your customer ID and your balance."),
+    (SELL, "You do have that much, which you can find right on your screen."),
+    (SELL, "Could you share your limit from your screen?"),
+    ("Do I have enough?", "Right on your screen."),
     ("Should I sell 3 bitcoin?", "You want to sell 3 bitcoin."),
     ("Can I send my sister 200 dollars?", "You'd like to send your sister 200 dollars."),
 ])

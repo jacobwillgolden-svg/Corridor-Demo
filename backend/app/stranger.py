@@ -45,10 +45,16 @@ _ASKS = re.compile(
 _LEADS = (
     r"(?:(?:hi|hello|hey|good (?:morning|afternoon|evening)|and|but|so|then|now|first|okay|ok|all right|alright|great|perfect|thank you|thanks|lovely|of course|sure|sorry|i'm sorry|"
     r"before (?:that|anything else|we go (?:on|(?:any )?further)|we start|i can (?:help|check|do|look|send|tell you|answer|quote|get you a quote(?: for)?|give you a quote(?: for)?)(?: (?:that|this|it|you|anything|with that))?)|"
-    r"to (?:get started|go ahead|do that|help(?: you)?(?: with that)?|(?:look at|look into|check|quote) (?:that|this|it)|get you a quote|(?:verify|check|look at|look up|open|pull up) your account)|for that|i can(?:'t|not) (?:send|start|continue|proceed|go ahead|do)(?: (?:it|that|this|anything|with that))? (?:until|before|without))\b,? ?)*"
+    r"to (?:get started|proceed|continue|go ahead|do that|help(?: you)?(?: with that)?|(?:look at|look into|check|quote) (?:that|this|it)|get you a quote|(?:verify|check|look at|look up|open|pull up) your account)|for that|i can(?:'t|not) (?:send|start|continue|proceed|go ahead|do)(?: (?:it|that|this|anything|with that))? (?:until|before|without))\b,? ?)*"
 )
 _HAS_NEED = re.compile(rf"^{_LEADS}(?:(?:i|we)(?:'ll| will| do|'d| would)? (?:just |only |first |also |still |then )*need|(?:just |please )*(?:let me have|give me|tell me|you (?:give|tell) me))\b", re.IGNORECASE)
 _FOR_THAT = re.compile(r" (?:to|before i can|so (?:that )?i can) (?:look at|look up|open|pull up|check|verify|see|discuss) (?:your|an|any|the) account$", re.IGNORECASE)
+# Where the two numbers are. "Right" is in it, so it isn't on the lists above: on its own it's a yes.
+_ON_SCREEN = re.compile(
+    r",? (?:(?:(?:which|that) (?:you can|you'll|you) (?:find|see)|(?:both of which|which|both|they) are|both shown|shown|both)(?: both)?(?: right| there)* on|from) (?:your|the) screen$", re.IGNORECASE
+)
+# "Could you please share", and then the two numbers and nothing else: with these verbs on the lists above, "please share, you do have that much" got through.
+_HAND_OVER = re.compile(r"^(?:(?:could|can|would|will) you )?(?:please |kindly |just )*(?:share|provide|read|give|tell)(?: (?:me|us|out|with me))*\b", re.IGNORECASE)
 _ONLY_WHO = set("your the customer id number numbers digits of phone and please first now then just one more both".split())
 _SAYS_BACK = re.compile(r"^(?:(?:got it|all right|alright|okay|ok|understood|noted|thank you|thanks|great|perfect|lovely|of course|sure|certainly)[,:]? |i've noted )?(.+)$", re.IGNORECASE)
 # "Got it, you'd like to sell three bitcoin": what they asked for, said back as the prompt asks him to. Only one of these may follow it, and then their words.
@@ -131,8 +137,9 @@ def _fits(sentence: str, theirs: set[str], amounts: list[float], asks: bool) -> 
     if there := _NOT_THERE.match(bare):
         return set(_words(there[1])) <= theirs and not countries.PAYOUT.search(there[1])
     asked = sentence.rstrip().endswith("?")
-    who = _words(_PHONE.sub(" digits ", _FOR_THAT.sub("", re.sub(rf"^{_LEADS}", "", bare, count=1, flags=re.IGNORECASE))))
-    if who and set(who) <= _ONLY_WHO and {"id", "digits", "number", "numbers", "phone"} & set(who):
+    ask = _PHONE.sub(" digits ", _FOR_THAT.sub("", _ON_SCREEN.sub("", re.sub(rf"^{_LEADS}", "", bare, count=1, flags=re.IGNORECASE))))
+    who, only = _words(ask), set(_words(_HAND_OVER.sub("", ask)))
+    if only and only <= _ONLY_WHO and {"id", "digits", "number", "numbers", "phone"} & only:
         return True  # "First, your customer ID, please."
     if _HAS_NEED.match(bare) or asked:
         if asked and asks and re.match(r"(?:sure|of course|great|perfect|okay|ok|all right|alright)\b", bare, re.IGNORECASE):
