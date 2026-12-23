@@ -13,7 +13,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from app import coins, countries
+from app import coins, countries, hearing
 from app.numbers import extract_money, extract_numbers
 
 _STATES = (
@@ -303,7 +303,7 @@ def sounds_like(country: str, text: str) -> bool:
 def first_transfer(text: str) -> str:
     """Two sends in one breath. The second amount and place belong to a different transfer."""
     cuts = list(_AND_ANOTHER.finditer(text))
-    first = bisect_left(cuts, True, key=lambda cut: bool(extract_numbers(text[: cut.start()])))  # The first after an amount.
+    first = bisect_left(cuts, True, key=lambda cut: bool(extract_numbers(hearing.without_asides(text[: cut.start()]))))  # The first after an amount, and not after "two transfers".
     return text[: cuts[first].start()] if first < len(cuts) and extract_numbers(text[cuts[first].end() :]) else ""
 
 

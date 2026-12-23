@@ -93,6 +93,9 @@ GO_ON = "Shall I go on with the transfer?"
 ONE_AT_A_TIME = "One transfer at a time, please."
 TAKE_YOUR_TIME = "Take your time. Nothing moves until you say yes."
 SENT_ONE = "You already sent this one. This would be a second one."
+BANK_LINKED = "There's a bank linked to this account, and I can pay from it by ACH."
+NO_BANK_LINKED = "There's no bank linked to this account."
+NO_HOLD = "There's no hold on this account."
 NO_WAY_BACK = "It means that nobody can get it back once it's sent, not even me."
 NEW_ADDRESS = "There's no saved one for that coin, so I make a new one. It's made up, like everything in this demo."
 SAVED_ADDRESS = "It's the address that's saved with the contact."
@@ -441,6 +444,10 @@ _I_MEANT = re.compile(
     r"^\W*(?:(?:oh|no|wait|sorry|oops|actually)\W+)*i (?:meant|mean|said|wanted)\b(?! (?:to )?(?:send|also|another)\b)|\b(?:should(?:'ve| have)?|supposed to) (?:have )?(?:been|be|gone)\b", re.IGNORECASE
 )
 _CHANGES_SENT = re.compile(r"\b(?:can|could|may) (?:i|we|you) (?:still )?(?:change|fix|correct|edit) (?:it|that|this)\b", re.IGNORECASE)
+_BANK_ON_FILE = re.compile(
+    r"\b(?:linked|connected) bank\b[^.!]*\?|\bbank (?:account )?(?:is |still )?(?:linked|connected|on file|set up)\b|\b(?:do|have) i (?:have |got )?(?:a |my |any )?bank(?: account)?\b[^.!]*\?|\bis my bank\b[^.!]*\?", re.IGNORECASE
+)
+_HELD_BACK = re.compile(r"\b(?:on|a|the|any) hold\b|\b(?:blocked|frozen|locked|restricted|suspended|flagged)\b", re.IGNORECASE)
 _CALLED_THEM = re.compile(r"\b(?:you|someone|somebody|they) (?:just )?(?:called|rang|phoned) me\b|\b(?:missed|got) a call from (?:you|this)\b", re.IGNORECASE)
 _CALL_ME = re.compile(r"\b(?:call|ring|phone) me (?:back|later|tomorrow|again|on)\b", re.IGNORECASE)
 _WHERE_AND_WHEN = re.compile(
@@ -789,6 +796,7 @@ class Desk:
     from_coin: str = ""  # One coin for another: the one that goes out.
     from_amount: float | None = None
     share: float = 0.0  # "All of it."
+    whole: bool = False  # The same in dollars, which he can only answer once he knows what there is.
     coin_note: str = ""
     coin_before: tuple[Any, ...] = ()
     swapped: bool = False  # The last thing done was a swap.
@@ -799,7 +807,7 @@ class Desk:
     offer: dict[str, Any] = field(default_factory=dict)  # What he just offered to do, and a yes does.
     taken: bool = False
     turned_down: bool = False
-    wants: str = ""  # What they asked about an account before he knew who they are: "balance", "contacts", "limit" or "payment".
+    wants: str = ""  # What they asked about an account before he knew who they are: "balance", "contacts", "limit", "bank", "hold" or "payment".
     wants_at: int = 0  # In which turn. In the one with their numbers, it's answered like any other question.
     bank: bool = False
     told_price: str = ""  # The last price he said, so that he doesn't say it twice.
@@ -932,7 +940,11 @@ class Desk:
             return "contacts"
         if _MY_LIMIT.search(text):
             return "limit"
-        return "payment" if _STATUS.search(text) and not self.payment else ""
+        if _BANK_ON_FILE.search(text):
+            return "bank"
+        if _HELD_BACK.search(text) and "?" in text:
+            return "hold"
+        return "payment" if (_STATUS.search(text) or self.past in ("out", "back")) and not self.payment else ""
 
     def _hear(self, text: str) -> None:
         self.said, self.last, self.opening, self.too_much = text, None, "", ""
@@ -1136,6 +1148,7 @@ class Desk:
         if self.amount is not None and _QUESTION.search(text) and re.search(r"^\W*(?:is|are|will|does|do|so|(?:the |your )?(?:fee|rate|cost) (?:is|was))\b", text, re.I):
             return  # "Is the fee 3 dollars?"
         text = hearing.without_asides(text)
+        self.whole = (self.whole or bool(_ALL_OF_IT.search(text))) and not extract_numbers(text)
         if (whole := self.amount or self.over[0]) and _HALF_OF_IT.search(text) and not extract_numbers(text):
             self.amount = round(whole / 2, 2)
             return
@@ -1432,7 +1445,7 @@ class Desk:
     def _clear(self) -> None:
         self.quote, self.prepared, self.country, self.amount, self.name, self.payment, self.kin = {}, {}, "", None, "", "", ""
         self.surname, self.over = "", (None, None)
-        self.declined = self.one_name = self.coin_on = self.to_send = False
+        self.whole = self.declined = self.one_name = self.coin_on = self.to_send = False
         self.asked_last_name = 0
         self.action, self.coin, self.coin_amount, self.share, self.coin_note = "", "", None, 0.0, ""
         self.from_coin, self.from_amount, self.pay_from = "", None, ""
@@ -1514,7 +1527,14 @@ class Desk:
             return coins.balance_line(self.balances)
         if self.wants == "contacts":
             return coin_script.contacts_line(self)
+        if self.wants in ("bank", "hold"):
+            return "" if self.stopped else self.on_file(self.wants)
         return LIMITS if self.wants == "limit" and self.amount is None and not self.coin_on else ""
+
+    def on_file(self, what: str) -> str:
+        if what == "hold":
+            return NO_HOLD
+        return BANK_LINKED if self.bank else NO_BANK_LINKED
 
     def quote_fits(self) -> bool:
         if self.coin_on:
@@ -1916,6 +1936,8 @@ def _of_this_transfer(desk: Desk) -> str:
         return READ_OUT
     if _CALLED_BACK.search(text):
         return NO_WAY_BACK if re.search(r"\bmeans?\b|\bcalled back\b", text, re.IGNORECASE) else CANCEL_LATER
+    if _BANK_ON_FILE.search(text):
+        return desk.on_file("bank")
     if funding.ASKS_FROM_WHERE.search(text):
         return FROM_BANK if desk.pay_from == funding.BANK else FROM_BALANCE
     if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text):
@@ -2087,7 +2109,7 @@ def _next(desk: Desk, before: str = "") -> dict[str, Any]:
             return use("get_quote", destination="", amount_usd=desk.amount)
         return say(before or (THE_QUOTE if _QUESTION.search(desk.said) else ""), desk.either or ASK_WHERE)
     if desk.amount is None:
-        if desk.verified and _ALL_OF_IT.search(desk.said) and "USD" in desk.balances:  # "Send everything."
+        if desk.verified and (_ALL_OF_IT.search(desk.said) or desk.whole and desk.opening) and "USD" in desk.balances:  # "Send everything."
             before = f"{coins.balance_line(desk.balances, 'USD')} The fee comes out of that too."
         return say(before or (RATE_LATER if _THE_RATE.search(desk.said) else THE_AMOUNT if _QUESTION.search(desk.said) else ""), ASK_AMOUNT)
     if not desk.quote_fits():
@@ -2350,6 +2372,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
             return say(HOW_PICKED, _then(desk, ""))
     if _HUSH.search(text) and not waiting:
         return _next(desk, TO_MYSELF) if desk.at_work else say(TO_MYSELF, _then(desk, WHAT_NEXT)) if desk.verified else _who_first(desk, TO_MYSELF)
+    if desk.verified and not desk.stopped and not desk.at_work and (_BANK_ON_FILE.search(text) or _HELD_BACK.search(text) and "?" in text):
+        return say(desk.on_file("bank" if _BANK_ON_FILE.search(text) else "hold"), _then(desk, WHAT_NEXT))
     if desk.coin_question and desk.verified and desk.stopped and (coins.BALANCE.search(text) or coins.CONTACTS.search(text)):
         return say(WITH_A_PERSON if desk.handed else f"{HOLD} Shall I hand you over?")
     if desk.coin_question:
@@ -2387,7 +2411,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(WHY_NOT_CHECKED if desk.locked else WHY_A_PERSON)
     if not (desk.verified or desk.told_id or desk.locked) and "?" in text and _WHICH_WRONG.search(text):
         return say(CANT_SAY_WHICH, ON_SCREEN)
-    if not (desk.verified or desk.told_id or desk.locked) and _OF_THEIR_ACCOUNT.search(text) and not (_MORE_LIMIT.search(text) or _MY_LIMIT.search(text)):
+    if not (desk.verified or desk.told_id or desk.locked) and (_OF_THEIR_ACCOUNT.search(text) or _BANK_ON_FILE.search(text)) and not (_MORE_LIMIT.search(text) or _MY_LIMIT.search(text)):
         return _who_first(desk, coin_script.NOT_UNTIL)
     if not desk.verified and not desk.told_id and (_RATHER_NOT.search(text) or _WHY.search(text) and re.search(r"\b(?:id|number|digits|phone|who i am|that|you need|this)\b", text, re.I)):
         return say(WHY_AN_ID)

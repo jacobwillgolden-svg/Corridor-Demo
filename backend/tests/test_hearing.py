@@ -38,11 +38,13 @@ def test_a_question_about_an_old_payment_sets_up_no_new_one(words):
     said, sent = _call(ID, words, "yes")
     assert said[-2] == f"{LOOK_IT_UP} {ASK_PAYMENT}" and said[-1] == LISTENING and not sent
     assert last(words).startswith(LOOK_UP_LATER)
+    assert last(words, ID) == f"Thank you. {ASK_PAYMENT}"  # And it isn't forgotten over the ID.
 
 
 @pytest.mark.parametrize("words", ["cancel the 200 dollars I sent Maria Gonzalez in Panama this morning", "I sent money to the wrong person", "I sent Jose Santos 500 dollars by mistake, I want 450 back"])
 def test_what_is_sent_cant_be_called_back(words):
     assert last(ID, words) == f"{CANT_CALL_BACK} {ASK_PAYMENT}"
+    assert last(words, ID) == f"Thank you. {ASK_PAYMENT}"
 
 
 @pytest.mark.parametrize("words", ["My brother John Obi in Nigeria sent me 50 dollars, did it come in?", "I'm waiting for 300 dollars from my son in Canada"])

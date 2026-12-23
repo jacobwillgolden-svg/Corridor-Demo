@@ -9,9 +9,9 @@ import pytest
 from app import chat, coin_script, coins
 from app.config import AFTER_NO, CLEAR_YES, ENGLISH, GOODBYE, LIMITS, OVER_LIMIT
 from app.script import (
-    ALL_OF_THE_NAME, ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BOTH_AGAIN,
+    ALL_OF_THE_NAME, ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BANK_LINKED, BOTH_AGAIN,
     BOTH_ONCE_MORE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
-    NO_DOMESTIC, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_ME, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
+    NO_DOMESTIC, NO_HOLD, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_ME, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
     ONLY_HERE, ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PAID_FROM, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THIS_ONE_FIRST,
     THEIR_OWN_MONEY, TO_MYSELF, TO_YOURSELF, TYPE_AWAY, TYPE_THEM, WHAT_NEXT, WHICH_IS_THAT, WHICH_PAYMENT, WHY_A_LIMIT, WHY_A_NAME, WHY_A_PERSON, WHY_AN_ID, WHY_HOW_MUCH, WHY_THE_FEE, WHY_WHERE, YOUR_CARD,
 )
@@ -164,6 +164,23 @@ def test_when_it_is_more_than_there_is(reply, answer):
 def test_when_it_is_sent(reply, answer):
     said, sent = _call(ID, TO_MARIA, "yes", reply)
     assert said[-1].startswith(answer) and len(sent) == 1
+
+
+# What they asked before the ID, he answers after it.
+@pytest.mark.parametrize("asks, after", [
+    ("do I have a bank linked?", BANK_LINKED), ("is there a hold on my account?", NO_HOLD), ("send everything to Maria Gonzalez in Panama", "You have $3,000. The fee comes out of that too."), ("send half my balance to India", "You have $3,000."),
+    ("two transfers, 100 to Maria Gonzalez in Panama and 50 to Priya Shah in India", "I compared three ways to do this, and picked the most reliable. Please confirm: send $100 to Maria Gonzalez in Panama"),
+])
+def test_he_comes_back_to_what_they_asked(asks, after):
+    said, sent = _call(asks, ID)
+    assert "customer ID" in said[0] and not any(known in said[0] for known in ("$", "linked", "hold", "3,000")), said
+    assert said[1].startswith(f"Thank you. {after}") and not sent
+    assert "a person has to look at this account" in last(asks, "customer 1003 phone 7731")
+
+
+def test_and_the_same_once_he_knows_them():
+    assert last(ID, "is my bank linked?").startswith(BANK_LINKED) and last(ID, "is my account blocked?").startswith(NO_HOLD)
+    assert last(ID, TO_MARIA, "is my bank linked?") == f"{BANK_LINKED} {READ_BACK}"
 
 
 # "Who's calling?"
