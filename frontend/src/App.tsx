@@ -479,7 +479,7 @@ export default function App() {
               Dollars abroad, or crypto to people you know. Tell the clerk what you want: he picks the most reliable way and
               catches slips. Code lets nothing move without your clear yes.
             </p>
-            <p className="recorded" id="recorded">{RECORDED}</p>
+            <p className="recorded-line" id="recorded">{RECORDED}</p>
             <div className="start-row">
               <button type="button" className="primary" ref={startRef} aria-describedby="recorded" onClick={() => beginCall()}>
                 Start a call

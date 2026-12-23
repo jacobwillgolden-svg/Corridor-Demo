@@ -319,7 +319,7 @@ a:focus-visible {
 }
 
 .hero-line,
-.recorded,
+.recorded-line,
 .sim-note {
   text-shadow: 0 2px 16px var(--ground), 0 0 10px var(--ground);
 }
@@ -387,7 +387,7 @@ input::placeholder {
 }
 
 /* These lines can reach the lit paper, where the shade is thin: they need a backing to be read. */
-.recorded,
+.recorded-line,
 .sim-note {
   width: fit-content;
   max-width: 26rem;
