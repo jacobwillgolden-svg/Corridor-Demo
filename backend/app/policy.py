@@ -1247,7 +1247,7 @@ class PolicyEngine:
             later_turns = [coins.yes_words(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in later_turns]
             known |= {self.prepared.coin_amount, float(COINS[self.prepared.coin]["price_usd"])}
         for turn in later_turns:
-            for value in extract_numbers(turn or ""):
+            for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if value >= 1 and not any(abs(value - item) <= 0.021 for item in known):
                     return True
         return False

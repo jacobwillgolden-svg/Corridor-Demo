@@ -10,7 +10,7 @@ from app import chat, coin_script, coins
 from app.config import AFTER_NO, CLEAR_YES, ENGLISH, GOODBYE, LIMITS, OVER_LIMIT
 from app.script import (
     ALL_OF_THE_NAME, ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BANK_LINKED, BOTH_AGAIN,
-    BOTH_ONCE_MORE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
+    BOTH_ONCE_MORE, BUT_NOT_THERE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
     NO_DOMESTIC, NO_HOLD, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_ME, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
     ONLY_HERE, ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PAID_FROM, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THIS_ONE_FIRST,
     THEIR_OWN_MONEY, TO_MYSELF, TO_YOURSELF, TYPE_AWAY, TYPE_THEM, WHAT_NEXT, WHICH_IS_THAT, WHICH_PAYMENT, WHY_A_LIMIT, WHY_A_NAME, WHY_A_PERSON, WHY_AN_ID, WHY_HOW_MUCH, WHY_THE_FEE, WHY_WHERE, YOUR_CARD,
@@ -74,6 +74,11 @@ def test_when_he_asks_how_much(reply, answer):
     assert said.startswith(answer) and "limit" not in said
 
 
+def test_two_halves_of_a_name_make_one():
+    assert "send $50 to Tommy Pierce in Canada" in last(ID, "I want to help my grandson, he's in Canada", "Tommy", "Pierce", "fifty dollars")
+    assert last(ID, "I need to pay an invoice").startswith(ASK_WHERE)
+
+
 # "Which country is it going to?"
 @pytest.mark.parametrize("reply, answer", [
     ("back home", WHICH_IS_THAT), ("here", WHICH_IS_THAT), ("my country", WHICH_IS_THAT), ("it's domestic", NO_DOMESTIC), ("why does it matter?", WHY_WHERE), ("same as last time", LAST_TIME), ("what?", ASK_WHERE_AGAIN),
@@ -102,7 +107,7 @@ def test_when_he_asks_for_the_name(reply, answer):
     ("who's Maria?", "It's going to Maria Gonzalez. If that isn't right, tell me the name."), ("how do you spell that?", "I have Maria Gonzalez. If it's spelled another way, spell it for me."),
     ("what's a balboa?", "That's the money they use in Panama."), ("is that in dollars?", "You send US dollars, and they receive balboas."), ("where is it going?", "It's going to Panama."),
     ("will she get it today?", "It takes about 12 minutes."), ("so 101.20 altogether?", "Yes, with the fee that's $101.20 in total."), ("does the fee come out of the 100?", "It's on top, so with the fee that's $101.20 in total."),
-    ("how much leaves my account?", "With the fee that's $101.20 in total."), ("is that coming out of my checking account?", FROM_BALANCE), ("if I send it can I get it back?", CANCEL_LATER), ("isn't that a lot?", WHY_THE_FEE),
+    ("how much leaves my account?", "With the fee that's $101.20 in total."), ("is that coming out of my checking account?", FROM_BALANCE), ("if I send it can I get it back?", CANCEL_LATER), ("isn't that a lot?", WHY_THE_FEE), ("damn that's a lot", WHY_THE_FEE), ("why can't it be cheaper?", "It's the local payout partner"),
     ("what three ways?", "It's the local payout partner"), ("does she get a message?", CANT_ANSWER), ("how are you?", chat.I_AM_WELL), ("don't hang up", chat.I_AM_HERE), ("how do I know you won't steal it?", SIMULATED),
     ("I asked you not to say that out loud!", READ_OUT), ("can you send it now?", RIGHT_AGAIN), ("yes please, it's for her medicine", RIGHT_AGAIN), ("sounds good", RIGHT_AGAIN), ("thank you", RIGHT_AGAIN), ("I guess", CLEAR_YES),
     ("so did Maria get it?", NOT_YET), ("did the 40 dollars I sent yesterday arrive?", THIS_ONE_FIRST),
@@ -236,6 +241,13 @@ def test_the_balance_stays_between_them():
 def test_only_with_the_owner():
     said, _ = _call("I'm calling on behalf of my husband", "so I can give you his numbers?")
     assert said == [OWNER_ONLY, OWNER_ONLY_AGAIN]
+    assert last("my husband usually does this", "I have his numbers, 1001 and 4412") == OWNER_ONLY
+    assert OWNER_ONLY not in last("I'm 82 years old, bear with me") and last("I'm 12 years old") == OWNER_ONLY
+
+
+def test_delivered_and_not_there():
+    said, _ = _call(ID, "where is PAY-24019?", "well she says she hasn't got it", "yes please")
+    assert said[2] == BUT_NOT_THERE and said[3].startswith("This is where a person would take over.")
 
 
 def test_a_held_account_isnt_explained_twice_in_the_same_words():

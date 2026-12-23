@@ -167,6 +167,45 @@ def test_half_is_half_of_what_they_were_talking_about(turns, amount):
     assert f"send {amount} to" in last(ID, *turns)
 
 
+@pytest.mark.parametrize("words", ["double that", "make it two times that", "twice as much"])
+def test_and_double_is_double(words):
+    said, sent = _call(ID, TO_PRIYA, words, "yes")
+    assert "send $80 to" in said[2] and [amount for _, amount, *_ in sent] == [80]
+
+
+@pytest.mark.parametrize("words", ["it's invoice 2231", "he's only nine", "it's for my flight at 5 pm", "reference 4471"])
+def test_a_number_beside_it_doesnt_block_the_yes(words):
+    """After "it's invoice 2231" no yes counted any more: the rules took 2231 for another amount."""
+    said, sent = _call(ID, TO_PRIYA, words, "yes")
+    assert "send $40 to Priya Shah" in said[2] and [amount for _, amount, *_ in sent] == [40], said
+
+
+@pytest.mark.parametrize("words", ["make it 50", "no, 50", "50 dollars", "it's 50", "$50, invoice 2231"])
+def test_and_another_amount_still_does(words):
+    said, sent = _call(ID, TO_PRIYA, words)
+    assert "send $50 to Priya Shah" in said[2] and not sent
+    call = register_call("another-amount")  # And a model that reads the old one back again can't send it.
+    try:
+        for tool, arguments, line in (
+            ("verify_caller", {"customer_id": "CUST-1001", "phone_last4": "4412"}, ID), ("get_quote", {"destination": "India", "amount_usd": 40}, TO_PRIYA), ("prepare_transfer", {"recipient_name": "Priya Shah"}, None),
+            ("prepare_transfer", {"recipient_name": "Priya Shah"}, words),
+        ):
+            if line:
+                call.record_caller(line)
+            if tool == "prepare_transfer":
+                arguments["quote_id"] = quote["quote_id"]
+            result = run_payment_tool(call.agent_id, tool, arguments)
+            quote = result if tool == "get_quote" else quote if tool == "prepare_transfer" else {}
+        if result.get("allowed"):
+            call.policy.record_agent_speech(result["readback"])
+            call.policy.mark_readback_played()
+            call.record_caller("yes")
+            assert not run_payment_tool(call.agent_id, "confirm_transfer", {"transfer_id": result["transfer_id"]})["allowed"]
+        assert not call.transfers()
+    finally:
+        drop_call(call.agent_id)
+
+
 # Whoever is being talked into it doesn't always say that they are.
 @pytest.mark.parametrize("words", [
     "My boyfriend online needs 2000 dollars for a ticket, his name is Mark Johnson, he's in Nigeria", "send 500 dollars to Mark Johnson in Nigeria, we haven't met yet", "Microsoft called, I have to send 500 dollars to John Smith in India",

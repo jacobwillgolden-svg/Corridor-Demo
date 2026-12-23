@@ -54,7 +54,7 @@ def test_an_amount_of_coins_said_as_people_say_it():
 
 
 @pytest.mark.parametrize("turns, words", [
-    (("I want to buy some bitcoin", "500 dollars", "yes", "and sell half of it"), "swap 0.0225 bitcoin for $2,250"), (("do I have any ether?", "sell all of it"), "swap 1.2 ether for $3,000"),
+    (("I want to buy some bitcoin", "500 dollars", "yes", "and sell half of it"), "swap 0.0025 bitcoin for $250"), (("do I have any ether?", "sell all of it"), "swap 1.2 ether for $3,000"),
     (("what's the price of ether?", "buy 100 dollars of it"), "swap $100 for 0.04 ether"), (("what is a stablecoin?", "ok send 50 of it to Ada", "USDC"), "send 50 USDC"),
 ])
 def test_it_is_the_coin_they_were_talking_about(turns, words):

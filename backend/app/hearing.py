@@ -55,11 +55,13 @@ _NOT_MONEY = re.compile(
     r"digits|letters|words|countries|coins in|o'clock|am|pm|a\.m\.|p\.m\.)\b|"
     rf"\b(?:first|last|next|other|only|all) (?:two|three|four|five|ten|[2-9])\b{_NO_MONEY}|\b\d+(?:st|nd|rd|th)\b|\bin (?:19|20)\d\d\b{_NO_MONEY}|"
     # What they'd write on it.
-    r"\b(?:invoice|reference|ref|order|case|ticket|flight|room|apartment|apt|account|iban|routing|zip|extension|ext|gate|chapter|page|bus|unit|suite|house)\b(?: (?:number|no\.?|is|code|the)|:|#)*\s*#?[a-z]{0,3}-?\d[\w-]*",
+    r"\b(?:invoice|reference|ref|order|case|ticket|flight|room|apartment|apt|account|iban|routing|zip|extension|ext|gate|chapter|page|bus|unit|suite|house)\b(?: (?:number|no\.?|is|code|the)|:|#)*\s*#?[a-z]{0,3}-?\d[\w-]*"
+    rf"(?![\w-]){_NO_MONEY}",
     re.IGNORECASE,
 )
 
 
+_A_MULTIPLE = re.compile(r"\b(?:times|parts|goes|halves|percent)\b", re.IGNORECASE)
 _FOREIGN_MONEY = (
     r"(?:euros?|eur|pounds?(?: sterling)?|quid|gbp|pesos?|naira|rupees?|rupiah|shekels?|yen|francs?|yuan|rubles?|reais|lira|zloty|won|dong|rand|lari|hryvnias?|ngultrum|"
     r"(?:australian|aussie|canadian|singapore|hong kong) dollars?)"
@@ -75,6 +77,12 @@ def without_other_money(text: str) -> str:
 def without_asides(text: str) -> str:
     """The line without what is only said along with it, each part blanked, so that the rest stays where it was."""
     return _NOT_MONEY.sub(lambda said: " " * len(said[0]), without_idioms(text))
+
+
+def without_references(text: str) -> str:
+    """The same for the money rules. They leave out only what can't be another amount: somebody's age, a date, an invoice's number.
+    "Two times that" can be."""
+    return _NOT_MONEY.sub(lambda said: said[0] if _A_MULTIPLE.search(said[0]) else " " * len(said[0]), without_idioms(text))
 
 
 def without_idioms(text: str) -> str:
