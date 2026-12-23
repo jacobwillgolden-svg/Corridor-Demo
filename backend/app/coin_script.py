@@ -32,7 +32,7 @@ SMALLEST = "The smallest amount is $10."
 NETWORKS = f"{explainers._networks_line()} I pick one their address takes, the most reliable of those."
 NOT_UNTIL = "I can tell you that once I know who you are."
 NO_CONTACTS = "There are no saved contacts on this account yet. Give me a name, and I'll make a new address."
-MY_PRICES = "Prices in this demo are made up."
+MY_PRICES = "The price comes with the quote."
 THE_FEE = "It depends on the coin and the amount, and the quote has it before you say yes."
 HOW = re.compile(r"\bhow (?:does|do|would|can|will) [^.?!]*\b(?:work|swap|buy|sell|send)\b", re.IGNORECASE)
 # "Can you send bitcoin?" asks what this desk does. "Do I have enough?" asks about an account, and a yes would answer it.

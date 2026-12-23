@@ -204,9 +204,22 @@ def balance_line(balances: dict[str, float], only: str = "") -> str:
     return f"You have {list_of(held)}."
 
 
+def price(coin: str) -> float:
+    """What one is worth now, by the same prices that a quote is made with."""
+    from app.ticker import get_ticker
+
+    return float(get_ticker().quotes(coin)[coin]["mid"])
+
+
+def near_the_price(value: float, coin: str) -> bool:
+    now = price(coin)
+    return abs(value - now) <= max(0.01, now / 100)  # It moves while he speaks.
+
+
 def price_line(coin: str) -> str:
-    name = NAMES[coin]
-    return f"{name[0].upper() + name[1:]} is {dollars(COINS[coin]['price_usd'])} here. Prices in this demo are made up."
+    """He once said that bitcoin is $100,000, and then quoted it at what the market had."""
+    name, now = NAMES[coin], price(coin)
+    return f"{name[0].upper() + name[1:]} is about {dollars(round(now) if now >= 100 else round(now, 2))} right now. The quote has the exact price."
 
 
 def plain(text: str) -> str:

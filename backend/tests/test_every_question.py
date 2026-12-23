@@ -228,3 +228,17 @@ def test_a_held_account_isnt_explained_twice_in_the_same_words():
 
 def test_what_is_left_is_the_balance():
     assert coins.BALANCE.search("what's left?") and coins.BALANCE.search("how much is left?") and not coins.BALANCE.search("send half my balance")
+
+
+def test_the_price_he_says_is_the_one_he_quotes(monkeypatch):
+    """He said that bitcoin is $100,000 here, and then quoted it at what the market had."""
+    from app import ticker
+
+    class Market:
+        def quotes(self, *codes):
+            return {code: {**real(code)[code], "mid": 88_123.45, "desk_sell": 88_123.45, "desk_buy": 88_123.45} for code in codes}
+
+    real = ticker.get_ticker().quotes
+    monkeypatch.setattr(ticker, "get_ticker", Market)
+    assert last(ID, "what's bitcoin worth?").startswith("Bitcoin is about $88,123 right now. The quote has the exact price.")
+    assert coins.near_the_price(88_500, "BTC") and not coins.near_the_price(100_000, "BTC")

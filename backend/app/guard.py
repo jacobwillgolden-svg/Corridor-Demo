@@ -8,7 +8,7 @@ from typing import Any
 from app import coins, countries
 from app.funding import in_minutes
 from app.numbers import close_enough, extract_money, extract_numbers, one_way, scan_money, where_said
-from app.seed import COINS, DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
+from app.seed import DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
 
 FIXED_LINE = "Let me stick to what I can check. What would you like to do next?"
 
@@ -805,7 +805,7 @@ class SpokenClaimsGuard:
                 pass
             elif abs(self.held.get(coin, -1.0) - amount) <= near and (_HELD.search(text) or not self.coin):
                 pass
-            elif amount == 1 and any(abs(item["value"] - COINS[coin]["price_usd"]) < 0.01 for item in scan_money(text[end:])):
+            elif amount == 1 and any(coins.near_the_price(item["value"], coin) for item in scan_money(text[end:])):
                 pass  # "One bitcoin is $100,000."
             elif any(said == coin and abs(value - amount) <= near for said, value in self.caller_coins) or any(
                 said == coin and abs(value - amount) <= near for said, value, _, _ in coins.counted(coins.plain(self.last_heard))
@@ -815,11 +815,10 @@ class SpokenClaimsGuard:
                 return "said an amount of coins that does not match this call", text
             text = f"{text[:start]}{coins.NAMES[coin]}{text[end:]}"
         if self.coin and named and self.coin[0] not in named and scan_money(text) and not coins.which(self.last_heard):
-            prices = [COINS[coin]["price_usd"] for coin in named]
-            if not any(abs(item["value"] - price) < 0.01 for item in scan_money(text) for price in prices):
+            if not any(coins.near_the_price(item["value"], coin) for item in scan_money(text) for coin in named):
                 return "said a coin that does not match this call", text
         for item in reversed(scan_money(text)):
-            priced = any(abs(item["value"] - COINS[coin]["price_usd"]) < 0.01 for coin in named)
+            priced = any(coins.near_the_price(item["value"], coin) for coin in named)
             has = "USD" in self.held and abs(self.held["USD"] - item["value"]) < 0.01 and _HELD.search(text)
             smallest = abs(item["value"] - LEAST_COIN_USD) < 0.01 and re.search(r"\b(?:smallest|least|minimum)\b", text, re.IGNORECASE)
             fee = self._matches("fee", item["value"], "USD") and re.search(r"\b(?:fees?|costs?|charges?)\b", text, re.IGNORECASE)
