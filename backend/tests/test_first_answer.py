@@ -9,6 +9,7 @@ from app import hermes_runtime, hearing
 from app.config import REASONING_EFFORT, TEXT_MODEL
 from app.fake_gemini import demo_handler, start_fake
 from app.guard import Guard
+from app.session import _rule
 from app.stranger import fits_a_stranger
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_failures import misbehaving
@@ -94,6 +95,26 @@ async def test_the_model_gives_the_first_answer_itself(google):  # noqa: F811
     finally:
         start_fake().reset(demo_handler)
         await caller.hang_up()
+
+
+async def test_the_log_has_the_rule_and_the_length_but_not_the_words(google, caplog):  # noqa: F811
+    start_fake().reset(misbehaving({"6000": {"content": "You're good for that amount. Shall I go ahead?"}}))
+    caller = Caller()
+    await caller.turn()
+    try:
+        with caplog.at_level("INFO", logger="corridor"):
+            await caller.says("I want to send 6000 dollars to Panama")
+        ours = " ".join(record.getMessage() for record in caplog.records if record.name.startswith("corridor"))
+        assert "answer of 9 words: it said more than somebody without an ID may hear" in ours
+        assert "good for" not in ours and "go ahead" not in ours and "6000" not in ours
+    finally:
+        start_fake().reset(demo_handler)
+        await caller.hang_up()
+
+
+def test_nor_the_figure_he_said():
+    assert _rule("said 7531, which does not match the fee on this call") == "said a figure, which does not match the fee on this call"
+    assert _rule("spoke of an account before he knew whose it is") == "spoke of an account before he knew whose it is"
 
 
 def test_the_level_is_one_the_model_takes():

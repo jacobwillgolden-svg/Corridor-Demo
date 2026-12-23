@@ -119,6 +119,11 @@ def _signed_off(text: str, last_line: str) -> bool:
     return words in {"no", "nope", "nah"} and "anything else" in last_line.lower()
 
 
+def _rule(why: str) -> str:
+    """The rule without the figure he said. The server's log says which rule stopped him and how long his answer was, never what was in it."""
+    return re.sub(r"\bsaid \S+, which\b", "said a figure, which", why)
+
+
 class CallSession:
     """One browser call: recorded caller words, Hermes tools, guard, then speech."""
 
@@ -619,6 +624,7 @@ class CallSession:
         self.trace.note("answered", by=by, why=why)
 
     def _replaced(self, by: str, why: str, was: str, now: str) -> None:
+        log.info("turn %s: %s replaced an answer of %d words: %s", self.turn_index, by.lower(), len(was.split()), _rule(why))
         self.trace.note("replaced", by=by, why=why, was=was, now=now)
 
     def _identity_turn(self, caller_text: str) -> Desk | None:
@@ -792,7 +798,6 @@ class CallSession:
         self._replaced("The guard", why, was, line)
         if self.history and self.history[-1].get("role") == "assistant":
             self.history[-1] = {"role": "assistant", "content": line}  # So he doesn't think he said it.
-        log.info("stopped a sentence: %s", why)
         await self.transport.send_event({"type": "stopped", "text": shown.words(line), "why": shown.stop(why)})
 
     def _checked(self, text: str) -> tuple[list[str], tuple[str, str] | None]:
