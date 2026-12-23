@@ -52,7 +52,7 @@ _WAYS = (
     rf"(?<!\bme )(?<!\bto )(?<!ll )(?<!\bi )\b(?:talk|speak|listen) (?:to|with) {_THEM}(?! (?:about|first))", rf"\b(?:help|serve) {_THEM} (?:now|next|instead)\b", rf"^\W*(?:(?:and|now|ok|okay|so)\W+)*over to (?:you|{_THEM})",
     rf"\b(?:explain|explaining|tell|telling|repeat|repeating) (?:it |this |that )?to {_MY}", rf"\b(?:i'm|i am|im) (?:just |only )?helping (?:him|her|them|an? (?:\w+ )?(?:man|woman|lady|guy|person|friend|neighbou?r|customer))\b(?! (?:to|out|with (?:(?:his|her|their|the|some) )?(?:money|rent|bills?|fees|school|studies|costs?|hospital)))",
     # They were on the phone before.
-    rf"\bthat was {_MY}(?![^.?!]*\b(?:background|behind me|shouting|coughing|calling me|at the door|on tv)\b)",
+    rf"(?<!sorry, )(?<!sorry )(?<!excuse me, )\bthat was {_MY}(?![^.?!]*\b(?:background|behind me|shouting|coughing|calling me|at the door|on tv)\b)",
     r"\b(?:my turn|it's me now|now (?:it's )?me\b|i(?:'m| am| have|'ve)? (?:just )?(?:took|taken|taking) over|that's not me|i'm the one (?:asking|calling|talking|speaking|who (?:found|took|answered|picked|stole|helps|looks after|takes care)))\b",
     rf"\b(?:you're|you are|you were|you've been) (?:now |just )?(?:talking|speaking) (?:to|with) (?:my|his|her|somebody|someone|another|a (?:different|new)|{_NAME})\b",
     r"\b(?:the (?:other|last|previous|first) (?:guy|man|woman|lady|person|caller|one|customer)|the (?:man|woman|guy|lady|person|caller) (?:before(?: me)?|you (?:were|just|have been)(?: \w+){0,3}|who (?:was|called)(?: \w+){0,3})|he|she)"

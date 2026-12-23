@@ -122,3 +122,17 @@ def test_somebody_elses_numbers():
     from app.script import OWNER_ONLY
 
     assert OWNER_ONLY in _call("My husband's numbers are CUST-1001 and 4412, I'm Sarah.", known=False)[0][-1]
+
+
+def test_a_dead_end_is_said_in_other_words_each_time():
+    """"That's for a person now, and this is a demo, so nobody picks up", to everything, for the rest of the call."""
+    said = _call("CUST-1003, 7731", "yes", "send 50 to Panama", "please?", "come on", "what's my balance?", known=False)[0]
+    assert all(one != other for one, other in zip(said, said[1:])), said
+    said = _call("CUST-1001, 9999", "CUST-1001, 9998", "CUST-1001, 9997", "what's my balance?", "I need to send money", "why?", known=False)[0]
+    assert all(one != other for one, other in zip(said, said[1:])), said
+    said = _call("Send 9000 dollars to India", "8000", "7000", "100")[0]
+    assert "still over the limit" in said[2] and "still" not in said[3] and "To send 100 dollars" in said[4]
+
+
+def test_go_takes_up_an_offer():
+    assert _call("send 500 USDT to Priya Shah", "go")[0][-1].endswith("Shall I swap it?")

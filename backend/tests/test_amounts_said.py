@@ -3,9 +3,9 @@
 import pytest
 
 from app.config import OVER_LIMIT
-from app.hearing import clean
+from app.hearing import by_how_much, clean
 from app.numbers import extract_numbers
-from app.script import BOTH_AGAIN, NOT_TOO_MUCH, by_how_much
+from app.script import BOTH_AGAIN, NOT_TOO_MUCH
 from tests.test_corrections import _call
 
 ID = "CUST-1001, 4412"
@@ -108,3 +108,28 @@ def test_a_time_is_no_amount(line):
 def test_the_same_number_is_an_amount_where_it_can_be_one():
     assert extract_numbers(clean("leave it at 10")) == [10.0]
     assert "send $10 to" in _call("send 200 dollars to Priya Shah in India", "leave it at 10 dollars")[0][-1]
+
+
+# Coins too, in coins or in dollars.
+@pytest.mark.parametrize("turns, readback", [
+    (("sell 0.5 ether", "add 0.1"), "swap 0.6 ether for $1,500"), (("sell 0.5 ether", "0.1 ether less"), "swap 0.4 ether for $1,000"), (("buy 100 dollars of bitcoin", "50 more"), "swap $150 for"), (("buy 100 dollars of bitcoin", "take 20 off"), "swap $80 for"),
+    (("sell 0.5 ether", "50 dollars more"), "swap 0.52 ether for $1,300"),
+])
+def test_more_or_less_of_a_coin(turns, readback):
+    assert readback in _call(*turns)[0][-1]
+
+
+@pytest.mark.parametrize("turns, now", [
+    (("send 500 USDT to Priya Shah", "50 less"), "450 USDT to Priya Shah"), (("sell 1,500 USDC", "50 less"), "selling 1,450 USDC"), (("send 200 dollars to Priya Shah in India", "add 50"), "250 dollars to Priya Shah in India"),
+    (("send 2 bitcoin to Maria Gonzalez", "raise it by 100"), "bitcoin to Maria Gonzalez"),
+])
+def test_more_or_less_before_the_id(turns, now):
+    """The guard stopped his "Got it, 450 USDT": nobody had said 450."""
+    said = _said(*turns)[-1]
+    assert said.startswith(f"Got it, {now}."), said
+
+
+def test_or_a_smaller_amount():
+    """He had offered that himself, and then didn't take one."""
+    said = _call("send 500 USDT to Priya Shah", "two hundred and fifty", "a hundred")[0]
+    assert "swap 130 USDC for 130 USDT" in said[-2] and "send 100 USDT" in said[-1]

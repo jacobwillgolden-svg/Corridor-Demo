@@ -204,8 +204,9 @@ class PreparedTransfer:
 
 
 # "What does it cost to send 500 to India?" asks for a price, and "send 500 to India" for more than that.
+_FEES = r"(?<!school )(?<!tuition )(?<!university )(?<!college )(?<!hospital )(?<!visa )(?<!exam )(?<!legal )fees?"  # Those are what the money is for.
 _ASKS_PRICE = re.compile(
-    r"\b(?:fees?|costs?|charges?|(?<!interest )rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
+    rf"\b(?:{_FEES}|costs?|charges?|(?<!interest )rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
     r"\bhow much (?:is|does|do|would|will|are|(?:she|he|they|it) (?:gets?|receives?))\b(?! i\b)",
     re.IGNORECASE,
 )
@@ -1216,7 +1217,7 @@ class PolicyEngine:
         }
         other = {
             "amount": lambda turn: self._later_turn_changed_amount([turn]),
-            "country": lambda turn: bool(_COUNTRY.search(turn)),
+            "country": lambda turn: bool(_COUNTRY.search(turn) and where.read(turn, "", True).given),  # "He used to live in Panama" sends nothing there.
             "name": lambda turn: bool(_TO_SOMEONE.search(turn) or _SMALL_NAME.search(turn) or _SOMEONE_INSTEAD.search(turn) and not _COUNTRY.search(turn)),
         }
         if self.prepared.coin:  # No country, and a swap has no recipient either.

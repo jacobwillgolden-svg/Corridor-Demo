@@ -5,7 +5,7 @@ from difflib import get_close_matches
 from dataclasses import dataclass
 from typing import Any
 
-from app import coins, countries
+from app import coins, countries, hearing
 from app.funding import in_minutes
 from app.numbers import close_enough, extract_money, extract_numbers, one_way, scan_money, where_said
 from app.seed import DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
@@ -663,6 +663,9 @@ class SpokenClaimsGuard:
             money = extract_money(text)
             self.caller_send.extend(money or extract_numbers(text))
         self.caller_said.extend(amounts_heard(text))
+        if by := hearing.by_how_much(coins.COIN.sub(" ", coins.plain(text))):  # "Add 50", to 200: 250 is theirs as well.
+            self.caller_said += [round(amount + by, 8) for amount in set(self.caller_said)]
+            self.caller_coins += [(coin, round(amount + by, 8)) for coin, amount in set(self.caller_coins)]
         self.caller_coins += [(coin, amount) for coin, amount, _, _ in coins.counted(coins.plain(text))]
 
     def problem(self, sentence: str) -> tuple[str, str] | None:

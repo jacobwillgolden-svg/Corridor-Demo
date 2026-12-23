@@ -52,12 +52,24 @@ def _is_one(name: str, bare: bool = False) -> bool:
     return not (bare and (" " not in name or first in _NOT_NAMES)) and not re.fullmatch(r"\w+ly|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|\w-\w+", first)
 
 
+_WHAT_THEY_ARE = re.compile(r"^(?!(?:%s)\b)\w+(?:ous|less|able|ible|ful|ant|ive|ic|ish|ian|ese|al|ry|ft|ud|ap|it)$" % "|".join(sorted(FIRST_NAMES)), re.IGNORECASE)  # "This is outrageous." "I'm Catholic."
+
+
+def _can_be(text: str) -> bool:
+    """After "I'm" or "this is", a word without a capital is a name only when he knows it for one."""
+    word = re.match(r"\W*(?:(?:mr|mrs|ms|miss|dr)\b\.?\s*)?([\w'-]+)", text, re.IGNORECASE)
+    return bool(word) and (not word[1].islower() or word[1] in FIRST_NAMES)
+
+
 def callers_name(turns: list[str]) -> str:
     """What the caller said they're called, the last time they said it, or nothing."""
     name, answering = "", True  # He opens with "Who's calling?", so a name alone is an answer to that, not a recipient.
     for turn in turns:
         told = ""
-        for match in [*_I_AM.finditer(turn), *_MINE.finditer(turn)]:
+        for match in _I_AM.finditer(turn):
+            said = _read(turn[match.end() :])
+            told = said if said and not _WHAT_THEY_ARE.search(said) and _can_be(turn[match.end() :]) else told
+        for match in _MINE.finditer(turn):
             told = _read(turn[match.end() :]) or told
         here = _HERE.match(turn)
         if not told and here:

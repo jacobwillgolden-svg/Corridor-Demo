@@ -386,7 +386,7 @@ def _meant(text: str, match: re.Match[str], about: str, a_name: bool) -> str:
     city = lead["city"].strip() if lead else ""
     if city and not (city.endswith(",") or state and (lead["prep"].lower() != "to" or _WITH_A_STATE.fullmatch(city))):
         lead = None  # "To Joe Montana", and "in South America".
-    if _WAS_THERE.search(clause):
+    if _WAS_THERE.search(clause) or about != "where" and _OUTINGS.search(clause) and not (asks_to_send(clause) or _THEY_ARE.search(clause)):
         return "theirs"
     if not lead:
         alone = (_FILLERS.fullmatch(clause.rsplit(",", 1)[-1]) or state and _WITH_A_STATE.fullmatch(clause.strip())) and _ENDS.match(after)
@@ -407,6 +407,12 @@ def _meant(text: str, match: re.Match[str], about: str, a_name: bool) -> str:
     return "there"
 
 
+_THEY_ARE = re.compile(r"\b(?:he|she|they|who)(?:'s|'re| is| are)\b", re.IGNORECASE)  # "He's on vacation in Colombia" says where he is.
+_OUTINGS = re.compile(  # "I owe him for the hotel in Paris."
+    r"\b(?:hotel|flat|apartment|trip|holiday|vacation|honeymoon|conference|meeting|course|flight|tickets?|restaurant|concert|airport|stay|weekend|visit)\b(?: \w+){0,2} (?:in|to|at|from) (?:the )?$", re.IGNORECASE
+)
+
+
 def _how_named(text: str, match: re.Match[str], about: str = "") -> str:
     """The same for a country we send to, which counts wherever it stands in the line."""
     before = text[: match.start()]
@@ -416,7 +422,7 @@ def _how_named(text: str, match: re.Match[str], about: str = "") -> str:
         return "theirs"  # "The Philippines is close to Panama" says nothing of where it goes.
     clause = _clause(before)
     lead = _LEAD.search(clause)
-    if _WAS_THERE.search(clause):
+    if _WAS_THERE.search(clause) or about != "where" and _OUTINGS.search(clause) and not (asks_to_send(clause) or _THEY_ARE.search(clause)):
         return "theirs"
     if not _is_theirs(clause, lead, about):
         return "there"

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from app import coins, explainers, routes
+from app import coins, explainers, funding, hearing, routes
 from app.coins import BUY, SELL, SEND, SWAP
 
 if TYPE_CHECKING:
@@ -61,8 +61,9 @@ def hear(desk: Desk, text: str) -> None:
     if desk.action == SWAP and _still_swapping(desk, text):
         return
     asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
+    asked_amount = asked_amount or desk.last_line.endswith(funding.SET_THAT_UP)  # "Or a smaller amount", he had said.
     said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
-    if desk.quote and desk.says_yes():
+    if desk.quote and desk.says_yes() or desk.coin_on and _more_or_less(desk, text):
         return
     first = not desk.coin_on
     if first:
@@ -121,6 +122,23 @@ def hear(desk: Desk, text: str) -> None:
         _for_whom(desk, text, said)
         if not desk.action and desk.coin and desk.name and (coins.contact(desk.name, desk.contacts) or re.search(rf"\b(?:to|for) {re.escape(desk.name.split()[0])}\b", text, re.IGNORECASE)):
             desk.action = SEND  # "Maria, fifty USDC." "Two bitcoin to Maria."
+
+
+def _more_or_less(desk: Desk, text: str) -> bool:
+    """"Add 0.1", to one ether, or "50 dollars more"."""
+    by = hearing.by_how_much(" ".join(coins.COIN.sub(" ", text).split()))
+    usd = desk.amount if desk.amount is not None else desk.quote.get("amount_usd")
+    in_dollars = desk.coin_amount is None or bool(coins.DOLLARS.search(text)) or desk.coin in ("BTC", "ETH") and abs(by) >= coins.LEAST_COIN_USD  # Nobody has a hundred bitcoin more.
+    if not by or desk.action not in (SEND, BUY, SELL):
+        return False
+    if in_dollars and usd is None:
+        desk.amount = desk.coin_amount = None  # Of a coin that he hasn't priced yet, so he asks how much.
+        return True
+    changed = round(usd + by, 2) if in_dollars else coins.rounded(desk.coin, desk.coin_amount + by)
+    desk.bad_amount = changed <= 0
+    changed = None if desk.bad_amount else changed
+    desk.amount, desk.coin_amount, desk.share = (changed, None, 0.0) if in_dollars else (None, changed, 0.0)
+    return True
 
 
 def _swap_amount(desk: Desk, text: str, said: coins.Said) -> None:

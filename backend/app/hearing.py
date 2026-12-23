@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from app.numbers import extract_numbers
+
 _STUTTER = re.compile(r"\b([a-z])-(?=\1)", re.IGNORECASE)  # "I w-want to s-send s-sixty."
 _SPELLED = re.compile(r"(?:,\s*)?(?<![\w'’.-])((?:[A-Za-z](?:\s+|\s*-\s*)){2,}[A-Za-z])(?![\w'’-])(?:\s*,)?")
 _DOTTED = re.compile(r"(?<![\w'’.-])((?:[A-Za-z]\.\s?){3,}[A-Za-z])\.?(?![\w'’-])")
@@ -105,7 +107,9 @@ _NOT_MONEY = re.compile(
     rf"mins?|seconds?|secs?|moments?|"
     r"people|persons?|transfers?|payments?|kids|children|questions?|numbers?|steps?|things?|friends|sisters|brothers|sons|daughters|grandchildren|goes|parts|halves|installments?|instalments?|chunks|percent|"
     r"digits|letters|words|countries|coins in|o'clock|am|pm|a\.m\.|p\.m\.)\b|"
-    rf"\b(?:first|last|next|other|only|all) (?:two|three|four|five|ten|[2-9])\b{_NO_MONEY}|\b\d+(?:st|nd|rd|th)\b|\bin (?:19|20)\d\d\b{_NO_MONEY}|"
+    rf"\b(?:first|last|next|other|only|all) (?:two|three|four|five|ten|[2-9])\b{_NO_MONEY}|\b\d+(?:st|nd|rd|th)\b|\b(?:in|since|from|until|till|back in|around) (?:19|20)\d\d\b{_NO_MONEY}|"
+    # What it was another time: "last time it was 200 dollars".
+    rf"\blast (?:time|month|week|year),? (?:it was|that was|i (?:sent|paid|gave)(?: (?:him|her|them))?|we (?:sent|paid)) (?:about |around |only |just )?\$?{_NUM}\b(?:\s*(?:dollars?|bucks|usd))?|"
     # What they'd write on it.
     r"\b(?:invoice|reference|ref|order|case|ticket|flight|room|apartment|apt|account|iban|routing|zip|extension|ext|gate|chapter|page|bus|unit|suite|house)\b(?: (?:number|no\.?|is|code|the)|:|#)*\s*#?[a-z]{0,3}-?\d[\w-]*"
     rf"(?![\w-]){_NO_MONEY}",
@@ -139,6 +143,25 @@ def without_references(text: str) -> str:
 
 def without_idioms(text: str) -> str:
     return _IDIOM.sub(lambda said: " " * len(said[0]), text.replace("\u2019", "'"))
+
+
+_BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 100."
+    rf"(?P<up>\b(?:add|plus)\s+(?:another\s+|an extra\s+)?|\b(?:raise|increase|up|bump) (?:it|that|this|the amount)(?: up)? by\s+)(?P<more>\$?{_NUM})\b|"
+    rf"(?P<down>\b(?:take off|knock off|minus|subtract|deduct)\s+|\b(?:lower|reduce|cut|drop|decrease|bring) (?:it|that|this|the amount)(?: down)? by\s+)(?P<less>\$?{_NUM})\b|"
+    rf"(?<![\w$.,])(?P<extra>\$?{_NUM})(?P<unit>\s*(?:dollars?|bucks|usd))? (?P<which>more|extra|on top|less|off)\b(?! than)", re.IGNORECASE
+)
+
+
+def by_how_much(text: str) -> float:
+    """How much more or less they say, or nothing: "add 50 dollars", to 200, made it 50."""
+    said = _BY_HOW_MUCH.search(without_asides(text))
+    if not said or "?" in text and not re.search(r"\b(?:can|could|would) (?:you|we|i)\b", text, re.IGNORECASE):
+        return 0.0
+    numbers = extract_numbers(said["more"] or said["less"] or said["extra"])
+    if not numbers or said["extra"] and numbers[-1] == 1 and not said["unit"]:
+        return 0.0  # "One more" is another transfer.
+    less = said["less"] or (said["which"] or "").lower() in ("less", "off")
+    return -numbers[-1] if less else numbers[-1]
 
 
 # About money that has gone out, or come in, before.
