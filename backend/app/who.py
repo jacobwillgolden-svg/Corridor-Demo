@@ -22,7 +22,7 @@ _PHONE_FIRST = re.compile(rf"(?<![\d$.,])(\d{{4}})(?=(?:'s| is| are|,)? (?:for )
 _ID_FIRST = re.compile(rf"(?<![\d$.,])(1\d{{3}})(?=(?:'s| is|,)? (?:for )?(?:my |the )?(?:customer|cust|id)\b{_NO_NUMBER_AFTER})", re.IGNORECASE)
 LIKE_AN_ID = re.compile(r"(?<![\d$.,])10\d\d(?![\d.,]*\d)")  # As on the page: CUST-1001. It tells two unnamed numbers apart, and no more.
 IN_PAIRS = re.compile(r"(?<![\d$.,:-])(\d{2})[\s:](\d{2})(?![\d.,:]\d|\d)(?!\s*(?:dollars?|bucks|usd|cents?|minutes|hundred)\b)", re.IGNORECASE)
-ONLY_ID = re.compile(r"(?:\W|\d|\b(?:and|then|my|the|phone|lastfour|digits|number|is|it|it's|its|that|ends?|ending|in|with|no|uh|um|pin|code|of|last|four|are|cell|mobile)\b)*", re.I)
+ONLY_ID = re.compile(r"(?:\W|\d|\b(?:and|then|my|the|phone|lastfour|digits|number|is|it|it's|its|that|ends?|ending|in|with|no|uh|um|pin|code|of|last|four|are|cell|mobile|love|dear|honey|darling|mate|sir|madam|ma'am|please|thanks|sorry|oh|here|you|go|so|there|okay|ok|yes)\b)*", re.I)
 
 _DIGIT = (
     r"(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"

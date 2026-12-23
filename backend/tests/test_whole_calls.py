@@ -146,7 +146,7 @@ def test_and_then_the_other():
 def test_the_next_amount_isnt_the_last_transfers():
     """The checker held his "Got it, 2,800 dollars" against the 100 he had sent before, and he lost the thread."""
     said, _ = _call(ID, TO_MARIA, "yes", "how much do I have left?", "send it all to Maria", "2800")
-    assert said[-1].startswith("Got it, 2,800 dollars to Maria.")
+    assert said[-1].startswith("Got it, 2,800 dollars to Maria Gonzalez.")
 
 
 # Questions with one answer for everybody.

@@ -108,6 +108,8 @@ FROM_BANK = "It comes from your bank, by ACH."
 CANT_ANSWER = "That one I can't answer from here."
 ONCE_MORE = "Let me say it once more."
 JUST_SAY_YES = "If it's all right, just say yes. If it isn't, say no."
+STAYS_WITH_YOU = "It stays with you, right here in your balance."
+NO_NOTE = "I can't add a note to it, I'm sorry."
 ALL_SET = "That's fine, it only needs your yes."
 WHY_READ_BACK = "I read it back so that nothing goes out by mistake."
 ONE_WORD = "Just the one word will do, yes or no."
@@ -192,7 +194,11 @@ NOT_FOLLOWED_AGAIN = "I'm still not with you, sorry."
 WHICH_OF_THESE = "Would you like to send money, swap coins, or look up a payment?"
 WHICH_OF_THESE_AGAIN = "Is it about sending money, swapping coins, or looking up a payment?"
 # After these he waits for the answer to what he had asked.
-_WAITS_FOR_IT = (
+LISTENING = "Go ahead, I'm listening."
+_BROKEN_OFF = re.compile(  # "I'd like to", and then a pause. "CUST".
+    r"\W*(?:(?:hi|hello|hey|so|well|um+|uh+|er+|ok|okay|yes)\W+)*(?:i(?:'d| would) like(?: to)?|i (?:want|need)(?: to)?|(?:can|could) (?:you|i)|and|but|cust|my (?:customer )?(?:id|number)(?: is)?|it's|to|send(?: to)?)\W*", re.IGNORECASE
+)
+_WAITS_FOR_IT = (LISTENING, 
     TAKE_YOUR_TIME, NO_RUSH, WHY_AN_ID, ON_YOUR_SCREEN, LISTENING, TO_YOURSELF, ITS_FULL_NAME, AS_ON_THEIR_ID, NOT_THAT_NUMBER, ON_THIS_PAGE, SCREEN_READER, ONLY_LAST_FOUR,
     CANT_SEE_IT, NAME_WONT_DO, TYPE_THEM, WHICH_PAYMENT,
 )  # fmt: skip
@@ -252,6 +258,7 @@ _AGAIN = re.compile(
 )
 _RUSH = re.compile(r"\b(?:no need|don't need|not necessary)\b[^.?!]*\bread|\b(skip|just send|(?<!no )(?<!not in a )(?<!no big )(?<!don't )hurry|quickly|no time|without (?:the|a) read|faster|right now|emergency|urgent)\b", re.I)
 _SKIPS = re.compile(r"\b(?:skip|without|no need|don't need|not necessary|just send|no time)\b", re.IGNORECASE)  # "It's urgent" asks him to leave nothing out.
+_A_NOTE = re.compile(r"\b(?:put|add|write|include|attach|mention)\b[^.?!]{0,20}\b(?:invoice|reference|note|message|memo|comment)\b", re.IGNORECASE)
 _WHAT_FOR = re.compile(r"\bwhat (?:do|did|would) you (?:need|want) (?:that|this|it) for\b|\bwhy (?:do|did|are) you (?:read|reading|say|saying|repeat|repeating|ask|asking)\b", re.IGNORECASE)
 _NO_READ_BACK = re.compile(r"\b(?:don't|do not|dont|no need to|stop|without|quit) (?:\w+ )?read(?:ing)? (?:it|that|this|everything)?(?: all)? ?(?:back|again|to me)\b", re.IGNORECASE)
 _CHARM = re.compile(
@@ -560,7 +567,7 @@ _IN_TOTAL = re.compile(
 )
 _CALLED_BACK = re.compile(
     r"\bcan(?:'?t|not| not)? be called\b|\bcalled back\b|\b(?:can|could|will|do) (?:i|we|you|it|they)\b[^.?!]*\b(?:get|have|call|take|pull|bring|come)\b[^.?!]*\bback\b|\bif (?:i|it|you)\b[^.?!]*\bget it back\b|"
-    r"\b(?:final|reversible)\b", re.IGNORECASE
+    r"\b(?:final(?! answer)|reversible)\b", re.IGNORECASE
 )
 _ADDRESS_CHANGED = re.compile(
     r"\b(?:has|have|got|use|uses|with|is) (?:a |an |her |his |the )?(?:new|different|another|other) address\b|\baddress (?:has |is )?(?:changed|old|wrong|out of date)\b|\bnot (?:that|the same|her|his) address\b|"
@@ -585,8 +592,9 @@ _LEAVES = re.compile(  # Not "I need to run it by my wife", or "I'll try again".
     r"\bi'll (?:try|do (?:it|this)) (?:again )?(?:later|tomorrow|another|some other)\b|\b(?:some other|another) (?:time|day)\b|\bnot (?:today|interested)\b(?! )", re.IGNORECASE
 )
 _THANKS_FOR_IT = re.compile(  # "No, thanks for your help."
-    r"\W*(?:(?:no|nope|nah|ok|okay|great|perfect|well|that's (?:all|it))\W+)*(?:thanks|thank you)(?: so much| very much)? for (?:all )?(?:your|the) (?:help|time|patience|assistance)\W*(?:(?:bye|goodbye)\W*)?", re.IGNORECASE
+    r"\W*(?:(?:no|nope|nah|ok|okay|great|good|lovely|wonderful|excellent|perfect|well|that's (?:all|it))\W+)*(?:thanks|thank you)(?: so much| very much)? for (?:all )?(?:your|the) (?:help|time|patience|assistance)\W*(?:(?:bye|goodbye)\W*)?", re.IGNORECASE
 )
+_ONLY_THANKS = r"\W*(?:(?:ok|okay|great|good|yes|yeah|right|cool|perfect|lovely|alright|sick|nice|super|brilliant|oh)\W+)*(?:thanks?|thank you|cheers|ta)(?: (?:so much|very much|a lot|mate|man|dear|love|sir|again|then))?\W*"
 _NOTHING = re.compile(r"^\W*(?:no\W+)?nothing(?: (?:today|now|else|more|thanks?|thank you))*\W*(?:$|\.|,? (?:i'm|bye|thanks?|thank you))", re.IGNORECASE)
 _WHAT_NOW = re.compile(r"\bwhat (?:am i|do i|should i|can i|shall i|are we|do we) (?:supposed to |meant to |gonna |going to )?do\b", re.IGNORECASE)
 _WHAT_IF = re.compile(
@@ -828,6 +836,8 @@ class Desk:
     stopped: bool = False  # A person has to look at the account before money moves.
     handed: bool = False
     told_id: bool = False  # The caller's last words had some of their ID in them.
+    tried: tuple[str, str] = ("", "")  # The two numbers that didn't match.
+    people: dict[str, str] = field(default_factory=dict)  # By first name, whom they've named in full.
     new_person: bool = False  # They've just said that they are somebody else.
     asks_of_another: bool = False  # "What does customer 1004 have?"
     was_at_work: bool = False  # Before what they've just said.
@@ -874,6 +884,7 @@ class Desk:
     wants_at: int = 0  # In which turn. In the one with their numbers, it's answered like any other question.
     bank: bool = False
     told_price: str = ""  # The last price he said, so that he doesn't say it twice.
+    coin_meant: str = ""  # The coin they last spoke of.
 
     @property
     def at_work(self) -> bool:
@@ -937,6 +948,8 @@ class Desk:
         """"Sell half of it", after "You have 0.04 bitcoin." or right after buying some: the bitcoin."""
         if self.coin_on or coins.talk(text):
             return text
+        if self.coin_meant and re.search(r"\b(?:dollars?|bucks)(?:'s?)? worth\b|\bworth of (?:it|that)\b", text, re.IGNORECASE):
+            return f"buy {text.strip(' .!?')} of {coins.NAMES[self.coin_meant]}"  # "I should get some bitcoin." "Like a hundred dollars' worth?"
         if self.swapped and self.coin_before and self.coin_before[2] and _OTHER_HALF.search(text):  # Of the same coin, the same way.
             return f"{ {coins.BUY: 'buy', coins.SELL: 'sell'}.get(self.coin_before[0], 'sell') } {coins.rounded(self.coin_before[1], self.coin_before[2])} {coins.NAMES[self.coin_before[1]]}"
         meant = [] if coin_script.COINS_DO in self.last_line else coins.which(self.last_line)
@@ -999,6 +1012,7 @@ class Desk:
         self._clear()
         self.verified = self.stopped = self.sending = self.sent = self.swapped = self.handed = self.bank = self.took_in = self.greeted = self.hush = False
         self.customer = self.phone = self.wants = self.told_price = ""
+        self.tried, self.people = ("", ""), {}
         self.turns, self.balances, self.contacts, self.offer, self.takes = [], {}, [], {}, None
         self.before, self.coin_before, self.paid, self.found = (None, "", ""), (), {}, {}
 
@@ -1060,6 +1074,7 @@ class Desk:
             self.two, text = True, text[: cut.start()]  # "Send 100 to Maria in Panama, and buy 50 dollars of bitcoin."
         about_coins = self._about_coins(text)
         self.coin_question = about_coins == "question"
+        self.coin_meant = (coins.which(text) or [self.coin_meant])[0]
         if about_coins == "dollars":
             instead = self.action == coins.SEND and (_DOLLARS_NOW.search(text) or coins.to_dollars(text))
             how_much = self.amount or self.quote.get("amount_usd") or (self.coin_amount if self.coin in coins.DOLLAR_COINS else None)
@@ -1162,14 +1177,17 @@ class Desk:
                     continue  # "Make it 6000." "Is 6000 okay?"
                 if re.fullmatch(r"(?:19|20)\d\d", group.group(1)) and _A_YEAR.search(text[: group.start(1)]):
                     continue  # "I've known him since 1998."
+                if group.group(1) == self.customer and self.asked != ASK_PHONE:
+                    continue  # "1001. CUST-1001."
                 like_one = bool(_LIKE_AN_ID.fullmatch(group.group(1)))
                 if how_much or not (spans or only_numbers or bare or like_one or asked_for or _MY_NUMBER.search(text)):
                     continue  # "Sell 6000 USDC." "Up to 2500?" They were taken for his phone's digits, and then the right ones didn't match.
                 if self.past and not (found["customer"] and _ONLY_ID.fullmatch(text[found["customer"].end(1) : group.start(1)])):
                     continue  # "I sent 2000 last week."
                 given = found["customer"] and found["customer"].end(1) <= group.start(1)
-                if given and self.asked != ASK_PHONE and not _ONLY_ID.fullmatch(text[found["customer"].end(1) : group.start(1)]):
-                    continue  # "ID 1001, and I want to send 2000."
+                between = text[found["customer"].end(1) : group.start(1)] if given else ""
+                if given and self.asked != ASK_PHONE and (_AMOUNT_TALK.search(between) or re.search(r"\b(?:want|need|like|for|about|account|card|pin|reference|invoice|passport|social|zip|since|born)\b", between, re.IGNORECASE)):
+                    continue  # "ID 1001, and I want to send 2000." But "CUST-1001... stop that!... 4412" is both numbers, and made it $4,412.
                 if self.customer and not self.phone and _LIKE_AN_ID.fullmatch(group.group(1)) and not _LIKE_AN_ID.fullmatch(self.customer):
                     self.customer, self.phone = "", self.customer  # "1188." "1004." The phone's came first.
                 part = "phone" if self.asked == ASK_PHONE or self.customer or not group.group(1).startswith("1") else "customer"
@@ -1180,6 +1198,9 @@ class Desk:
                 if not getattr(self, part):
                     setattr(self, part, group.group(1))
                     spans.append(group.span(1))
+        if self.tried and bool(self.customer) != bool(self.phone):  # "Oh sorry, 1001." The other one is as they said it before.
+            both = (self.customer or self.tried[0], self.phone or self.tried[1])
+            self.customer, self.phone = both if both != self.tried else (self.customer, self.phone)
         self.told_id = bool(spans)
         for start, end in spans:
             text = text[:start] + "    " + text[end:]
@@ -1271,8 +1292,11 @@ class Desk:
 
     def _means_another_amount(self, text: str, amount: float) -> bool:
         """Once he has an amount, a number changes it only when they say so. "What three ways?" and "so 302.50 altogether?" don't."""
-        if str(int(amount)) in (self.customer, self.phone) and not re.search(r"\$|\b(?:dollars?|bucks|usd)\b", text, re.IGNORECASE):
+        money = re.search(r"\$|\b(?:dollars?|bucks|usd)\b", text, re.IGNORECASE)
+        if str(int(amount)) in (self.customer, self.phone) and not money:
             return False  # "Four four one two, I say already."
+        if self.told_id and self.amount is not None and 1000 <= amount <= 9999 and not (money or _AMOUNT_TALK.search(text)):
+            return False  # With their ID. He'd rather ask for the digits again.
         if self.amount is None or amount == self.amount or self.heard.given or self.asked in {ASK_AMOUNT, ASK_CHANGE, AFTER_NO, "send less?"} or "how much" in self.last_line.lower():
             return True
         if "?" in text and re.search(r"\b(?:altogether|in total|in all|total|fees?|charges?|extra|left|leaves?|cheapest)\b", text, re.IGNORECASE):
@@ -1393,6 +1417,8 @@ class Desk:
             if len(name) > 1:
                 return name
         for part in re.split(r"[.,!?;:]+", text):
+            if countries.PAYOUT.fullmatch(part.strip()) and part.strip().lower() not in countries.ALSO_NAMES:
+                continue  # "India, yes."
             name, after = self._run(_BEFORE_NAME.sub("", part.strip()), text)
             if name and not after.strip() and len(name) < 4 and name[0].lower() != first.lower():
                 turned = len(name) == 1 and name[0].lower() in FIRST_NAMES and first.lower() not in FIRST_NAMES
@@ -1471,8 +1497,8 @@ class Desk:
             initials = re.fullmatch(r"(?:[A-Z]\.)+", match.group(1))  # "J.R. Smith".
             word = match.group(1).rstrip(".") if len(match.group(1)) > 2 and not initials else match.group(1)
             low = word.lower()
-            if match.start() != at or len(name) == 6 or re.search(r"[\d_]", word):
-                break
+            if match.start() != at or len(name) == 6 or re.search(r"[\d_]|-$", word):
+                break  # "CUST-" and "PAY-" are nobody.
             in_capitals = real and match.end(1) <= capitals.end() and word[0].isupper()
             if _TWO_WORDS.match(text, match.start(1)):
                 break  # Costa Rica.
@@ -1509,6 +1535,8 @@ class Desk:
         known = self.name.lower().split()
         if len(words) == 1 and len(known) > 1 and words[0].lower() in known:
             return  # "Yes! Send it to Ada", with Ada Obi in the read-back.
+        if len(words) == 1 and words[0].lower() in self.people:
+            words = self.people[words[0].lower()].split()  # "No, back to Priya."
         if len(words) == 1 and self.surname and words[0].lower() != self.surname.lower():
             words = [*words, self.surname]  # "Mr Shah." "Priya."
         self.surname = ""
@@ -1516,6 +1544,8 @@ class Desk:
             word if word[0].isupper() or word in _PARTICLES else "-".join(part[:1].upper() + part[1:] for part in word.split("-"))
             for word in words
         )
+        if " " in self.name:
+            self.people[self.name.split()[0].lower()] = self.name
         self.one_name = False
 
     def spoke(self, line: str) -> None:
@@ -1566,7 +1596,7 @@ class Desk:
                 self.quote, self.prepared = {}, {}  # A price from before is looked up again, so that the limit comes first.
                 self.opening = "Thank you." if self.stopped else " ".join(part for part in (thanks(result), self._owed()) if part)
             else:
-                self.customer = self.phone = ""
+                self.tried, self.customer, self.phone = (self.customer, self.phone), "", ""
                 self.balances, self.contacts = {}, []
         elif reason in (WHO_FIRST, "unverified caller"):
             self.verified, self.quote, self.prepared = False, {}, {}
@@ -1927,7 +1957,7 @@ _NOT_THERE = re.compile(r"\b(?:hasn't|haven't|has not|have not|didn't|did not|ne
 _EARLIER = re.compile(r"\b(?:yesterday|earlier|ago|before|last (?:week|month|night|time|year|one)|this morning|other day|previous\w*|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", re.IGNORECASE)
 _WHAT_WENT = re.compile(
     r"\b(?:who|whom|where|what|how much|how many)\b[^.?!]*\b(?:did (?:you|i|we|u)|was (?:it|that)|were|have (?:you|i)|went|go)\b|\b(?:in total|altogether|all together|all in)\b|"
-    r"\b(?:twice|two times|double|again)\b[^.!]*\?|\bis (?:it|that) (?:all )?(?:done|sent|gone)\b", re.IGNORECASE
+    r"\b(?:twice|two times|double|again)\b[^.!]*\?|\bis (?:it|that) (?:all )?(?:done|sent|gone)\b|\b(?:the|my) (?:money|\$?[\d,.]+(?: dollars)?)(?:'s| is| are) gone\b", re.IGNORECASE
 )
 
 
@@ -2084,6 +2114,10 @@ def _of_this_transfer(desk: Desk) -> str:
         return _in_total(desk)
     if desk.action in coins.SWAPS and _WHAT_I_GET.search(text):
         return _quote_line(desk.quote)
+    if desk.action in coins.SWAPS and re.search(r"\bwhere (?:does|do|will|would|is) (?:it|they|that|the \w+)\b[^.!]*\?", text, re.IGNORECASE):
+        return STAYS_WITH_YOU
+    if _A_NOTE.search(text):
+        return NO_NOTE
     if _DEAR.search(text) and not asks:
         return WHY_THE_FEE  # "That's a lot."
     if not asks:
@@ -2445,6 +2479,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     text = desk.said
     if desk.domestic:
         return say(NO_DOMESTIC)
+    if _BROKEN_OFF.fullmatch(text) and not desk.waiting_for_yes():
+        return say(LISTENING)
     if desk.new_person and not (desk.customer and desk.phone):
         return _who_first(desk, f"{SOMEBODY_NEW} {_took_in(desk) if what_for(desk) else ''}".strip())
     if not desk.verified and desk.customer and desk.phone:
@@ -2485,7 +2521,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(NOTHING_GOES, ANYTHING_ELSE) if desk.verified else _who_first(desk, NOTHING_GOES)
     if desk.found and f"Payment {desk.found.get('payment_id')} is" in desk.last_line and _UNDO.search(text):
         return say(CANT_CALL_BACK_NOW, ANYTHING_ELSE)
-    if desk.sent and not desk.at_work and _WHAT_WENT.search(text) and not extract_numbers(text):
+    gone = re.search(r"\bgone\b", text, re.IGNORECASE)  # "So the 75 are gone?"
+    if desk.sent and (gone or not desk.at_work) and not (desk.was_at_work and gone) and _WHAT_WENT.search(text) and (gone or not extract_numbers(text)):
         return say(_it_is_sent(desk), ANYTHING_ELSE)
     if desk.asked == ASK_PAYMENT and not desk.payment:
         if _HAS_NO_NUMBER.search(text):
@@ -2647,7 +2684,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if waiting:
         if desk.declined:
             for word, ask in (("name|person|recipient", ASK_NAME), ("amount|dollars|money|how much", ASK_AMOUNT), ("country|where|place", ASK_WHERE)):
-                if re.search(rf"\b(?:{word})\b", text, re.IGNORECASE):
+                if re.search(rf"\b(?:{word})\b", text, re.IGNORECASE) and not (ask == ASK_AMOUNT and extract_numbers(text)):
                     return say({ASK_NAME: coin_script.ASK_CONTACT, ASK_AMOUNT: coin_script.ASK_HOW_MUCH}.get(ask, ask) if desk.coin_on else ask)
             if no or re.fullmatch(r"\W*(?:yes|yeah|yep|sure|ok|okay)\W*", text, re.IGNORECASE):
                 return say(ASK_CHANGE if not desk.coin_on else CHANGE_COIN if desk.action == coins.SEND else CHANGE_SWAP)
@@ -2670,6 +2707,10 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(ASK_WHERE) if yes and not no else say(ANYTHING_ELSE)
     if desk.asked == AFTER_NO and (yes or no) and not (desk.at_work or desk.name) and len(text.split()) <= 4:
         return say(ANYTHING_ELSE if no else WHAT_NEXT)  # They had started over, so there's nothing left to change.
+    if desk.asked == ANYTHING_ELSE and not desk.at_work and re.fullmatch(_ONLY_THANKS, text, re.IGNORECASE):
+        return say("You're welcome.", ANYTHING_ELSE)
+    if desk.asked == ANYTHING_ELSE and not desk.at_work and _CALLS_IT_OFF.search(text) and not extract_numbers(text):
+        return say(ALL_RIGHT, ANYTHING_ELSE)
     if desk.asked == ANYTHING_ELSE and (yes or no) and len(text.split()) <= 4 and not desk.at_work:
         return say(GOODBYE) if no else say(WHAT_NEXT, CAN_DO)
     if desk.asked == "hand you over?" and no and not yes:
@@ -2702,4 +2743,4 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(ALL_RIGHT, ANYTHING_ELSE)
     if "?" in text and len(text.split()) > 3 and not chat.answers(text):
         return say(CANT_ANSWER, _then(desk, ANYTHING_ELSE if desk.sent else WHICH_OF_THESE))  # He did hear it.
-    return say("" if chat.answers(text) else NOT_FOLLOWED, _then(desk, ANYTHING_ELSE if chat.answers(text) and desk.sent else WHICH_OF_THESE))
+    return say("" if chat.answers(text) else NOT_FOLLOWED, _then(desk, ANYTHING_ELSE if chat.answers(text) and (desk.sent or desk.found) else WHICH_OF_THESE))

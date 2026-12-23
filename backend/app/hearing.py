@@ -27,10 +27,26 @@ def clean(text: str) -> str:
             return " "  # They had said it, or say it after this.
         return f" {word.upper() if word.upper() in _LETTERS else word.capitalize()} "
 
-    text = _in_one_number(_STUTTER.sub("", text or ""))
+    text = _in_one_number(_in_full(_STUTTER.sub("", text or "")))
     text = _CORRECT_IT_TO.sub("make it", text)
     if _SPELLED.search(text) or _DOTTED.search(text):
         text = " ".join(_DOTTED.sub(together, _SPELLED.sub(together, text)).split())
+    return text
+
+
+# As people type on a phone. Only in small letters: "Im" is a surname, and "U" a letter that's spelled out.
+_SHORT_FORMS = tuple((re.compile(rf"(?<![\w'’.-])(?:{short})(?![\w'’-])"), full) for short, full in (
+    (r"thx|thnx|tnx|thanx|tysm|Thx", "thanks"), (r"pls|plz|plse|Pls|Plz", "please"), (r"im", "I'm"), (r"ive", "I've"), (r"u(?!\.)", "you"), (r"ur", "your"), (r"youre", "you're"), (r"hes", "he's"), (r"shes", "she's"), (r"theyre", "they're"),
+    (r"thats", "that's"), (r"whats", "what's"), (r"wheres", "where's"), (r"hows", "how's"), (r"whos", "who's"), (r"dont", "don't"), (r"cant", "can't"), (r"wont", "won't"), (r"didnt", "didn't"), (r"doesnt", "doesn't"), (r"isnt", "isn't"),
+    (r"arent", "aren't"), (r"wasnt", "wasn't"), (r"havent", "haven't"), (r"hasnt", "hasn't"), (r"couldnt", "couldn't"), (r"wouldnt", "wouldn't"), (r"id(?= (?:like|love|rather)\b)", "I'd"), (r"ill(?= (?:send|call|do|take|be|have|pay|try|get|go)\b)", "I'll"),
+    (r"wanna", "want to"), (r"gonna", "going to"), (r"gimme", "give me"), (r"lemme", "let me"), (r"nvm", "never mind"), (r"idk", "I don't know"), (r"tmrw|tmr|2moro|2morrow", "tomorrow"), (r"my cuz", "my cousin"), (r"b4", "before"),
+))  # fmt: skip
+
+
+def _in_full(text: str) -> str:
+    """"nah im good thx": he didn't follow that, twice."""
+    for short, full in _SHORT_FORMS:
+        text = short.sub(full, text)
     return text
 
 

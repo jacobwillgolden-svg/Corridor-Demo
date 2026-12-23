@@ -19,6 +19,7 @@ _THERE = re.compile(r"\bis (?:any|some)(?:body|one) there\b|\bare you (?:still )
 _WHERE_AM_I = re.compile(
     r"\bis this (?:the |a |still )?(?:corridor|bank|payments? desk|right (?:number|place|desk|line)|place|company|desk|payments?)\b|"
     r"\b(?:have i|did i) (?:got|get|reached?|called?) (?:the |to )?(?:corridor|bank|payments? desk|right)\b|\bwhat (?:company|bank|place|number) is this\b|\bwho(?:'s| is) this\b|"
+    r"\byou(?:'re| are) not (?:the|a|my) (?:\w+ )?(?:shop|store|bank|office|company|hospital|doctor|restaurant)\b|\b(?:bought|ordered) [^.?!]{2,40} from you\b|"
     r"\bam i (?:in|at|calling|through to) the (?:right|bank|payments? desk)\b|^\W*(?:taxi|pizza|hotel|hospital|pharmacy|restaurant|reception|help ?desk)\b[^.!]{0,12}\?",
     re.IGNORECASE,
 )
@@ -76,11 +77,12 @@ CAREFUL = "I'll be careful with it."
 GOT_THAT = "Got that."
 I_SEE, ALL_RIGHT_THEN, OF_COURSE = "I see.", "All right.", "Of course."
 
+SORRY_WAIT = "I'm sorry about the wait."
 NO_WORRY = "No need to worry, nothing moves without your clear yes."
 
 _REMARKS = tuple((re.compile(pattern, re.IGNORECASE), line) for pattern, line in (
     (r"\b(?:i'm|im|i am) in (?:a |such a )?(?:hurry|rush)\b|\b(?:it's|its|this is) (?:very |really |so )?urgent\b|\bhurry(?: up)?\b|\b(?:don't|do not|dont) have (?:much|a lot of|any|long|all day)\b|\bbe quick\b", BE_QUICK),
-    (r"^\W*(?:no (?:rush|hurry)|take your time)\b", THANK_YOU), (r"\bi(?:'m| am) (?:\w+ )?(?:worried|scared|nervous|afraid|anxious)\b", NO_WORRY), (r"\bi(?:'m| am) (?:running |already )?late\b", BE_QUICK),
+    (r"\bwaiting (?:since|for) (?:yesterday|hours|days|ages|weeks|so long|a (?:long|week|day)|(?:two|three|four|\d+) \w+|\w+day|last \w+|this morning)\b", SORRY_WAIT), (r"^\W*(?:no (?:rush|hurry)|take your time)\b", THANK_YOU), (r"\bi(?:'m| am) (?:\w+ )?(?:worried|scared|nervous|afraid|anxious)\b", NO_WORRY), (r"\bi(?:'m| am) (?:running |already )?late\b", BE_QUICK),
     (r"\bhope (?:this|it|that) (?:works|goes|helps)\b", GET_THERE),
     (r"\b(?:weather|raining|snowing|sunny|freezing|so (?:hot|cold)|(?:lovely|nice|beautiful) day)\b(?!.*\?)", YOUR_WORD),
     (r"\byou (?:sound|seem) (?:\w+ )?(?:nice|kind|friendly|lovely|great|good|sweet)\b", KIND_WORDS),

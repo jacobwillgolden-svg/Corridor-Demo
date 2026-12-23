@@ -364,6 +364,8 @@ def extract_numbers(text: str) -> list[float]:
             while index < len(words) and words[index] in _NUM_WORD:
                 buf.append(words[index])
                 index += 1
+            if buf == ["oh"]:
+                continue  # "Oh, thank you."
             value = _flush_words(buf)
             if value is not None:
                 found.append(value)

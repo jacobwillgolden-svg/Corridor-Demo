@@ -46,7 +46,7 @@ _FILLERS = {
 }
 # These say yes only beside one of _YES_WORDS: "confirm the fee" and "sounds good" aren't a yes.
 _YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "absolutely", "definitely"}
-_BESIDE_YES = {"that", "thats", "fine", "this", "all", "with", "fee", "just", "its", "is", "lets", "good", "perfect", "great", "cool", "indeed", "oh", "already", "si", "haan", "go"}
+_BESIDE_YES = {"that", "thats", "fine", "this", "all", "with", "fee", "just", "its", "is", "lets", "good", "perfect", "great", "cool", "indeed", "oh", "already", "si", "haan", "go", "then", "alright"}
 _UNFINISHED = {"and", "to", "for", "of", "in", "with", "a", "an", "the", "just", "or", "is", "its", "lets"}  # "Yes, and..."
 _AMOUNT_WORD = re.compile(r"\b(?:grand|half|max|maximum|limit|couple|few|dozen|same|all|everything|rest|as much)\b", re.IGNORECASE)
 _COUNTRY = countries.PAYOUT
@@ -117,6 +117,9 @@ _MILD = (
     "looks good",
     "looks right",
     "looks correct",
+    "all right",
+    "go on",
+    "final answer",
 )
 _AFFIRM = (
     "that is fine",
@@ -1260,8 +1263,12 @@ class PolicyEngine:
                 return True
             later_turns = [coins.yes_words(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in later_turns]
             known |= {self.prepared.coin_amount, float(COINS[self.prepared.coin]["price_usd"])}
+        ours = {_digits_of(str((self.customer or {}).get("customer_id") or "")), str((self.customer or {}).get("phone_last4") or "")}
         for turn in later_turns:
+            money = re.search(r"\$|\b(?:dollars?|bucks|usd)\b", turn or "", re.IGNORECASE)
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
+                if not money and f"{value:g}" in ours:
+                    continue  # "4412", once more. That's who they are, and no amount.
                 if value >= 1 and not any(abs(value - item) <= 0.021 for item in known):
                     return True
         return False
