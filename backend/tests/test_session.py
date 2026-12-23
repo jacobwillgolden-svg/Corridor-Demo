@@ -81,7 +81,7 @@ async def test_slow_audio_turn_logs_stage_times_only_on_the_server(tmp_path, mon
         now += 2.5
         return "Who's calling?"
 
-    def speak(text, live=False):
+    def speak(text, live=False, **kwargs):
         nonlocal now
         now += 0.25
         yield b"\1\0" * 2400
