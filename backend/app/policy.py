@@ -104,6 +104,7 @@ AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: tha
     rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
 )
 _SAYS_SEND = re.compile(r"\b(?:send it|go ahead|do it)\b")  # "Looks good, send it."
+_ASKS_FOR_IT_AGAIN = re.compile(r"\bplease confirm\b|\bsend (?:(?:some|more|a|another|new) )?(?:money|cash|dollars?|funds|transfer|payment)\b")  # A request, or his own words back.
 _FULL_NAME = re.compile(r"\b(?:to|for|it's|is|name's) ([A-Z][a-z][\w'-]*) ([A-Z][a-z][\w'-]*)")
 _MILD = (
     "sounds good to me",
@@ -1286,6 +1287,8 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
     if _PUT_IT_RIGHT.search(" ".join(tokens)) or _NO_SIGN.search(turn):
         return False  # "Correct it" sent the money.
     said_yes = bool(_YES_WORDS & set(tokens))
+    if not said_yes and _ASKS_FOR_IT_AGAIN.search(" ".join(tokens)):
+        return False
     if not tokens or tokens[-1] in _UNFINISHED or " ".join(tokens).endswith("yeah right"):
         return False
     if "fee" in tokens and ("confirm" in tokens or "with" not in tokens and not any(ch.isdigit() for ch in turn)):

@@ -112,6 +112,7 @@ _BUYS = re.compile(r"\b(?:buy\w*|invest\w*|purchas\w*|stack)\b", re.IGNORECASE)
 _TURNS = re.compile(r"\b(?:swap\w*|convert\w*|exchang\w*|trad(?:e|ing)|change|turn|switch)\b(?! rate)", re.IGNORECASE)
 _SENDS = re.compile(r"\b(?:send\w*|transfer\w*|pay|wire|give|move)\b", re.IGNORECASE)
 _FOR = re.compile(r"\b(?:into|to|for|in)\b", re.IGNORECASE)
+_AGREES = re.compile(r"\b(?:y(?:es+|eah|ep|up)|sure|absolutely|definitely|of course|go ahead|go for it|correct|right|agreed?|(?:i )?confirm(?:ed)?|proceed|please do|(?:do|swap|buy|sell|convert|exchange|trade) (?:it|that))\b", re.IGNORECASE)
 
 
 def without_the_refused(text: str) -> str:
@@ -504,6 +505,8 @@ def yes_words(turn: str, kind: str, coin: str, amount: float, give: tuple[str, f
     """A yes to this coin, in the words the rule for dollars knows. One that names another coin or amount stays as it was.
     `give` is the coin that goes out, when one coin is swapped for another."""
     text = plain(turn)
+    if not _AGREES.search(text) and (which(text) or kind != SEND and _SENDS.search(text)):
+        return f"{turn} instead"  # "Sell my ether", when he read out half of it. "Send money", when nothing is sent.
     if give:
         text = _without(text, *give)
     if kind == SEND and DOLLARS.search(text) and coin not in which(text):

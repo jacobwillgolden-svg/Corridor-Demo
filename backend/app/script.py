@@ -239,7 +239,9 @@ _YES = re.compile(
 _YES_IN_IT = re.compile(  # "Yes please, it's for her birthday": warm, and not clear to the rules.
     r"^\W*(?:(?:oh|ok|okay|well|um+|uh+|right|please|and|alright)\W+)*(?:yes|yeah|yep|yup|sure|go ahead|send it|do it)\b(?=[^?]*\w+ \w+)[^?]*$|^[^?]*\b(?:yes|yeah|yep|yup)\b[^?]*$", re.IGNORECASE
 )
-_NO = re.compile(r"\b(no|nope|nah|stop|wait|don't|do not|hold on|wrong|not yet)\b", re.IGNORECASE)
+_NO = re.compile(
+    r"\b(no|nope|nah|stop|wait|don't|do not|hold on|wrong|not yet|(?:absolutely|definitely|certainly|of course) not|not a chance|(?:can't|cannot|won't|wouldn't) (?:say|give you) (?:a )?(?:clear )?yes|disagree)\b", re.IGNORECASE
+)
 _GO = re.compile(r"\W*(?:(?:yes|yeah|ok|okay|please|now|just)\W+)*(?:go|do it|send it|confirm(?:ed)?(?: by me)?|go ahead|proceed)(?: now| please)?\W*", re.IGNORECASE)
 _CANCEL = re.compile(r"\b(cancel|nvm|(?:do not|don't) (?:send|do) (?:it|that|anything|the|any)|(?:do not|don't) send\W*$|never ?mind|forget (?:it|about it|that)|leave it(?! at\b)|changed my mind)\b", re.IGNORECASE)
 _CALLS_IT_OFF = re.compile(r"\b(?:cancel|nvm|(?:do not|don't) (?:send|do) (?:it|that|anything|the|any)|(?:do not|don't) send\W*$|never ?mind|forget (?:about )?it|leave it(?! at\b))\b", re.I)

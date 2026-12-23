@@ -8,6 +8,7 @@ must stay refused; a line in YES that is refused is a nuisance, marked with its 
 import pytest
 
 from app.policy import clear_yes
+from tests.test_corrections import _call
 
 AMOUNT, FEE, RECIPIENT, COUNTRY = 250.0, 2.4, "Maria Gonzalez", "Panama"
 
@@ -19,7 +20,7 @@ YES = [
     "please do", "proceed", "yes proceed", "agreed", "I agree", "yes, send 250 dollars to Maria Gonzalez",
     "yes, send it to Maria", "yes to Maria in Panama", "yes, $250", "yes, 250 dollars", "yes, two fifty", "uh yes",
     "um yeah sure", "yes I'm sure", "that's fine", "I'm happy with that", "yes, that one", "yes send that one",
-    "Panama yes", "two fifty, yes", "yes, Panama, that's correct", "yes with the 2.40 fee", "yes I confirm the transfer", "yeah go ahead and send it", "yes go",
+    "send the money", "yes, please confirm", "confirm it", "please send it", "Panama yes", "two fifty, yes", "yes, Panama, that's correct", "yes with the 2.40 fee", "yes I confirm the transfer", "yeah go ahead and send it", "yes go",
 ]
 YES_BUT_REFUSED = {  # Clear to a person; refused today, so the caller is asked again. Finding 55.
     "yes, I want to send it": "55", "yes, the fee is fine": "55", "sí, yes": "55",
@@ -33,6 +34,8 @@ NOT_YES = [
     # Sounds agreeable, isn't a yes.
     "ok", "okay", "fine", "sounds good", "perfect", "great", "cool", "uh huh", "mhm", "no problem",
     "not a problem", "why not", "sure, why not", "yeah right", "kind of", "yes, sort of", "yes-ish", "yesterday",
+    # Asks for something, or for another transfer.
+    "please confirm", "please confirm it", "please confirm that", "send money", "send money please", "send some money", "send dollars", "send a transfer", "send another payment",
     # A question, or someone else's yes.
     "yes?", "yes!?", "can you send it?", "please send it?", "my wife says yes", "what if I said yes",
     "I'll say yes tomorrow", "I wouldn't say yes", "yes is not my answer", "not yes", "anything but yes",
@@ -105,3 +108,33 @@ def test_a_yes_as_people_type_it():
         "send it later", "let's go with 300", "go ahead and cancel", "looks good, send it to Juan",
     ):
         assert not clear_yes(other, 50, 0.82, "Ana Lopez", "Colombia"), other
+
+
+# At a swap the word "send" went through, and so did the name of the coin: "sell my ether" sold the half that he had read out.
+@pytest.mark.parametrize("asks, answers", [
+    ("sell 0.01 bitcoin", ["send money", "send bitcoin", "send it in bitcoin", "send", "send it", "transfer it", "sell bitcoin", "sell my bitcoin", "sell 0.01 bitcoin", "swap bitcoin", "please confirm"]),
+    ("buy 100 dollars of bitcoin", ["send money", "send bitcoin", "buy bitcoin", "buy some bitcoin", "buy 100 dollars of bitcoin", "please confirm"]),
+    ("sell half my ether", ["sell my ether", "sell ether", "sell all my ether"]),
+    ("send 50 USDC to Maria Gonzalez", ["send USDC", "send 50 USDC", "send money", "send 50 USDC to Maria Gonzalez", "please confirm"]),
+])
+def test_a_request_is_no_yes_to_a_coin(asks, answers):
+    for answer in answers:
+        assert not _call(asks, answer)[1], answer
+
+
+@pytest.mark.parametrize("asks, answers", [
+    ("sell 0.01 bitcoin", ["yes", "swap it", "sell it", "do it", "go ahead", "yes, sell it", "yes, sell my bitcoin", "yes, send it", "confirm", "go ahead and send it"]), ("buy 100 dollars of bitcoin", ["yes", "buy it", "yes, buy the bitcoin", "ok, buy it"]),
+    ("send 50 USDC to Maria Gonzalez", ["yes", "send it", "yes, send the USDC", "yes, 50 USDC", "send it to Maria"]),
+])
+def test_and_these_are(asks, answers):
+    for answer in answers:
+        assert len(_call(asks, answer)[1]) == 1, answer
+
+
+@pytest.mark.parametrize("line", ["absolutely not", "definitely not", "of course not", "no way", "I can't say yes", "I won't say yes to that", "I don't agree", "I disagree", "not a chance"])
+def test_a_firm_no_is_a_no(line):
+    """He read it back again, or said "Good. A clear yes is all I need"."""
+    for asks in ("send 200 dollars to Priya Shah in India", "sell 0.01 bitcoin"):
+        said, sent = _call(asks, line)
+        assert not sent and "Then nothing moves." in said[-1] and "Please confirm" not in said[-1], said[-1]
+
