@@ -71,6 +71,8 @@ _IN_BILLS = r"(?!\s*dollar (?:payments?|transfers?|bills?|gifts?)\b)"
 _NOTHING_COUNTED = rf"\b(?![\d.,:/%-]*\d)(?!\s*(?:\d|%|(?:{_SAID}|k|cents?|percent|times|(?:minute|min|hour|day|week|month|year)s?|of (?:it|that|them|those|which)|each|more|less)\b)){_IN_BILLS}"
 _APOSTROPHES = re.compile(r"(?<![\d.,])\d{1,3}(?:['’]\d{3})+(?!\d)")  # "2'500".
 _SAID_K = re.compile(rf"(?<!with )(?<![\w-])({_WORDS}|half)[\s-]k\b(?=\s*(?:{_OF_MONEY}|(?:to|for|from|in|into|please)\b|[.,!?]|$))", re.IGNORECASE)  # "Two k", but not "Erik with one k".
+_FIGURE_K = re.compile(r"(?<![\w.,-])(\$?)(\d[\d,]*(?:\.\d+)?) ?k\b", re.IGNORECASE)  # "2k", of bitcoin, was two of them.
+_PENSION = re.compile(r"\b401 ?(?:k\b|\(k\))", re.IGNORECASE)
 _FIGURE_POINT = re.compile(r"(?<![\w.,-])(\d+) point (\d+)\b", re.IGNORECASE)
 _SAID_POINT = re.compile(rf"(?<![\w-])({_WORDS})[\s-]point[\s-]({_WORDS})(?=[\s-](?:{_SCALES})\b)", re.IGNORECASE)  # "One point two thousand".
 _READ_OUT = re.compile(rf"(?<![\w.,-])(?:oh|zero|{_DIGIT}|\d)(?:[\s-](?:oh|zero|{_DIGIT}|\d)\b)+(?!\s*(?:hundred|thousand)\b)", re.IGNORECASE)  # "One oh five", and longer ones, which are left alone.
@@ -130,7 +132,8 @@ def _in_one_number(text: str) -> str:
         cents = _worth(match[2] or match[3])
         return f"{_worth(match[1]) + cents / 100:.2f} dollars" if cents < 100 else match[0]
 
-    text = _APOSTROPHES.sub(lambda match: re.sub("['’]", ",", match[0]), text)
+    text = _APOSTROPHES.sub(lambda match: re.sub("['’]", ",", match[0]), _PENSION.sub("pension", text))
+    text = _FIGURE_K.sub(lambda match: match[1] + f"{float(match[2].replace(',', '')) * 1000:.2f}".removesuffix(".00"), text)
     text = _FIGURE_POINT.sub(r"\1.\2", _SAID_K.sub(r"\1 thousand", text))
     text = _SAID_POINT.sub(lambda match: f"{_worth(f'{match[1]} point {match[2]}'):g}", text)
     text = _AND_A_HALF.sub(and_a_half, _READ_OUT.sub(read_out, text))

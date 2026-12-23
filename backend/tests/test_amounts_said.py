@@ -67,11 +67,12 @@ def test_a_part_of_a_coin(spoken, coin):
 
 
 @pytest.mark.parametrize("turns, readback", [
+    (("buy some bitcoin", "2k"), "swap $2,000 for"), (("sell 300 USDC", "make it 1k"), "swap 1,000 USDC for"), (("sell 0.3 ether", "no, 2.5k"), "swap 1 ether for $2,500"), (("sell 0.3 ether", "make it $1k"), "for $1,000"),
     (("Sell 300 USDC", "No, make it 250 dollars worth of USDC"), "swap 250 USDC for $250"), (("Sell 300 USDC", "I want 250 dollars worth instead"), "swap 250 USDC for $250"), (("Sell 0.01 bitcoin", "no, 500 dollars' worth"), "swap 0.005 bitcoin for $500"),
     (("buy 100 dollars of bitcoin", "make it fifty dollars worth"), "swap $50 for"), (("I want to sell some ether", "an ether"), "swap 1 ether for"), (("sell 0.3 ether", "no, make it an ether"), "swap 1 ether for"),
 ])
 def test_another_amount_of_a_coin(turns, readback):
-    """"Worth" was heard as a question about the price, and the amount passed over."""
+    """"2k" was two bitcoin, and that was over the limit. "Worth" was heard as a question about the price, and the amount passed over."""
     assert readback in _call(*turns)[0][-1]
 
 
@@ -153,6 +154,12 @@ def test_the_phone_digits_in_pairs_are_no_amount(turns, amount):
 def test_a_request_without_an_amount_is_said_back_in_words(line, wanted):
     """"Got it, to India.\""""
     assert _said(line)[-1].startswith(f"Got it, {wanted}. ")
+
+
+@pytest.mark.parametrize("line", ["I want to move money from my 401k", "it's from my 401(k)"])
+def test_a_pension_is_no_amount(line):
+    said = _said(ID, "send money to Priya Shah in India", line)[-1]
+    assert OVER_LIMIT not in said and said.endswith("in US dollars?")
 
 
 def test_a_mil_is_a_thousand_or_a_million():

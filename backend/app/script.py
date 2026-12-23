@@ -1272,7 +1272,6 @@ class Desk:
         text = _NO_THEN_AMOUNT.sub(" ", _DIGITS_SAID.sub(" ", text))
         if (last := _NO_AT_THE_END.search(text)) and extract_numbers(text[: last.start()]):
             text = f"{last[1]} dollars"
-        text = re.sub(r"\$?(\d+(?:\.\d+)?)\s?k\b", lambda m: f"${float(m.group(1)) * 1000:.2f}", text, flags=re.IGNORECASE)
         money = extract_money(text)
         if not money and (
             self.asked in {ASK_AMOUNT, ASK_WHERE, ASK_CHANGE, AFTER_NO, "send less?"} or LIMITS in self.last_line or self.quote or self.country or self.to_send
