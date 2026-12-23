@@ -859,9 +859,15 @@
   color: var(--button);
 }
 
+.slips-recorded {
+  max-width: 44rem;
+  margin: var(--space-7) 0 0;
+  color: var(--muted);
+}
+
 .slips {
   list-style: none;
-  margin: var(--space-7) 0 0;
+  margin: var(--space-5) 0 0;
   padding: 0;
   border-bottom: 1px solid var(--line);
 }

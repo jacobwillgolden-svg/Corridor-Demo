@@ -1,3 +1,4 @@
+import { RECORDED } from "../brand";
 import { useReveal } from "../ui/motion";
 
 /** What a caller might say by mistake, and what he answers. His words are the server's, shortened where the dots are. */
@@ -86,6 +87,7 @@ export function Slips({ onTry }: { onTry: (text: string) => void }) {
           </li>
         ))}
       </ul>
+      <p className="slips-recorded">{RECORDED}</p>
       <ul className="slips">
         {SLIPS.map((slip) => (
           <Row key={slip.name} slip={slip} onTry={onTry} />
