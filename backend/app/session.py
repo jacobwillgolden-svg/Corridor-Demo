@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from app import backup, explainers, limits, shown, spoken
+from app import backup, explainers, handover, limits, shown, spoken
 from app.calls import Ending, drop_call, register_call, replace_agent
 from app.config import (
     CALL_SECONDS,
@@ -511,6 +511,8 @@ class CallSession:
                 known = self.policy.verified
                 dropped = self.state.record_caller(caller_text)
                 stranger = known and not self.policy.verified  # Somebody else has the phone now.
+                if stranger:
+                    self.history = handover.fresh_start(self.policy.passed_on)
                 redacted = redact(caller_text)
                 self.log.add(self.call_id, "turn", {"role": "caller", "text": redacted})
                 await self.transport.send_event({"type": "you", "text": shown.words(caller_text)})
@@ -526,8 +528,6 @@ class CallSession:
             self._steps = []
             # Right after the warning, a bare "Fuck Munchkin" is still that name.
             if filthy(caller_text, "name" if self.line == MIND_YOUR_WORDS else self.line):
-                if stranger:
-                    self.history = []  # Or the script would go on with the one before.
                 await self._mind_your_words()
                 return
             await self._state("thinking")
@@ -566,7 +566,7 @@ class CallSession:
                 if self.history and self.history[-1].get("role") == "assistant":
                     self.history[-1]["content"] = final
             if stranger:
-                self.history = self.history[len(before) :]  # So nobody who answers from here on knows the one before.
+                self.history = self.history[len(before) :]  # The note was for the script.
             self.answer_ready_at = self.clock()
             await self._speak_checked(final)
             await self._finish_turn()

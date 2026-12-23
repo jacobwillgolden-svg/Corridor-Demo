@@ -7,6 +7,7 @@ import pytest
 
 from app.calls import drop_call, register_call, run_payment_tool
 from app.config import HELLO, SCAM, SCAM_STOP
+from app.handover import fresh_start
 from app.script import SCAM_AGAIN, SCAM_STOPPED, answer
 from app.seed import CUSTOMERS
 
@@ -23,7 +24,10 @@ def _call(*turns, known=True):
     messages, said = [{"role": "assistant", "content": HELLO}], []
     try:
         for turn in (*(["customer 1001 phone 4412"] if known else []), *turns):
+            checked = call.policy.verified
             call.record_caller(turn)
+            if checked and not call.policy.verified:
+                messages = fresh_start(call.policy.passed_on)  # As the session does.
             messages.append({"role": "user", "content": turn})
             for _ in range(8):
                 step = answer({"messages": messages})

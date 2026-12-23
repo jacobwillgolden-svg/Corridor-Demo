@@ -16,6 +16,7 @@ from app.calls import Ending, drop_call, register_call, run_payment_tool
 from app.config import HELLO, LIMITS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY
 from app.fake_gemini import start_fake
 from app.guard import FIXED_LINE, Guard
+from app.handover import fresh_start
 from app.script import ASK_WHERE, NOT_TOO_MUCH, answer
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_failures import misbehaving
@@ -45,7 +46,10 @@ class Desk:
 
     def says(self, text):
         self.steps = []
+        checked = self.state.policy.verified
         self.state.record_caller(text)
+        if checked and not self.state.policy.verified:
+            self.messages = fresh_start(self.state.policy.passed_on)  # As the session does.
         self.messages.append({"role": "user", "content": text})
         for _ in range(8):
             step = answer({"messages": self.messages})

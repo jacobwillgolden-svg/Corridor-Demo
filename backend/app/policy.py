@@ -284,6 +284,8 @@ class PolicyEngine:
         self.new_addresses: dict[tuple[str, str, str], str] = {}  # Made up for somebody who isn't saved, and kept once it's sent.
         self.asked: dict[int, str] = {}  # What he asked, by the caller's turn that answers it.
         self.known_since = 0  # The turn of whoever has the phone now. Digits said before it were somebody else's.
+        self.verified_at = 0  # The turn after the one that showed it.
+        self.passed_on = False  # This turn says that somebody else has the phone.
         self.said_goodbye = False  # He did. Who says hello after that may be anybody.
         self.asked_for: dict[str, Any] = {}  # A quote he wouldn't give before the ID, so that it isn't forgotten after it.
 
@@ -292,7 +294,8 @@ class PolicyEngine:
 
         line, since = self.line, self.caller_turns[self.sent_at_turn :]
         self.caller_turns.append(text)
-        if self.customer and self._is_another(text, line) or self.said_goodbye and who.starts_a_call(text):
+        self.passed_on = bool(self.customer) and self._is_another(text, line)
+        if self.passed_on or self.said_goodbye and who.starts_a_call(text):
             self._somebody_else()
             line, since = "", []
         self.said_goodbye = False
@@ -326,12 +329,16 @@ class PolicyEngine:
             self.agent_speech = ""  # To tell a second read-back from the first.
 
     def _is_another(self, text: str, line: str) -> bool:
-        from app import who
+        from app import handover, who
         from app.callers_name import callers_name  # It reads names as the script does, and the script needs this module.
 
         assert self.customer is not None
-        name = callers_name(self.caller_turns[self.known_since : -1])
-        return who.another(text, _digits_of(str(self.customer["customer_id"])), str(self.customer.get("phone_last4") or ""), name, line) == "claims"
+        customer_id = str(self.customer["customer_id"])
+        if who.another(text, _digits_of(customer_id), str(self.customer.get("phone_last4") or ""), line) == "claims":
+            return True
+        name, saved = callers_name(self.caller_turns[self.known_since : -1]), tuple(str(person["name"]) for person in self.crm.contacts(customer_id))
+        fresh = not name and len(self.caller_turns) - 1 == self.verified_at
+        return handover.takes_over(text, str(self.customer["full_name"]), name, line, fresh, saved)
 
     def _somebody_else(self) -> None:
         """Another customer, or somebody who has the phone now. Nothing said before this turn is theirs, and the account is closed."""
@@ -445,6 +452,7 @@ class PolicyEngine:
         self._drop_transfer_state()
         self.open_quotes.clear()  # A price from before the ID is looked up again, so that the limit comes first.
         self.verified = True
+        self.verified_at = len(self.caller_turns)
         self.customer = customer
         self.stage = "verified"
         needs_person = customer["kyc_status"] != "complete" or bool(customer["sanctions_hold"])

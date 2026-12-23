@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from typing import Any
 
-from app import chat, coin_script, coins, countries, explainers, funding, hearing, slips, where, who
+from app import chat, coin_script, coins, countries, explainers, funding, handover, hearing, slips, where, who
 from app.calls import NO_DESTINATION, NOT_DOLLARS, by_name, last_word, over_limit, picked, thanks
 from app.config import AFTER_NO, CLEAR_YES, ENGLISH, FLATTERED, GOODBYE, HANDED_OVER, LIMITS, LIMITS_FIRST, MISHEARD, PICKED, PICKED_TWO, RUSHED, SCAM, SCAM_STOP
 from app.first_names import FIRST_NAMES
@@ -929,11 +929,12 @@ class Desk:
         return True
 
     def hear(self, text: str) -> None:
-        theirs = self._about_another(text)
-        self.new_person = theirs == "claims"
+        self.asks_of_another = self.verified and who.another(text, self.customer, self.phone, self.last_line) == "asks"
+        self.new_person = self.last_line == handover.SOMEBODY_ELSE
         if self.new_person or self.said_goodbye and who.starts_a_call(text):
             self._start_again()
-        self.said_goodbye, self.asks_of_another = False, theirs == "asks"
+            self.last_line = ""
+        self.said_goodbye = False
         text = hearing.clean(text)
         self.turns.append(text)
         before, amounts, self.was_at_work = self._asked_for, (self.amount, self.coin_amount, self.from_amount), self.at_work
@@ -944,11 +945,6 @@ class Desk:
         self.only_asks = self.amount_at == len(self.turns) and bool(_MAY_I.search(text)) and (self.country, self.name) == (before[1], before[2])
         wants = "" if self.verified else self._wants(text)
         self.wants, self.wants_at = (wants, len(self.turns)) if wants or self.verified else (self.wants, self.wants_at)
-
-    def _about_another(self, text: str) -> str:
-        from app.callers_name import callers_name  # It reads names as this module does.
-
-        return who.another(text, self.customer, self.phone, callers_name(self.turns), self.last_line) if self.verified else ""
 
     def _start_again(self) -> None:
         """Somebody else has the phone. What was said, found and set up before stays with the one before."""
