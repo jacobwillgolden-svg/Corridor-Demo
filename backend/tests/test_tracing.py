@@ -210,7 +210,7 @@ def test_a_real_server_with_the_keys_set(langfuse):
 def test_on_registers_the_two_hooks(monkeypatch):
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("payments_plugin", Path(__file__).parents[1] / "hermes_plugin/tsc-payments/__init__.py")
+    spec = importlib.util.spec_from_file_location("payments_plugin", Path(__file__).parents[1] / "hermes_plugin/corridor-payments/__init__.py")
     plugin = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plugin)
     found = []

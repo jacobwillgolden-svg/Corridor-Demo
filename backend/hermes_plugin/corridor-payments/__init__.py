@@ -106,7 +106,7 @@ def register(ctx) -> None:
         spec = _SCHEMAS[name]
         ctx.register_tool(
             name=name,
-            toolset="tsc-payments",
+            toolset="corridor-payments",
             schema={"name": name, "description": spec["description"], "parameters": spec["parameters"]},
             handler=_handler_for(name),
             description=spec["description"],

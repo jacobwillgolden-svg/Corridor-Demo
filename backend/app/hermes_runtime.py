@@ -36,7 +36,7 @@ from app.config import (
     use_fake_for,
 )
 
-PLUGIN_SRC = ROOT / "backend" / "hermes_plugin" / "tsc-payments"
+PLUGIN_SRC = ROOT / "backend" / "hermes_plugin" / "corridor-payments"
 
 log = logging.getLogger("corridor.hermes")
 
@@ -182,11 +182,12 @@ def prepare_environment() -> Path:
     os.environ["HERMES_WRITE_SAFE_ROOT"] = str(home)
     os.environ["HERMES_YOLO_MODE"] = "0"
     home.mkdir(parents=True, exist_ok=True)
-    plugin_dst = home / "plugins" / "tsc-payments"
+    plugin_dst = home / "plugins" / "corridor-payments"
     plugin_dst.parent.mkdir(parents=True, exist_ok=True)
     if plugin_dst.exists():
         shutil.rmtree(plugin_dst)
     shutil.copytree(PLUGIN_SRC, plugin_dst)
+    _remove_older_copies(plugin_dst)
     _write_config(home)
     backend = str(ROOT / "backend")
     src = str(HERMES_SRC)
@@ -196,9 +197,19 @@ def prepare_environment() -> Path:
     return home
 
 
+def _remove_older_copies(plugin: Path) -> None:
+    """This plugin under an earlier name, left on the server's disk. Somebody else's plugins stay."""
+    for other in plugin.parent.iterdir():
+        try:
+            if other != plugin and "description: Corridor payment tools." in (other / "plugin.yaml").read_text(encoding="utf-8"):
+                shutil.rmtree(other)
+        except (OSError, ValueError):  # Not a plugin, or it can't be read or removed. Only the one in the config is loaded.
+            continue
+
+
 def _write_config(home: Path) -> None:
     disabled = "\n".join(f"    - {name}" for name in BUILTIN_TOOLSETS)
-    model = "fake-tsc"
+    model = "corridor-script"
     base = gemini_openai_base(live=False)
     key = "local-fake"
     text = f"""model:
@@ -212,9 +223,9 @@ def _write_config(home: Path) -> None:
 toolsets: []
 
 platform_toolsets:
-  cli: [tsc-payments]
-  api_server: [tsc-payments]
-  acp: [tsc-payments]
+  cli: [corridor-payments]
+  api_server: [corridor-payments]
+  acp: [corridor-payments]
 
 agent:
   api_max_retries: 1
@@ -250,7 +261,7 @@ tools:
 
 plugins:
   enabled:
-    - tsc-payments
+    - corridor-payments
   auto_apply: false
   auto_update_check_hours: 0
   isolation: in_process
@@ -292,7 +303,7 @@ def import_hermes():
 def make_agent(session_id: str, stream_delta_callback=None, interim_assistant_callback=None, live: bool = False):
     AIAgent = import_hermes()
     fake = use_fake_for(live)
-    model = "fake-tsc" if fake else TEXT_MODEL
+    model = "corridor-script" if fake else TEXT_MODEL
     key = "local-fake" if fake else GEMINI_API_KEY
     return AIAgent(
         base_url=gemini_openai_base(live=live),
@@ -300,7 +311,7 @@ def make_agent(session_id: str, stream_delta_callback=None, interim_assistant_ca
         provider="custom",
         api_mode="chat_completions",
         model=model,
-        enabled_toolsets=["tsc-payments"],
+        enabled_toolsets=["corridor-payments"],
         disabled_toolsets=list(BUILTIN_TOOLSETS),
         quiet_mode=True,
         max_iterations=6,
@@ -344,7 +355,7 @@ def startup_check() -> tuple[bool, str, list[str]]:
     """Refuse calls unless the model would be offered only our six tools."""
     global CALLS_ALLOWED, STARTUP_ERROR, OFFERED_TOOLS
     try:
-        agent = make_agent("tsc-startup-check")
+        agent = make_agent("corridor-startup-check")
         names = offered_tool_names(agent)
         OFFERED_TOOLS = names
         if set(names) != set(OUR_TOOLS) or len(names) != 6:

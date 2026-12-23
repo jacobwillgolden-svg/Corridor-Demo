@@ -102,7 +102,7 @@ def completion_payload(reply: dict[str, Any]) -> dict[str, Any]:
         "id": "chatcmpl-fake",
         "object": "chat.completion",
         "created": int(time.time()),
-        "model": "fake-tsc",
+        "model": "corridor-script",
         "choices": [{"index": 0, "message": message, "finish_reason": finish}],
         "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
     }
@@ -110,7 +110,7 @@ def completion_payload(reply: dict[str, Any]) -> dict[str, Any]:
 
 def stream_chunks(reply: dict[str, Any]) -> list[dict[str, Any]]:
     created = int(time.time())
-    base = {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": created, "model": "fake-tsc"}
+    base = {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": created, "model": "corridor-script"}
     chunks: list[dict[str, Any]] = []
     tool_calls = reply.get("tool_calls") or []
     content = reply.get("content") or ""
@@ -185,7 +185,7 @@ class FakeGemini:
             def do_GET(self) -> None:  # noqa: N802
                 path = urlparse(self.path).path
                 if path in {"/v1/models", "/models"}:
-                    self._json(200, {"object": "list", "data": [{"id": "fake-tsc", "object": "model"}]})
+                    self._json(200, {"object": "list", "data": [{"id": "corridor-script", "object": "model"}]})
                     return
                 self._json(404, {"error": {"message": "not found"}})
 

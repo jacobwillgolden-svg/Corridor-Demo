@@ -133,7 +133,7 @@ def _model_note(session_id: str, said: dict[str, Any], details) -> None:
         from app.calls import get_call
 
         call = get_call(session_id)
-        if call is None or not call.trace.on or said.get("model") == "fake-tsc":  # The script isn't a model.
+        if call is None or not call.trace.on or said.get("model") == "corridor-script":  # The script isn't a model.
             return
         call.trace.note("model", model=said.get("model"), began=said.get("started_at"), ended=said.get("ended_at"), **details())
     except Exception:

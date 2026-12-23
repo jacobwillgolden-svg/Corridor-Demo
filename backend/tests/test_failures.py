@@ -65,12 +65,12 @@ def heard(caller) -> list[str]:
 def misbehaving(first: dict):
     """A text model that answers `first(said, body)` to the first request of a turn, then acts as the clerk's script.
 
-    Requests from the backup (model "fake-tsc") always get the script, so only the live model misbehaves.
+    Requests from the backup (model "corridor-script") always get the script, so only the live model misbehaves.
     """
 
     def handler(body):
         messages = body.get("messages") or []
-        if body.get("model") != "fake-tsc" and messages and messages[-1].get("role") == "user":
+        if body.get("model") != "corridor-script" and messages and messages[-1].get("role") == "user":
             said = fake_gemini.last_user_text(body)
             for words, reply in first.items():
                 if words in said:
@@ -173,7 +173,7 @@ async def test_an_untrue_line_after_the_money_moved_never_sends_it_again(google)
         sent = last_tool_payload(body, "confirm_transfer")
         return {"content": "Maria has the money already."} if sent else demo_handler(body)
 
-    start_fake().reset(lambda body: eager(body) if body.get("model") != "fake-tsc" else demo_handler(body))
+    start_fake().reset(lambda body: eager(body) if body.get("model") != "corridor-script" else demo_handler(body))
     caller = Caller()
     await _to_read_back(caller)
     await caller.says("yes")
