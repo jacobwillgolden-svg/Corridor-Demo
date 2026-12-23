@@ -48,6 +48,11 @@ _COIN_ADVICE = re.compile(  # "It's a good time to buy", "bitcoin will go up". A
     r"\b(?:up|down) (?:from here|soon|this (?:week|month|year))\b",
     re.IGNORECASE,
 )
+# "Got it, you want to sell 3 bitcoin", to somebody who asked for that. With one word more, such as "now", it would be advice.
+_YOU_WANT_THAT = re.compile(
+    r"\W*(?:(?:got it|all right|okay|ok|of course|sure|great|perfect|thank you|so)\W+)*you want to (?P<does>buy|sell|swap)(?: (?:\$?[\d.,]*\d|\w+teen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|"
+    r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand|point|half|that|an?|and|some|of|worth|in|for|into|to|dollars?|bucks|bitcoins?|ether|usd[tc]|coins?))+\W*", re.IGNORECASE
+)
 _HELD = re.compile(r"\b(?:you(?:'ve| have|'d have|'ll have| hold| own)|your (?:\w+ )?balances?|balances?|in (?:the|your) account|left)\b", re.IGNORECASE)
 _SAVED = re.compile(r"\b(?:saved|contacts?|address(?:es)?|address book)\b", re.IGNORECASE)
 _NEGATION = re.compile(
@@ -390,6 +395,10 @@ _ONCE_KNOWN = re.compile(  # "I can tell you that once I know who you are."
     r"\bdepends?\b|\bgo by customer\b|\bcustomer (?:by|to) customer\b|\b(?:your own|whose|(?:somebody|someone) else's) account\b[^.!]*\?$",
     re.IGNORECASE,
 )
+_TO_OPEN_IT = re.compile(  # "To verify your account, please tell me your customer ID" knows nothing of one. What comes after it is still read.
+    r"^\W*(?:(?:got it|of course|sure|okay|ok|all right|first)\W+)*to (?:verify|check|look at|look up|open|pull up) your account,? (?=(?:please|may|could|can|i(?:'ll| will)? need|i'd need|what)\b[^.!]*\b(?:id|digits|numbers)\b)|"
+    r"(?<=\w) so (?:that )?i can (?:verify|check|look at|look up|open|pull up) your account(?=\W*$)", re.IGNORECASE
+)
 _CLAUSES = re.compile(r"\s*(?:[;:\u2014]|,(?! (?:please|then|too|though)\b)|\s-\s|\b(?:so|and|but|because|since|although|though)\b)\s*", re.IGNORECASE)
 _WOULD_TELL = re.compile(
     r"\b(?:can|could|will|'ll|may|might|would|'d|be able to|need to|have to|happy to|glad to|before|once|until|when|let me)\b[^.?!]*\b(?:tell|say|look|check|see|find|open|read|get into|go into|go through|"
@@ -478,6 +487,7 @@ def amounts_heard(text: str) -> list[float]:
 
 def _knows_an_account(text: str) -> bool:
     """Something only an account could tell, said of an account nobody has shown is theirs."""
+    text = _TO_OPEN_IT.sub("", text)
     if not (_KNOWS_SOMEBODY.search(text) or _ABOUT_AN_ACCOUNT.search(text)):
         return False
     once = _ONCE_KNOWN.search(text)
@@ -741,10 +751,14 @@ class SpokenClaimsGuard:
             return claim
         return self._topic_problem(text)
 
+    def _they_want_that(self, text: str) -> bool:
+        wants = _YOU_WANT_THAT.fullmatch(text)
+        return bool(wants and re.search(rf"\b{wants['does']}\b", self.last_heard, re.IGNORECASE) and not re.search(r"\?|\b(?:should|shall|good|better|worth it)\b", self.last_heard, re.IGNORECASE))
+
     def _coin_problem(self, text: str) -> tuple[str, str]:
         """Coins, prices and balances, each against what code knows. What's right is taken out, and the rest is checked as dollars."""
         advice = _COIN_ADVICE.search(text)
-        if advice and not _negated(text, advice.start()) and not text.endswith("?"):
+        if advice and not _negated(text, advice.start()) and not text.endswith("?") and not self._they_want_that(text):
             return "gave tax, legal, or investment advice", text
         named = coins.which(text)
         if named:

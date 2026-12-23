@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from app import countries
+from app.handover import _ROLE
 from app.numbers import extract_numbers
 
 _PHONE = re.compile(r"\blast (?:four|4)(?: digits| numbers)?\b", re.IGNORECASE)
@@ -29,7 +30,7 @@ _WHAT = set(
     "much many amount dollars dollar us usd money send sending receive receiving recipient person country city going today like want bitcoin ether usdt usdc coin coins crypto swap swapping buy buying sell selling "
     "transfer payment look up anything else ready help price fee cost quote worth".split()
 )
-_SAID_BACK = set("a an the of to for in from and with worth us usd dollar dollars bucks cents send sending buy buying sell selling swap swapping transfer transferring bitcoin ether usdt usdc".split())
+_SAID_BACK = set("them a an the of to for in from and with worth us usd dollar dollars bucks cents send sending buy buying sell selling swap swapping transfer transferring bitcoin ether usdt usdc".split())
 # Whoever said it, he doesn't say it back. "So my limit is five thousand, right?" "Right."
 _LOADED = _SMALL | set(
     "yes yeah no not right wrong correct incorrect real actual true false sure okay ok limit limits balance balances account accounts hold held frozen blocked locked contact contacts saved linked bank enough left "
@@ -43,12 +44,15 @@ _ASKS = re.compile(
 )
 _LEADS = (
     r"(?:(?:hi|hello|hey|good (?:morning|afternoon|evening)|and|but|so|then|now|first|okay|ok|all right|alright|great|perfect|thank you|thanks|lovely|of course|sure|sorry|i'm sorry|"
-    r"before (?:that|anything else|we go on|we start|i can (?:help|check|do|look|send|tell you|answer)(?: (?:that|this|it|you|anything|with that))?)|to (?:get started|go ahead|do that|help(?: you)?(?: with that)?)|for that|i can(?:'t|not) (?:send|start|continue|proceed|go ahead|do)(?: (?:it|that|this|anything|with that))? (?:until|before|without))\b,? ?)*"
+    r"before (?:that|anything else|we go (?:on|(?:any )?further)|we start|i can (?:help|check|do|look|send|tell you|answer|quote|get you a quote(?: for)?|give you a quote(?: for)?)(?: (?:that|this|it|you|anything|with that))?)|"
+    r"to (?:get started|go ahead|do that|help(?: you)?(?: with that)?|(?:look at|look into|check|quote) (?:that|this|it)|get you a quote|(?:verify|check|look at|look up|open|pull up) your account)|for that|i can(?:'t|not) (?:send|start|continue|proceed|go ahead|do)(?: (?:it|that|this|anything|with that))? (?:until|before|without))\b,? ?)*"
 )
 _HAS_NEED = re.compile(rf"^{_LEADS}(?:(?:i|we)(?:'ll| will| do|'d| would)? (?:just |only |first |also |still |then )*need|(?:just |please )*(?:let me have|give me|tell me|you (?:give|tell) me))\b", re.IGNORECASE)
-_FOR_THAT = re.compile(r" (?:to (?:look at|open|check|see|discuss)|before i can (?:look at|open|check|see|discuss)) (?:your|an|any|the) account$", re.IGNORECASE)
+_FOR_THAT = re.compile(r" (?:to|before i can|so (?:that )?i can) (?:look at|look up|open|pull up|check|verify|see|discuss) (?:your|an|any|the) account$", re.IGNORECASE)
 _ONLY_WHO = set("your the customer id number numbers digits of phone and please first now then just one more both".split())
 _SAYS_BACK = re.compile(r"^(?:(?:got it|all right|alright|okay|ok|understood|noted|thank you|thanks|great|perfect|lovely|of course|sure|certainly)[,:]? |i've noted )?(.+)$", re.IGNORECASE)
+# "Got it, you'd like to sell three bitcoin": what they asked for, said back as the prompt asks him to. Only one of these may follow it, and then their words.
+_YOU_ASK_FOR = re.compile(r"^(?:so,? )?you(?:'d like| would like| want|'re looking| are looking) to (?=(?:send|transfer|buy|sell|swap)\b)", re.IGNORECASE)
 _ONCE = r"(?:once|as soon as|when|after|until|till|before)"
 _KNOWS_WHO = (
     r"(?:(?:i know|i've checked|i have checked|you've told me|you tell me|you've shown me|i have) (?:who(?:'s calling| you are| i'm (?:speaking|talking) (?:with|to)| is calling| it is)|whose it is|"
@@ -70,6 +74,8 @@ _ALWAYS = tuple(re.compile(rf"(?:{line})", re.IGNORECASE) for line in (  # Whate
     r"i'm (?:very |fine |doing )?(?:well|good|fine)(?:,? thank(?:s|you| you)(?: for asking)?)?(?:,? and you)?", r"i can hear you(?: fine| well)?|i'm (?:right )?here", r"i'm (?:so |very )?sorry(?: to hear that| for your loss)?|i (?:completely |quite |do )?understand",
     r"i only speak english(?:,? i'm sorry)?",
     # The two numbers.
+    r"(?:you(?:'ll| can| will)? (?:find|see) (?:them|those|both(?: numbers| of (?:them|those))?|the two numbers)|both of (?:them|those) are|they're(?: both)?) (?:right )?(?:there )?on (?:your|the) screen",
+    r"(?:just )?let me (?:just |first )?(?:check|verify|confirm) who (?:i'm (?:speaking|talking) (?:with|to)|you are)(?: first)?",
     r"(?:not to worry,? )?(?:(?:it's|they're|both(?: numbers| of them)?(?: are|'re)?|they are|the numbers are) (?:both )?|you'll find (?:both|them|it) )on (?:your|the) screen|not to worry", r"(?:the|your) customer id starts with cust|it's the (?:number|one) that starts with cust",
     r"it(?: only|'ll only|'s only)? takes? a (?:moment|second|minute)(?:,? and it keeps your money safe)?", r"(?:i'm sorry,? )?i can't skip (?:the|that|this) steps?,? but (?:they're|it's) (?:short|quick|a (?:short|quick) one)",
     r"it's how i make sure (?:that )?nobody but you can send your money(?:,? so i do need both)?", r"(?:i ask everybody the same two (?:things|numbers)|everybody (?:goes through|gets) the same (?:check|two questions))(?:,? so i do need both(?: numbers)?)?",
@@ -92,6 +98,12 @@ def _words(text: str) -> list[str]:
     return [word.lower().replace("’", "'") for word in _WORD.findall(text)]
 
 
+def _their_people(line: str, turns: list[str]) -> str:
+    """"Your sister" as "them", to somebody who said "my sister". Anybody else, and "your" anything else, stays as it is and isn't said."""
+    said = {word.lower() for turn in turns for word in re.findall(r"\bmy ([a-z-]+)", turn, re.IGNORECASE)}
+    return re.sub(r"\byour ([a-z-]+)('s)?\b", lambda who: ("their" if who[2] else "them") if who[1].lower() in said and re.fullmatch(_ROLE, who[1], re.IGNORECASE) else who[0], line, flags=re.IGNORECASE)
+
+
 def _all_in(words: list[str], known: set[str]) -> bool:
     return all(word in known or word in _PLACES for word in words)
 
@@ -104,7 +116,7 @@ def fits_a_stranger(line: str, turns: list[str]) -> bool:
     theirs = {word for turn in turns for word in _words(turn)} - _LOADED  # Names, places and amounts, which he may say back.
     asks = bool(turns and _ASKS.search(turns[-1]))
     amounts = [amount for turn in turns for amount in extract_numbers(turn)]
-    return all(_fits(sentence.replace("\u2019", "'"), theirs, amounts, asks) for sentence in sentences(line))
+    return all(_fits(_their_people(sentence.replace("\u2019", "'"), turns), theirs, amounts, asks) for sentence in sentences(line))
 
 
 def _fits(sentence: str, theirs: set[str], amounts: list[float], asks: bool) -> bool:
@@ -131,7 +143,7 @@ def _fits(sentence: str, theirs: set[str], amounts: list[float], asks: bool) -> 
         return False
     if _TO_A_REQUEST.match(bare):
         return True
-    words = _words(_SAYS_BACK.sub(r"\1", bare))
+    words = _words(_YOU_ASK_FOR.sub("", _SAYS_BACK.sub(r"\1", bare)))
     numbers = {word for word in words if _NUMBER.fullmatch(word)}
     return bool(numbers or theirs & set(words)) and _are_theirs(" ".join(words), amounts) and _all_in(words, _SAID_BACK | theirs | numbers)
 

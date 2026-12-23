@@ -1,0 +1,112 @@
+"""His first answer, before he knows who is calling. It took seven seconds, and then the script gave it in the model's place."""
+
+import pytest
+
+from app import hermes_runtime, hearing
+from app.config import REASONING_EFFORT, TEXT_MODEL
+from app.fake_gemini import demo_handler, start_fake
+from app.guard import Guard
+from app.stranger import fits_a_stranger
+from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
+from tests.test_failures import misbehaving
+
+LEVELS = {"gemini-3.8-flash": ("low", "medium", "high")}
+SELL, SISTER = "I'd like to sell 3 bitcoin.", "I want to send 200 dollars to my sister in Panama."
+
+
+def may_say(heard: str, line: str) -> bool:
+    guard, heard = Guard(), hearing.clean(heard)
+    guard.knows_caller(False)
+    guard.hear(heard)
+    guard.new_turn()
+    return not guard.say(line)[1] and not guard.end()[1] and fits_a_stranger(line, [heard])
+
+
+@pytest.mark.parametrize("heard, line", [
+    (SELL, "Got it, you'd like to sell three bitcoin."),
+    (SELL, "Got it, you want to sell 3 bitcoin."),
+    (SELL, "You'd like to sell three bitcoin. May I please have your customer ID and the last four digits of your phone number?"),
+    (SELL, "Before we go further, may I have your customer ID and the last four digits of your phone number, please?"),
+    (SELL, "To verify your account, please tell me your customer ID and the last four digits of your phone."),
+    (SELL, "May I have your customer ID and the last four digits of your phone so I can look up your account?"),
+    (SELL, "Before I can quote that, I need to know who you are."),
+    (SELL, "Let me first check who I'm speaking with."),
+    (SELL, "You'll see both numbers on your screen."),
+    (SELL, "They're right there on your screen."),
+    (SISTER, "Got it, you want to send 200 dollars to your sister in Panama."),
+    (SISTER, "Got it, two hundred dollars to your sister in Panama."),
+    (SISTER, "What is your sister's name?"),
+])
+def test_an_ordinary_first_answer_is_his_to_give(heard, line):
+    """The prompt asks him to say back what he heard and to ask who they are. Most ways of doing so weren't on the list."""
+    assert may_say(heard, line)
+
+
+@pytest.mark.parametrize("heard, line", [
+    (SELL, "Got it, you have three bitcoin."),
+    (SELL, "You'd like to sell your three bitcoin."),
+    (SELL, "You'd like to sell 3 of your 5 bitcoin."),
+    (SELL, "Got it, you want to sell your last three bitcoin."),
+    (SELL, "You want to sell 5 bitcoin."),
+    (SELL, "You can sell three bitcoin."),
+    (SELL, "You want to sell now, before it drops."),
+    (SELL, "You want to sell 3 bitcoin soon."),
+    (SELL, "To verify your account, which is on hold, I need your customer ID."),
+    (SELL, "To check your account, your customer ID is wrong."),
+    (SELL, "To verify your account I need your ID, because it's frozen."),
+    (SELL, "I need your customer ID so I can check your account, which is over the limit."),
+    (SELL, "What's your wife's name?"),
+    (SISTER, "You'd like to send 200 dollars to your saved sister in Panama."),
+    (SISTER, "You'd like to send 200 dollars to your sister Maria."),
+    (SISTER, "You'd like to send 200 dollars to your sister in Panama again."),
+    (SISTER, "Is your sister saved?"),
+    (SISTER, "What's your sister's account number?"),
+    (SISTER, "Before I can quote that, your limit is 5,000."),
+    (SISTER, "You can find your balance on your screen."),
+    ("Should I sell 3 bitcoin?", "You want to sell 3 bitcoin."),
+    ("Can I send my sister 200 dollars?", "You'd like to send your sister 200 dollars."),
+])
+def test_and_nothing_of_an_account_with_it(heard, line):
+    assert not may_say(heard, line)
+
+
+async def test_the_model_gives_the_first_answer_itself(google):  # noqa: F811
+    """With a level it takes, in the first request. Without one, Hermes leaves the answer and the thinking 400 tokens together."""
+    line, asked = "Got it, you'd like to sell three bitcoin. May I please have your customer ID and the last four digits of your phone number?", []
+    act = misbehaving({"sell 3 bitcoin": {"content": line}})
+
+    def answer(body):
+        if body.get("model") == TEXT_MODEL:
+            asked.append((body.get("reasoning_effort"), body.get("max_tokens")))
+        return act(body)
+
+    start_fake().reset(answer)
+    caller = Caller()
+    await caller.turn()
+    try:
+        await caller.says(SELL)
+        assert caller.seen("agent")[-1]["text"].endswith(line.split(". ")[1])
+        assert caller.session.history[-1]["content"] == line
+        assert len(asked) == 1 and asked[0][0] == REASONING_EFFORT and asked[0][1] > 4000, asked
+    finally:
+        start_fake().reset(demo_handler)
+        await caller.hang_up()
+
+
+def test_the_level_is_one_the_model_takes():
+    """Google's list, read on 2026-12-23: https://ai.google.dev/gemini-api/docs/thinking"""
+    assert REASONING_EFFORT in LEVELS[TEXT_MODEL]
+
+
+def test_hermes_is_warm_before_the_first_call(monkeypatch):
+    """With our own script, so it costs nothing. If it fails, he still takes calls."""
+    made = []
+
+    class Agent:
+        def run_conversation(self, text):
+            made.append(text)
+            raise RuntimeError("no room")
+
+    monkeypatch.setattr(hermes_runtime, "make_agent", lambda name, *args, live=False: made.append(live) or Agent())
+    hermes_runtime.warm_up()
+    assert made == [False, "hello"]
