@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
+import app.main  # noqa: F401  Loaded before any test, or it asks the stand-in for the greeting in the middle of one.
 from app import backup, shown
 from app.config import CANT_HEAR, FAKE_MODEL_PORT, MISHEARD
 from app.fake_gemini import start_fake
