@@ -425,7 +425,7 @@ _HESITATES = re.compile(  # "Uh, okay, so, um."
 _LATER = re.compile(
     r"\b(?:later|talking to|let me (?:think|look|see|check|find|get|grab|ask)|give me a|(?:have to|need to|i'll) think|"
     r"(?:need|have|want|got|gotta|let me) (?:to )?(?:ask (?:my|him|her|them|someone|somebody)|run (?:it|this) (?:by|past)|check with|talk (?:it|this) over|(?:talk|speak) (?:to|with) (?:my|him|her))|"
-    r"think about it|thinking|hold on|hang on|just a (?:moment|second|sec|minute)|call (?:you )?back|not now|another time|not sure|(?:mixed up|confused)\b|not ready|one (?:moment|second|sec|minute)|"
+    r"think about it|thinking|(?<!\ba )(?<!\bthe )(?<!\bany )(?<!\bno )hold on|hang on|just a (?:moment|second|sec|minute)|call (?:you )?back|not now|another time|not sure|(?:mixed up|confused)\b|not ready|one (?:moment|second|sec|minute)|"
     r"(?:a|some|more) (?:moment|sec|minute|time))\b", re.I
 )
 _RULES = re.compile(r"\b(?:your|the|any|what) rules?\b|\bhow do you (?:decide|check|know)\b", re.IGNORECASE)
@@ -766,7 +766,7 @@ _NOT_NAMES = set(
         "business but buy by bye cust id acct call called calling came can can't cancel cannot cant card care case cash cause "
         "cent cents certain change changed charge cheap check child children chose city clear clerk close code "
         "colombia colombian columbia come coming company computer confirm confirmed confused continue correct "
-        "cost could country couple course cousin crazy customer dad daddy daughter day days dead deal dear "
+        "cost could country couple course cousin crazy customer dad daddy daughter day days dead deal dear delete deposit borrow erase "
         "decide delivered demo details developer did didn't different digits do does doesn't doing dollar "
         "dollars don't done double down dude each early easy eight eighteen eighty either eleven else email "
         "emergency end english enough euro euros even evening ever every everybody everyone everything exactly "
@@ -1074,7 +1074,7 @@ class Desk:
             return "limit"
         if _BANK_ON_FILE.search(text) or _FROM_THE_BANK.search(text) and not self.at_work:
             return "bank"
-        if _HELD_BACK.search(text) and "?" in text:
+        if _HELD_BACK.search(text) and ("?" in text or re.search(r"\b(?:my|the|this) (?:\w+ )?(?:account|card|money|payment)\b", text, re.IGNORECASE)):
             return "hold"
         return "payment" if (_STATUS.search(text) or self.past in ("out", "back")) and not self.payment else ""
 
@@ -1624,6 +1624,7 @@ class Desk:
         return not low or low == "in" or low in _ALSO_NAMES or low not in _NOT_NAMES
 
     def _name(self, words: list[str]) -> None:
+        words = [*words[:-1], re.sub(r"(?<=\w)['\u2019]s$", "", words[-1])] if words else words  # "Priya Shah's account." But St Mary's School.
         known = self.name.lower().split()
         if len(words) == 1 and len(known) > 1 and words[0].lower() in known:
             return  # "Yes! Send it to Ada", with Ada Obi in the read-back.
@@ -1907,7 +1908,7 @@ def what_for(desk: Desk) -> str:
     """What they want, as far as he knows it: "250 dollars to Maria Gonzalez in Panama", "selling 3 bitcoin"."""
     if desk.coin_on:
         return coin_script.what_for(desk)
-    parts = [f"{_plain(desk.amount)} dollars"] if desk.amount and _was_said(desk, desk.amount) else ["a transfer"] if desk.name or desk.country else []
+    parts = [_in_dollars(desk.amount)] if desk.amount and _was_said(desk, desk.amount) else ["a transfer"] if desk.name or desk.country else []
     parts += [f"to {desk.name}"] if desk.name else []
     parts += [f"{'in' if desk.name else 'to'} {countries.spoken(desk.country)}"] if desk.country else []
     return " ".join(parts)
@@ -1979,6 +1980,10 @@ def _prepare(desk: Desk) -> dict[str, Any]:
     return use("prepare_transfer", quote_id=desk.quote.get("quote_id"), recipient_name=desk.name)
 
 
+def _in_dollars(amount: float) -> str:
+    return "1 dollar" if float(amount) == 1 else f"{_plain(amount)} dollars"
+
+
 def _plain(amount: float) -> str:
     return f"{amount:,.2f}".removesuffix(".00")
 
@@ -2002,7 +2007,7 @@ def _quote_line(quote: dict[str, Any]) -> str:
     if quote.get("kind"):
         return coin_script.quote_line(quote)
     return (
-        f"To send {_plain(quote['amount_usd'])} dollars to {countries.spoken(quote['destination_name'])}, the fee is ${quote['fee_usd']:.2f}, "
+        f"To send {_in_dollars(quote['amount_usd'])} to {countries.spoken(quote['destination_name'])}, the fee is ${quote['fee_usd']:.2f}, "
         f"and it takes about {funding.how_long(quote['eta_minutes'])}."
     )
 
@@ -2095,7 +2100,7 @@ def _it_is_sent(desk: Desk) -> str:
     fee = desk.paid.get("fee_usd")
     total = f" With the fee, that was {coins.dollars(float(amount) + float(fee))} in total." if fee is not None and re.search(r"\b(?:total|altogether|all together|all in|how much|cost)\b", desk.said, re.IGNORECASE) else ""
     soon = f" It should arrive in about {funding.how_long(desk.takes)}." if desk.takes and not total else ""
-    return f"Yes, it's sent{once}: {_plain(amount)} dollars to {name} in {countries.spoken(country)}.{total}{soon}"
+    return f"Yes, it's sent{once}: {_in_dollars(amount)} to {name} in {countries.spoken(country)}.{total}{soon}"
 
 
 def _what_it_was(payment: dict[str, Any]) -> str:
@@ -2104,7 +2109,7 @@ def _what_it_was(payment: dict[str, Any]) -> str:
     if not (amount and name):
         return ""
     soon = f". It should be there in about {funding.how_long(payment['eta_minutes'])}" if payment.get("status") == "in_transit" and payment.get("eta_minutes") else ""
-    return f": {_plain(amount)} dollars to {name}{soon}"
+    return f": {_in_dollars(amount)} to {name}{soon}"
 
 
 def _found_line(payment: dict[str, Any]) -> str:
