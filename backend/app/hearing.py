@@ -278,7 +278,14 @@ _IF_IT_CAME = re.compile(
 )
 _IS_IT_SENT = re.compile(
     r"\b(?:is|was|has) (?:it|that|this|everything|(?:the|my) (?:money|transfer|payment)) (?:already |really |all |been )*(?:sent|gone|through|paid|out)\b|"
-    r"\bdid (?:you|u) (?:already |really )?(?:send|do) (?:it|that|this|two|both)\b", re.IGNORECASE
+    r"\b(?:did|have) (?:you|u) (?:already |really )?(?:send|sent|do|done) (?:it|that|this|two|both)\b", re.IGNORECASE
+)
+_WAS_THERE_ONE = re.compile(  # "Did my husband send money to Nigeria?" "Is there a payment to Maria?" A "got it" to that would sound like a yes.
+    r"(?:^|[.,!?;:]|\b(?:and|so|but|hi|hello|hey|please|well|ok|okay|sorry|know|see|check|me)\b)\W*(?:did|has|have|had) (?!you\b|u\b)(?:(?!\bto\b|\bfees?\b)[^.?!]){1,40}?\b(?:send|sent|transfer|transferred|wire|wired|pay|paid)\b(?![^.?!]*\bfees?\b)[^.!]*\?|"
+    r"\b(?:if|whether) (?:(?!\bbe\b)[^.?!]){1,30}?\b(?:sent|paid|transferred|wired)\b|"
+    r"\b(?:is|was|are|were) there (?:a |an |any |some |still |already )*(?:\w+ )?(?:transfers?|payments?|money|anything) (?:to|for|from|on)\b[^.!]*\?|"
+    r"\b(?:when|what|who|how (?:much|many times|often)) (?:did|have) (?:i|we|he|she|they) (?:last |ever |already |just )*(?:send|sent|pay|paid|transfer|transferred|wire|wired)\b(?![^.?!]*\bfees?\b)|"
+    r"\b(?:how (?:much|often)|what|when) do (?:i|we|he|she|they) (?:usually|normally|always|often|mostly) (?:send|pay|transfer|wire)\b|\bhow often do (?:i|we|he|she|they) (?:send|pay|transfer|wire)\b", re.IGNORECASE
 )
 _WANTS_BACK = re.compile(rf"\b(?:want|get|give|need|have)\b(?: me)? (?:my |the |that |all )*(?:money|cash|it|that|\$?{_NUM}(?: dollars| bucks)?) (?:back|returned|refunded)\b", re.IGNORECASE)
 _THE_ONE_TO = re.compile(r"^\W*(?:it's |its |just )?the (?:one|payment|transfer) (?:to|for|from|i) \w+|\bwho did (?:it|that|the (?:payment|money|transfer)) go to\b", re.IGNORECASE)
@@ -305,7 +312,7 @@ def about_the_past(text: str) -> str:
         return "back" if _TAKE_BACK.search(text) else "out"
     if _WANTS_BACK.search(text) and not re.search(r"\b(?:can|could|would) (?:i|you)\b", text, re.IGNORECASE):
         return "back"
-    return "out" if _ARRIVED.search(text) or _IF_IT_CAME.search(text) or _IS_IT_SENT.search(text) or _THE_ONE_TO.search(text) else ""
+    return "out" if any(asks.search(text) for asks in (_ARRIVED, _IF_IT_CAME, _IS_IT_SENT, _THE_ONE_TO, _WAS_THERE_ONE)) else ""
 
 
 _DONT_SEND = re.compile(r"\b(?:don't|do not|dont|never|not going to|won't) (?:want to |wanna |you )?(?:send|transfer|wire|pay)\b(?! (?:until|before|without|it to|to|that to|them to)\b)", re.IGNORECASE)

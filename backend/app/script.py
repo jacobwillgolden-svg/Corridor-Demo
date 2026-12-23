@@ -687,6 +687,7 @@ _AND_SOMEBODY = re.compile(rf"(?<=[\w.])(?:\s*(?:,|,?\s*\band\b|&)\s+(?:to |for 
 _SELF = re.compile(
     rf"\b(?i:this is|i am|i'm|my (?:(?:first|full|real|actual|legal|own|whole) )*name(?:'s| is))\s+{_CAP}(?:\s+{_CAP})*|\b(?i:it's|its)\s+{_CAP}(?:\s+{_CAP})?(?=\s+(?i:speaking|here|again)\b)"
 )
+_ON_BEHALF_OF = re.compile(rf"\b(?i:calling|speaking|phoning|ringing|asking|looking|acting|here|on behalf) (?i:for|of|on behalf of) {_CAP}(?:\s+{_CAP})*")
 _ALSO_NAMES = set(
     "will hope grace joy mark grant rose may june april august faith dawn summer autumn angel pat art bill jack frank drew chase wade "
     "sue long young white black brown green king price day love good wise rich banks stone woods fields rivers waters page gold silver "
@@ -1042,6 +1043,8 @@ class Desk:
         self.rough = self.not_heard = self.ran_out = self.not_owner = self.coin_question = False
         self.objects = objection(text) if self.quote or self.prepared else ""
         self.past, self.refuses = hearing.about_the_past(text), hearing.wants_nothing_sent(text)
+        if self.past == "out" and self.at_work and _AS_USUAL.search(text):
+            self.past = ""  # "Who did I send to last time?", when he asks for the name, is no look-up.
         if self.past and self.asked in (ASK_NAME, ASK_LAST_NAME, coin_script.ASK_CONTACT) and re.match(r"\W*(?:it's |its |just )?the (?:one|same)\b", text, re.IGNORECASE):
             self.past = ""  # "The one from last time" is a person there.
         if self.asked == ASK_PAYMENT and not (self.past or _TO_SEND.search(text) or coins.talk(text)) and re.search(r"\b(?:to|for|dollars?|bucks)\b|\$", text, re.IGNORECASE):
@@ -1316,6 +1319,9 @@ class Desk:
         """Only words that can be a name count. "Juan. Is the fee under three dollars?" isn't a surname."""
         if self.told_id and not (self.country or self.amount or self.coin_on) or self._says_who_they_are(text):
             return  # "This is for Alex Rivera, ID 1001."
+        if self.new_person and not (_SEND.search(text) or extract_money(text) or re.search(r"\d", text)):
+            return  # "I'm giving the phone to Tom."
+        text = _ON_BEHALF_OF.sub(" ", text)
         text = _TO_DO.sub(lambda said: said[0] if said[1].lower() in FIRST_NAMES else " " * len(said[0]), text)
         if self.elsewhere:
             text = _ELSEWHERE.sub(lambda place: " " * len(place[0]), text)  # "Do you send to Kenya?" names nobody.

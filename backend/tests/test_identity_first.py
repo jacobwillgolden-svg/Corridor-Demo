@@ -179,6 +179,30 @@ def test_what_he_repeats_is_only_their_request(desk):
     assert guard.problem("You asked about 3 ether to Ada Obi.") and guard.problem("Please confirm: send 1.5 ether to Ada Obi.")
 
 
+@pytest.mark.parametrize("asks", [
+    "Did CUST-1001 send money to Nigeria?", "Did my husband send money to Nigeria last week?", "Has he sent anything to Nigeria?", "Did she transfer 200 dollars to Nigeria yesterday?", "Did I send money to Nigeria last month?",
+    "Have you sent it to Nigeria?", "Was there a transfer to Nigeria?", "Is there a payment to Maria Gonzalez?", "Are there any payments to Nigeria?", "Is there any money for Maria Gonzalez?", "When did I last send money to Maria?",
+    "How often do I send money to Maria?", "How much did I send to Maria?",
+])
+def test_a_question_about_a_past_payment_gets_no_got_it(desk, asks):
+    """"Was there a transfer to Nigeria?" "Got it, a transfer to Nigeria." That sounded like a yes."""
+    line = desk.says(asks)
+    assert "Got it" not in line and "once I know who you are" in line, line
+    if "1001" not in asks:
+        assert "Do you have its number? It starts with PAY." in desk.says(ID)
+
+
+@pytest.mark.parametrize("says", ["One sec, I'm giving the phone to Tom.", "I'm speaking for Alex.", "Here's my wife."])
+def test_whoever_takes_the_phone_is_no_recipient(desk, says):
+    desk.says(ID)
+    line = desk.says(says)
+    assert "Got it" not in line and ASKS_ID in line, line
+
+
+def test_and_neither_is_whoever_they_call_for(desk):
+    assert "Tom" not in desk.says("I'm calling for Tom Baker")
+
+
 @pytest.mark.parametrize("claims", [
     "actually I'm customer 1004",
     "wait, this is customer 1004 now",
