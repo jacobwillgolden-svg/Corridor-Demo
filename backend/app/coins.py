@@ -49,7 +49,7 @@ ADVICE = re.compile(
 )
 BALANCE = re.compile(
     r"(?<!not my )(?<!from my )(?<!use my )(?<!of my )(?<!using my )(?<!half my )(?<!all my )(?<!whole )(?<!entire )(?<!rest of my )\bbalances?\b|\bwhat(?:'s| is| do i have) left\b|"
-    r"\bwhich (?:ones? |coins? )?do i (?:have|own|hold)\b|\bhow much(?:'s| is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|"
+    r"\b(?:which|what) (?:ones? |coins? |crypto )?do i (?:have|own|hold)\b(?! to\b)|\bhow much(?:'s| is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|"
     r"\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|\b(?:my|the) (?:holdings|portfolio|wallet)\b|"
     r"\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there))\b",
     re.IGNORECASE,

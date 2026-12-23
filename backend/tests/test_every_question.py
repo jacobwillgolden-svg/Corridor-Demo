@@ -10,9 +10,9 @@ from app import chat, coin_script, coins
 from app.config import AFTER_NO, CLEAR_YES, ENGLISH, GOODBYE, LIMITS, OVER_LIMIT
 from app.script import (
     ALL_OF_THE_NAME, ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BANK_LINKED, BOTH_AGAIN,
-    BOTH_ONCE_MORE, BUT_NOT_THERE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
+    BOTH_ONCE_MORE, BUT_NOT_THERE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FIRST_ONE, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
     NO_DOMESTIC, NO_HOLD, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_ME, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
-    ONLY_HERE, ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PAID_FROM, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THIS_ONE_FIRST,
+    ONLY_HERE, ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PAID_FROM, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THE_NEXT_ONE, THIS_ONE_FIRST,
     THEIR_OWN_MONEY, TO_MYSELF, TO_YOURSELF, TYPE_AWAY, TYPE_THEM, WHAT_NEXT, WHICH_IS_THAT, WHICH_PAYMENT, WHY_A_LIMIT, WHY_A_NAME, WHY_A_PERSON, WHY_AN_ID, WHY_HOW_MUCH, WHY_THE_FEE, WHY_WHERE, YOUR_CARD,
 )
 from tests.test_corrections import _call as _known_call
@@ -74,6 +74,15 @@ def test_when_he_asks_how_much(reply, answer):
     assert said.startswith(answer) and "limit" not in said
 
 
+@pytest.mark.parametrize("words, name", [("St Mary's School", "St Mary's School"), ("Kowalski|Jan", "Jan Kowalski"), ("Sunrise Trading Ltd", "Sunrise Trading Ltd")])
+def test_schools_firms_and_the_last_name_first(words, name):
+    assert f"send $200 to {name} in India" in last(ID, TO_INDIA, *words.split("|"))
+
+
+def test_the_same_as_yesterday():
+    assert last(ID, "same thing as yesterday") == THE_NEXT_ONE and last(ID, "the usual please") == THE_NEXT_ONE
+
+
 def test_two_halves_of_a_name_make_one():
     assert "send $50 to Tommy Pierce in Canada" in last(ID, "I want to help my grandson, he's in Canada", "Tommy", "Pierce", "fifty dollars")
     assert last(ID, "I need to pay an invoice").startswith(ASK_WHERE)
@@ -92,7 +101,7 @@ def test_when_he_asks_where_to(reply, answer):
 @pytest.mark.parametrize("reply, answer", [
     ("my sister", "What's your sister's first and last name?"), ("my mother-in-law", "What's your mother-in-law's first and last name?"), ("me", TO_YOURSELF), ("to my own account", TO_YOURSELF),
     ("a company", ITS_FULL_NAME), ("the hospital", ITS_FULL_NAME), ("does it have to be her full name?", AS_ON_THEIR_ID), ("why do you need the name?", WHY_A_NAME), ("I'd rather not say", WHY_A_NAME),
-    ("Mrs Shah", ASK_FIRST_NAME), ("just Priya", ASK_LAST_NAME), ("Priya with a Y", ASK_LAST_NAME), ("Priya Shah and Raj Patel", ONE_AT_A_TIME), ("do you have her saved?", "Your saved contacts are"),
+    ("Mrs Shah", ASK_FIRST_NAME), ("just Priya", ASK_LAST_NAME), ("Priya with a Y", ASK_LAST_NAME), ("Priya Shah and Raj Patel", f"{FIRST_ONE} Please confirm: send $200 to Priya Shah"), ("Priya and Raj", ONE_AT_A_TIME), ("do you have her saved?", "Your saved contacts are"),
     ("who did I send to last time?", LAST_TIME), ("let me check how it's spelled", NO_RUSH), ("what?", "To send 200 dollars to India"),
 ])
 def test_when_he_asks_for_the_name(reply, answer):
@@ -138,7 +147,7 @@ def test_when_something_in_it_is_wrong(reply, answer):
 @pytest.mark.parametrize("what, reply, answer", [
     (COIN, "what does that mean, it can't be called back?", NO_WAY_BACK), (COIN, "she has a new address", OLD_ADDRESS), (COIN, "whose address is that?", SAVED_ADDRESS), (COIN, "is that in dollars?", "It's 0.001 bitcoin, worth $100."),
     ("send 100 dollars of ether to Maria Gonzalez", "I never gave you an address", NEW_ADDRESS), (COIN, "what about 80?", "Please confirm: send 0.0008 bitcoin, worth $80"), (SWAP, "it should be 90", "Please confirm: swap $90"),
-    (COIN, "can she pick it up in cash?", CANT_ANSWER), (COIN, "wrong name", NOTHING_MOVES), (SWAP, "is that right?", RIGHT), (COIN, "half of that", "Please confirm: send 0.0005 bitcoin"),
+    ("sell 0.01 bitcoin", "what do I get?", "0.01 bitcoin sells for $1,000, and the fee is $5.00."), (COIN, "can she pick it up in cash?", CANT_ANSWER), (COIN, "wrong name", NOTHING_MOVES), (SWAP, "is that right?", RIGHT), (COIN, "half of that", "Please confirm: send 0.0005 bitcoin"),
 ])
 def test_when_it_is_coins(what, reply, answer):
     assert last(ID, what, reply).startswith(answer)
@@ -163,7 +172,7 @@ def test_when_it_is_more_than_there_is(reply, answer):
 
 # "Anything else?"
 @pytest.mark.parametrize("reply, answer", [
-    ("you're the best", f"{chat.KIND_WORDS} {ANYTHING_ELSE}"), ("great service", f"{chat.KIND_WORDS} {ANYTHING_ELSE}"), ("what's left?", "You have $2,898.80"), ("one more thing", LISTENING), ("will she get a message?", f"{CANT_ANSWER} {ANYTHING_ELSE}"),
+    ("wait was that right?", "Yes, it's sent: 100 dollars to Maria Gonzalez in Panama."), ("again please", "The transfer is sent"), ("you're the best", f"{chat.KIND_WORDS} {ANYTHING_ELSE}"), ("great service", f"{chat.KIND_WORDS} {ANYTHING_ELSE}"), ("oh no, I sent it to the wrong Maria", "It's already sent"), ("what coins do I have?", "You have $2,898.80"), ("what's left?", "You have $2,898.80"), ("one more thing", LISTENING), ("will she get a message?", f"{CANT_ANSWER} {ANYTHING_ELSE}"),
     ("what else can you do?", CAN_DO), ("can I get a receipt?", NO_RECEIPT), ("nothing, thanks", GOODBYE), ("hmm", NO_RUSH), ("cancel", "It's already sent"), ("how are you?", f"{chat.I_AM_WELL} {ANYTHING_ELSE}"),
 ])
 def test_when_it_is_sent(reply, answer):

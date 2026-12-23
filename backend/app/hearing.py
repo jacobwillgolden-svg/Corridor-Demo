@@ -100,6 +100,10 @@ _ARRIVED = re.compile(
     r"there yet)\b|\bnever (?:arrived|came|got (?:it|there)|reached|showed up)\b",
     re.IGNORECASE,
 )
+_IF_IT_CAME = re.compile(
+    r"\b(?:my|the) (?:money|payment|transfer|cash) (?:has |had |have |already |ever |never |just )*(?:arrived|went through|got there|gone through|came through|reached|landed)\b|"
+    r"\b(?:know|check|see|find out|tell me|sure|wondering) (?:if|whether) (?:it|the|my|she|he|they)\b[^.?!]*\b(?:arrived|got|received|through|landed)\b", re.IGNORECASE
+)
 _IS_IT_SENT = re.compile(
     r"\b(?:is|was|has) (?:it|that|this|everything|(?:the|my) (?:money|transfer|payment)) (?:already |really |all |been )*(?:sent|gone|through|paid|out)\b|"
     r"\bdid (?:you|u) (?:already |really )?(?:send|do) (?:it|that|this|two|both)\b", re.IGNORECASE
@@ -113,7 +117,7 @@ _WENT_OUT = re.compile(
 )
 _CAME_IN = re.compile(r"\b(?:sent|wired|transferred|paid|sending|wiring) (?:me|us)\b(?! (?:to|here|back to you)\b)|\b(?:waiting for|expecting|expect)\b[^.?!]*\b(?:money|payment|transfer|dollars|bucks)\b", re.IGNORECASE)
 _TAKE_BACK = re.compile(
-    r"\b(?:cancel|stop|undo|reverse|recall|refund|call back|take back|pull back)\b|\b(?:want|get|give|need|have)\b[^.?!]*\b(?:back|returned|refunded)\b|\bwrong (?:person|amount|account|country|name)\b|"
+    r"\b(?:cancel|stop|undo|reverse|recall|refund|call back|take back|pull back)\b|\b(?:want|get|give|need|have)\b[^.?!]*\b(?:back|returned|refunded)\b|\bwrong (?!with\b)\w+\b|"
     r"\bby mistake\b", re.IGNORECASE
 )
 
@@ -129,7 +133,7 @@ def about_the_past(text: str) -> str:
         return "back" if _TAKE_BACK.search(text) else "out"
     if _WANTS_BACK.search(text) and not re.search(r"\b(?:can|could|would) (?:i|you)\b", text, re.IGNORECASE):
         return "back"
-    return "out" if _ARRIVED.search(text) or _IS_IT_SENT.search(text) or _THE_ONE_TO.search(text) else ""
+    return "out" if _ARRIVED.search(text) or _IF_IT_CAME.search(text) or _IS_IT_SENT.search(text) or _THE_ONE_TO.search(text) else ""
 
 
 _DONT_SEND = re.compile(r"\b(?:don't|do not|dont|never|not going to|won't) (?:want to |wanna |you )?(?:send|transfer|wire|pay)\b(?! (?:until|before|without|it to|to|that to|them to)\b)", re.IGNORECASE)

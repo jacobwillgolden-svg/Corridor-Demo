@@ -63,6 +63,18 @@ def test_a_new_payment_is_still_one(words):
     assert "send $100 to Priya Shah in India" in last(ID, words)
 
 
+@pytest.mark.parametrize("words", ["I would like to know if my money arrived to Nigeria", "can you check whether she got the 100 dollars?", "my payment has never arrived"])
+def test_and_neither_does_wondering_about_it(words):
+    assert last(words).startswith(LOOK_UP_LATER) and last(words, ID) == f"Thank you. {ASK_PAYMENT}"
+
+
+def test_a_payments_number_is_no_amount():
+    """"PAY something. I think 24018" was 24,018 dollars to him, and over the limit."""
+    said, _ = _call("I would like to know if my money arrived to Nigeria", "The number? PAY something. I think 24018", ID)
+    assert "24,018" not in said[1] and said[2].startswith("Thank you. Payment PAY-24018 is in transit")
+    assert "Payment PAY" not in last(ID, "pay 24018 dollars to Maria Gonzalez in Panama")
+
+
 def test_he_says_which_payment_it_was():
     said, _ = _call(ID, "where is PAY-24018?", "who did it go to?", "cancel it")
     assert said[1] == said[2] == "Payment PAY-24018 is in transit: 180 dollars to Maria Gonzalez. It should be there in about 8 minutes. Anything else?"

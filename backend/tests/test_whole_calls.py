@@ -103,6 +103,12 @@ def test_he_does_the_first_and_says_so(both, first):
     assert last(ID, both).startswith(f"{FIRST_ONE} {first}")
 
 
+def test_two_people_are_never_mixed():
+    """Maria Gonzalez, who is in Panama, was to get it in India."""
+    said, sent = _call(ID, "can you send 300 dollars to two people?", "Maria Gonzalez in Panama and Priya Shah in India")
+    assert said[1].startswith("One transfer at a time") and said[2].startswith(f"{FIRST_ONE} Please confirm: send $300 to Maria Gonzalez in Panama") and not sent
+
+
 def test_and_then_the_other():
     said, sent = _call(ID, "100 to Maria Gonzalez in Panama and 50 to Priya Shah in India", "yes", "now the other one", "50 to Priya Shah in India", "yes")
     assert said[3] == THE_NEXT_ONE and [to for *_, to in sent] == ["Maria Gonzalez", "Priya Shah"]
