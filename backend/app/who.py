@@ -16,6 +16,7 @@ PHONE = re.compile(r"(?:\blastfour\b|\b(?:tele)?phone\b|\bmobile\b|\bending\b|\b
 PAYMENT = re.compile(r"\bpay(?:ment)?(?: number)?[-\s#]*(\d{5})\b(?!\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE)
 # "My phone is 917 555 4412", with all of its digits, and "4412 is my phone".
 _WHOLE_PHONE = re.compile(r"(?<![\d$.,-])(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?(\d{4})(?![\d.,]*\d)(?!\s*(?:dollars?|bucks|usd)\b)")
+_LONG_PHONE = re.compile(r"(?<![\d$.,+-])(?:\+\d{1,3}|0\d{1,4})(?:[\s.-]?\(?\d{2,5}\)?){1,4}(?![\d.,]*\d)")  # "020 7946 4412", "+507 6123 4412".
 _NO_NUMBER_AFTER = r"(?![^.?!]{0,20}\d)"  # In "1004 phone 1188" the word goes with the second.
 _PHONE_FIRST = re.compile(rf"(?<![\d$.,])(\d{{4}})(?=(?:'s| is| are|,)? (?:for )?(?:my |the )?(?:phone|lastfour|digits|cell|mobile)\b{_NO_NUMBER_AFTER})", re.IGNORECASE)
 _ID_FIRST = re.compile(rf"(?<![\d$.,])(1\d{{3}})(?=(?:'s| is|,)? (?:for )?(?:my |the )?(?:customer|cust|id)\b{_NO_NUMBER_AFTER})", re.IGNORECASE)
@@ -40,7 +41,7 @@ _ABOUT_THEM = re.compile(  # A question about another customer, or money for one
 )
 _I_AM_ONE = re.compile(r"\b(?:i'm|im|i am|i meant|i mean|this is|it's|mine|my|use|wrong|switch|open|log|sorry|actually|not)\b[^.?!]{0,30}$", re.IGNORECASE)
 _I_AM_CUSTOMER = re.compile(r"\b(?:i'm|i am|im|this is|new|next|now) customer (?:number |id |no\.? )?([\w-]+)", re.IGNORECASE)
-_BOTH_NUMBERS = re.compile(r"(?<![\d$.,-])(1\d{3})\W{1,4}(?:and\W+|phone\W+|lastfour\W+)?(\d{4})(?![\d,.]*\d)(?!\s*(?:dollars?|bucks|usd))")
+_BOTH_NUMBERS = re.compile(r"(?:(?<=(?i:cust)-)|(?<![\d$.,-]))(1\d{3})\W{1,4}(?:and\W+|phone\W+|lastfour\W+)?(\d{4})(?![\d,.]*\d)(?!\s*(?:dollars?|bucks|usd))")
 _BARE = re.compile(r"(?:\W|\b(?:sorry|oops|no|not|wait|now|and|so|ok|okay|please|it's|its|i'm|im|i am|mine|is|my|number|wrong|one|customer|cust|id|instead|here|the|for|use|actually|then|rather|than|do|we|let's|on|account|switch|to|open|change|try|log|in|as|me|make)\b)*", re.IGNORECASE)
 
 
@@ -56,8 +57,13 @@ def write_digits(text: str) -> str:
 
     text = re.sub(r"\bone thousand(?: and)? (?:one|two|three|four)\b(?!\s+(?:dollars?|bucks|hundred))", digits, text, flags=re.IGNORECASE)
     text = re.sub(r"\b(\d{4})(\d{4})\b", r"\1 \2", _SPOKEN_DIGITS.sub(digits, text))
-    text = _WHOLE_PHONE.sub(r"lastfour \1", text)
+    text = _WHOLE_PHONE.sub(r"lastfour \1", _LONG_PHONE.sub(_last_four, text))
     return _ID_FIRST.sub(r"customer \1", _PHONE_FIRST.sub(r"lastfour \1", text))
+
+
+def _last_four(match: re.Match[str]) -> str:
+    digits = re.sub(r"\D", "", match[0])
+    return f"lastfour {digits[-4:]}" if len(digits) > 8 else match[0]
 
 
 def another(text: str, customer: str, phone: str = "", line: str = "") -> str:

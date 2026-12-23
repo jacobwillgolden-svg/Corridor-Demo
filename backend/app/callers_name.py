@@ -7,7 +7,7 @@ import re
 from app.first_names import FIRST_NAMES
 from app.script import _CAP, _NOT_NAMES, _PARTICLES, _TITLE, Desk
 
-_MINE = re.compile(r"\b(?:my (?:first |full )?name(?:'s| is|s)|(?:you can |just |please )*call me|i go by)\s+", re.IGNORECASE)
+_MINE = re.compile(r"\b(?:my (?:(?:first|full|real|actual|legal|own|whole) )*name(?:'s| is|s)|(?:you can |just |please )*call me|i go by)\s+", re.IGNORECASE)
 _I_AM = re.compile(r"\b(?:this is|i am|i'm|i’m|im)\s+(?:called\s+)?", re.IGNORECASE)
 _HERE = re.compile(rf"^\W*(?:(?i:hi|hello|hey|good (?:morning|afternoon|evening))\W+)?({_CAP}(?:\s+{_CAP})?)\s+(?:here|speaking)\b")
 _HELLO = re.compile(r"^\W*(?:(?:hi|hello|hey|yes|yeah|um+|uh+|well|so|ok|okay|sure|good (?:morning|afternoon|evening|day)|there)\b\W*)+", re.IGNORECASE)
@@ -19,7 +19,8 @@ _NOT_ONE = re.compile(
     r"retired|disabled|blind|deaf|tired|worried|scared|unsure|elderly|curious|busy|hungry|bored|broke|user|guest|nervous|desperate|grateful|afraid|lazy|dumb|old-fashioned|"
     r"id|cust|bitcoins?|btc|eth|ether|ethereum|usdc|usdt|tether|solana|crypto|coins?|balance|swap|exchange|convert|wallet|deposit|withdraw|withdrawal|"
     r"remittance|receipt|history|hola|bonjour|shalom|salaam|ciao|namaste|howdy|hiya|yo|sup|greetings|nah|huh|sell|buy|purchase|trade|move|wire|check|find|look|see|tell|give|let|nobody|merry|happy|"
-    r"good|well|fine|great|early|young|rich|smart|sharp|best|sweet|lovely|small|little|noble|precious|long))|"
+    r"good|well|fine|great|early|young|rich|smart|sharp|best|sweet|lovely|small|little|noble|precious|long|"
+    r"pregnant|drunk|ridiculous|bullshit|nonsense|rubbish|awesome|brilliant|amazing|terrible|awful|horrible|stuck|lost|ill|sick|sad|mad|angry|upset|dead|homeless|whispering|whisper))|"
     r"[a-z]+(?:ing|ed)"
 )
 

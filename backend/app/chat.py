@@ -37,7 +37,7 @@ _FED_UP = re.compile(
 )
 
 _LOSS = re.compile(
-    r"\b(?:passed away|died|dying|funeral|burial|(?:my|his|her|our) \w+(?:'s| is| just)? (?:dead|gone forever)|"
+    r"\b(?:passed away|died|(?<!i'm )(?<!i am )(?<!im )dying|funeral|burial|(?:my|his|her|our) \w+(?:'s| is| just)? (?:dead|gone forever)|"
     r"lost my (?:\w+ )?(?:mother|mom|mum|father|dad|brother|sister|son|daughter|husband|wife|child|grandmother|grandfather))\b", re.IGNORECASE
 )
 _ILL = re.compile(r"\b(?:in (?:the )?hospital|very (?:sick|ill)|surgery|operation|cancer|had an accident|medicine for|lost (?:her|his|their|my) (?:job|house|home)|flood|earthquake|hurricane)\b", re.IGNORECASE)

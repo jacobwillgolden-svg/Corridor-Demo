@@ -10,7 +10,7 @@ from app import chat
 from app.config import AFTER_NO, CLEAR_YES, GOODBYE
 from app.script import (
     AGAIN, ASK_AMOUNT, ASK_ID, ASK_ID_AGAIN, ASK_ID_ONLY, ASK_NAME, ASK_PHONE, ASK_WHERE, CANCELLED, NO_RAISE, NO_RUSH, NOT_FOLLOWED, NOT_HERE, ON_SCREEN,
-    ONLY_NOW, OPEN_QUESTIONS, RIGHT, RIGHT_AGAIN, SOMEWHERE_ELSE, TAKE_YOUR_TIME, WHAT_NEXT, WHY_AN_ID, YOUR_CARD, CAN_DO,
+    ONLY_NOW, ONLY_ONCE, OPEN_QUESTIONS, RIGHT, RIGHT_AGAIN, SOMEWHERE_ELSE, TAKE_YOUR_TIME, WHAT_NEXT, WHY_AN_ID, YOUR_CARD, CAN_DO,
 )
 from tests.test_corrections import _call as _known_call
 
@@ -169,9 +169,16 @@ def test_he_cant_change_a_limit():
     assert last("can you raise my limit?").startswith(NO_RAISE) and ASK_ID in last("can you raise my limit?")
 
 
-@pytest.mark.parametrize("line", ["can I schedule a transfer for tomorrow?", "send 100 to Panama tomorrow", "send 100 to Panama for Maria Gonzalez every month", "send 100 to Maria Gonzalez in Panama on Friday"])
+@pytest.mark.parametrize("line", ["can I schedule a transfer for tomorrow?", "send 100 to Panama tomorrow", "send 100 to Maria Gonzalez in Panama on Friday"])
 def test_he_only_sends_now(line):
     assert ONLY_NOW in last(ID, line)
+
+
+@pytest.mark.parametrize("line", ["send 100 to Panama for Maria Gonzalez every month", "send 100 to Maria Gonzalez in Panama twice", "set up a standing order to Panama"])
+def test_and_only_once(line):
+    """"Twice" and "every month" were passed over without a word."""
+    assert ONLY_ONCE in last(ID, line)
+    assert ONLY_ONCE not in last(ID, "send 100 to Maria Gonzalez in Panama", "send twice as much")
 
 
 @pytest.mark.parametrize("line", ["will it be there tomorrow?", "is it there by Friday?"])

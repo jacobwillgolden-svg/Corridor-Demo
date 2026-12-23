@@ -25,10 +25,58 @@ def clean(text: str) -> str:
             return " "  # They had said it, or say it after this.
         return f" {word.upper() if word.upper() in _LETTERS else word.capitalize()} "
 
-    text = _STUTTER.sub("", text or "")
+    text = _in_one_number(_STUTTER.sub("", text or ""))
+    text = _CORRECT_IT_TO.sub("make it", text)
     if _SPELLED.search(text) or _DOTTED.search(text):
         text = " ".join(_DOTTED.sub(together, _SPELLED.sub(together, text)).split())
     return text
+
+
+_CORRECT_IT_TO = re.compile(r"\bcorrect (?:it|that|this) to\b", re.IGNORECASE)  # "Correct it" alone asks him to change it.
+_SCALE = {"hundred": 100, "thousand": 1000, "grand": 1000, "million": 1_000_000, "billion": 1_000_000_000}
+_SCALES = "|".join(_SCALE)
+_UNITS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+_OF_MONEY = r"(?:dollars?|bucks|usd[tc]?|grand|bitcoins?|btc|ether|eth|ethereum|tether)\b"
+_COMMA_FOR_POINT = re.compile(rf"(?<![\d.,])(\d{{1,3}}),(\d{{1,2}})(?=\s*(?:k\b|{_SCALES}|{_OF_MONEY}))", re.IGNORECASE)  # "1,5 bitcoin".
+_POINT_FOR_COMMA = re.compile(r"(?<![\d.,])(\d{1,3})((?:\.\d{3})+)(?=\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE)  # "2.500 dollars". Nobody sends half a cent.
+_IN_GROUPS = re.compile(rf"(?<![\d.,-])(?<!\d )(\d{{1,3}})((?: \d{{3}})+)(?=\s*{_OF_MONEY})(?!\s*dollar (?:payments?|transfers?|bills?|gifts?))", re.IGNORECASE)  # "2 500 dollars".
+_PARTS_OF = re.compile(rf"\b(?:(three quarters|a quarter|quarter|half) (?:of )?(?:an? )?|(\d+|{'|'.join(_UNITS[1:13])}) and an? half )({_SCALES})\b", re.IGNORECASE)
+_FIGURE_SCALE = re.compile(rf"(?<![\d.,])(\d+(?:\.\d+)?)[\s-]?({_SCALES})\b", re.IGNORECASE)
+_AND_THE_REST = re.compile(r"(?<![\d.,])(\d{1,3})[\s-]thousand(?: and)? (\d{1,3})(?![\d.,]*\d)(?!\s*(?:hundred|thousand)\b)", re.IGNORECASE)  # "6 thousand 500".
+_FIGURE_TENS = re.compile(rf"(?<![\d.,])([1-9]) (?=(?:{'|'.join(_TENS)})\b)", re.IGNORECASE)  # "2 fifty".
+_FRACTION = re.compile(r"(?<![\d/])(?:(\d+)[ -])?([1-9])/([1-9]0?)(?= ?(?:an? )?(?:bitcoins?|btc|ether|eth)\b)", re.IGNORECASE)
+
+
+def _spoken(number: int) -> str:
+    if number < 20:
+        return _UNITS[number]
+    if number < 100:
+        return " ".join([_TENS[number // 10 - 2], *([_UNITS[number % 10]] if number % 10 else [])])
+    return " ".join([_UNITS[number // 100], "hundred", *([_spoken(number % 100)] if number % 100 else [])])
+
+
+def _in_one_number(text: str) -> str:
+    """"6 thousand dollars" was a thousand, and "1,5 bitcoin" fifteen. How an amount is written depends on who types it, or on what heard it."""
+
+    def scaled(match: re.Match[str]) -> str:
+        number, scale = match[1], match[2].lower()
+        unit = " dollars" if scale == "grand" else ""
+        if "." in number or unit:
+            return f"{round(float(number) * _SCALE[scale], 2):.2f}".removesuffix(".00") + unit
+        return f"{_spoken(int(number))} {scale}" if 0 < int(number) < 1000 else match[0]
+
+    def part(match: re.Match[str]) -> str:
+        scale = match[3].lower()
+        share = {"half": 0.5, "three quarters": 0.75}.get((match[1] or "").lower(), 0.25) if match[1] else 0.5 + (int(match[2]) if match[2].isdigit() else _UNITS.index(match[2].lower()))
+        return f"{round(share * _SCALE[scale])}{' dollars' if scale == 'grand' else ''}"
+
+    text = _COMMA_FOR_POINT.sub(r"\1.\2", text)
+    text = _POINT_FOR_COMMA.sub(lambda match: match[1] + match[2].replace(".", ","), text)
+    text = _IN_GROUPS.sub(lambda match: match[1] + match[2].replace(" ", ","), text)
+    text = _FRACTION.sub(lambda match: f"{int(match[1] or 0) + int(match[2]) / int(match[3]):.4f}".rstrip("0"), text)
+    text = _AND_THE_REST.sub(lambda match: str(int(match[1]) * 1000 + int(match[2])), _PARTS_OF.sub(part, text))
+    return _FIGURE_TENS.sub(lambda match: f"{_UNITS[int(match[1])]} ", _FIGURE_SCALE.sub(scaled, text))
 
 
 _LETTERS = {"USA", "USD", "ACH", "BTC", "ETH", "USDT", "USDC", "CUST", "PAY", "SOS", "ATM", "PIN", "IRS", "FBI", "UAE"}  # They stay as they are.
@@ -43,7 +91,11 @@ _IDIOM = re.compile(
 _ONE = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
 _NUM = rf"(?:\d[\d,]*(?:\.\d+)?|{_ONE}(?:[\s-]{_ONE})*)"
 _NO_MONEY = r"(?![\s-]*(?:dollars?|bucks|usd|\$|hundred|thousand|k\b|grand|bitcoins?|btc|ether|eth|usd[tc]))"
+_HOUR = r"(?:1[0-2]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::[0-5]\d)?(?: (?:thirty|fifteen|forty[- ]five))?"
 _NOT_MONEY = re.compile(
+    # The time of day: "tonight at eight", "it's already 10".
+    rf"(?<!\bit )(?<!\bthat )(?<!\bthem )\b(?:at|before|after|until|till) (?:about |around |exactly )?{_HOUR}(?: sharp)?\b(?![:\d]){_NO_MONEY}(?!\s*(?:percent|each|cents?)\b)|"
+    rf"\b(?:it's|its|it is) (?:already|almost|nearly|half past|just past|past) {_HOUR}\b(?![:\d]){_NO_MONEY}|"
     # Somebody's age: "he's only nine", "she's turning 80", "my son is 12".
     rf"\b(?:(?:he|she|they|i|who)(?:'s|'m|'re| is| am| are| was| were| will be|'ll be)|(?:my|our|his|her) \w+(?:'s| is| was| will be)) (?:only |just |about |almost |nearly |already |turning |over |under |"
     rf"now )*{_NUM}\b{_NO_MONEY}(?: years?(?: old)?| yrs?)?|"

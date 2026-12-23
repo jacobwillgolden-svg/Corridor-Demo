@@ -54,11 +54,13 @@ _PLACE = rf"(?i:{countries.PAYOUT_PATTERN})"
 _OBJECTS = re.compile(
     r"\b(?:change something|changed my mind|start(?:ing)? (?:over|again)|scratch that|forget that|"
     r"not what i (?:said|asked(?: for)?|meant|wanted)|i (?:never|didn't|did not) (?:say|said|ask for|asked for) that|"
+    r"(?:correct|fix|change|edit|amend|adjust) (?:it|that|this|them)(?! (?:to|for|into|from|is|was|with|by|up|down|back)\b)|"
     r"that(?:'s| is| was) (?:wrong|not right|incorrect|not correct)(?! away| now)|you (?:misheard|misunderstood|got (?:that|it|me) wrong)(?: me)?)\b",
     re.IGNORECASE,
 )
 _NOT_AN_OBJECTION = re.compile(  # "What if I changed my mind?", "I haven't changed my mind."
-    r"\b(?:if|in case)\b[^.?!,]*$|n't $|\bnot $|\b(?:do|did|will|would|should|must) (?:i|we|you) (?:\w+ )?(?:to )?$", re.IGNORECASE
+    r"\b(?:if|in case)\b[^.?!,]*$|n't $|\bnot $|\b(?:do|did|will|would|should|must) (?:i|we|you) (?:\w+ )?(?:to )?$|"
+    r"\b(?:don't|do not|didn't|won't|never|no need|not) (?:(?:want|need|have|going) )?(?:to )?$", re.IGNORECASE
 )
 _LATER_ON = re.compile(r"\b(?:can|could|may|do) (?:i|we|you)\b[^.?!]*\b(?:later|after|afterwards?|once)\b", re.IGNORECASE)
 _SAYS_MORE = re.compile(  # What to change, or something else they want: "That's not what I said. Let me talk to a person."
@@ -97,6 +99,9 @@ _MY_NAME = re.compile(r"\b(?:my name(?:'s| is)|i'm|i am|this is) [\w' -]+", re.I
 _ASKS_CHANGE = re.compile(  # "She pays 900 a month" and "we're from Nigeria" ask for nothing.
     r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|sorry|wrong|should|meant|mean|rather|use|only|just|send|say|"
     r"increase|up|down|reduce|cut|name|goes|go|to|wait)\b|\bit'?s (?!her |his |my |the |a )", re.IGNORECASE
+)
+AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: that is a second one, and it doesn't change the first.
+    rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
 )
 _SAYS_SEND = re.compile(r"\b(?:send it|go ahead|do it)\b")  # "Looks good, send it."
 _FULL_NAME = re.compile(r"\b(?:to|for|it's|is|name's) ([A-Z][a-z][\w'-]*) ([A-Z][a-z][\w'-]*)")
@@ -1221,7 +1226,7 @@ class PolicyEngine:
                 continue
             for turn in reversed(turns):
                 turn = _MY_NAME.sub(" ", turn)
-                if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn):
+                if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn) or AND_ANOTHER.search(turn):
                     continue
                 said = _NOT_THIS.sub(" ", turn)
                 if about != "amount" and any(is_this(no) for no in _NOT_THIS.findall(turn)):
@@ -1261,11 +1266,17 @@ class PolicyEngine:
         return False
 
 
+_PUT_IT_RIGHT = re.compile(r"\bcorrect (?:it|them|this|that)\b(?! (?:is|was)\b)")
+_NO_SIGN = re.compile("[\U0001f44e\U0001f6d1\u274c\U0001f6ab\u270b\u26d4\u274e\U0001f645]")  # Thumbs down, a stop sign, a cross.
+
+
 def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, country: str) -> bool:
     """A yes to this transfer and nothing else. A word that doesn't belong to a yes makes it not one."""
     if "?" in (turn or "") or "？" in (turn or ""):
         return False
     tokens = _normalise_turn(turn)
+    if _PUT_IT_RIGHT.search(" ".join(tokens)) or _NO_SIGN.search(turn):
+        return False  # "Correct it" sent the money.
     said_yes = bool(_YES_WORDS & set(tokens))
     if not tokens or tokens[-1] in _UNFINISHED or " ".join(tokens).endswith("yeah right"):
         return False
@@ -1604,7 +1615,7 @@ def _dollars(amount: float) -> str:
 
 
 _RUDE_NAME = re.compile(
-    r"f+u+c+k|shit|\b(?:sh1t|ass|arse|asshole|arsehole|bitch|cunt|dickhead|penis|vagina|porn|porno|nigg(?:er|a)s?|fagg?ots?|rapist|"
+    r"f+u+c+k|(?<!dik)shit(?!al\b|a\b|iz\b)|\b(?:sh1t|ass|arse|asshole|arsehole|bitch|cunt|dickhead|penis|vagina|porn|porno|nigg(?:er|a)s?|fagg?ots?|rapist|"
     r"hitler|nazis?)\b",
     re.IGNORECASE,
 )

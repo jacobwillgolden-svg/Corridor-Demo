@@ -246,8 +246,15 @@ def read(text: str, line: str = "", sending: bool = False) -> Where:
     return result
 
 
+_DROPS = re.compile(r"\b(?:never ?mind|nvm|forget it|drop (?:it|that)|cancel (?:it|that|this|everything|the (?:transfer|payment|swap)))\b(?:\W+(?:and|then|instead|just|please|now|rather|ok|okay)\b)*", re.IGNORECASE)
+
+
 def after_starting_over(text: str) -> str:
     """"Scratch that. 50 dollars to Juan": only what comes after it counts. "Scratch that, make it 80" changes one thing, and the rest stays."""
+    for drops in reversed(list(_DROPS.finditer(text))):  # "Never mind" alone only calls it off. "Cancel that and send 50 to Tom Baker" asks for another.
+        rest = text[drops.end() :]
+        if not _NOT_AFRESH.search(text[: drops.start()]) and extract_numbers(rest) and (TO_WHOM.search(rest) or re.search(r"\b(?:buy|sell|swap)\b", rest, re.IGNORECASE)) and "?" not in rest:
+            return rest
     for over in reversed(list(_AFRESH.finditer(text))):
         rest = text[over.end() :]
         if not _NOT_AFRESH.search(text[: over.start()]) and (over["all"] or not _changes_one_thing(rest)):
