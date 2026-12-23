@@ -47,6 +47,7 @@ _ABOUT_THEM = re.compile(  # A question about another customer, or money for one
 _I_AM_ONE = re.compile(r"\b(?:i'm|im|i am|i meant|i mean|this is|it's|mine|my|use|wrong|switch|open|log|sorry|actually|not)\b[^.?!]{0,30}$", re.IGNORECASE)
 _I_AM_CUSTOMER = re.compile(r"\b(?:i'm|i am|im|this is|new|next|now) customer (?:number |id |no\.? )?([\w-]+)", re.IGNORECASE)
 _BOTH_NUMBERS = re.compile(r"(?:(?<=(?i:cust)-)|(?<![\d$.,-]))(1\d{3})\W{1,4}(?:and\W+|phone\W+|lastfour\W+)?(\d{4})(?![\d,.]*\d)(?!\s*(?:dollars?|bucks|usd))")
+_MINE_ENDS_IN = re.compile(r"\bmy (?:\w+ )?(?:number|phone|mobile|cell)\b[^.?!\d]{0,14}\bend(?:s|ing)(?: (?:in|with))? (\d{4})(?!\d)", re.IGNORECASE)
 _BARE = re.compile(r"(?:\W|\b(?:sorry|oops|no|not|wait|now|and|so|ok|okay|please|it's|its|i'm|im|i am|mine|is|my|number|wrong|one|customer|cust|id|instead|here|the|for|use|actually|then|rather|than|do|we|let's|on|account|switch|to|open|change|try|log|in|as|me|make)\b)*", re.IGNORECASE)
 
 
@@ -82,11 +83,13 @@ def another(text: str, customer: str, phone: str = "", line: str = "") -> str:
     asks, whose = "", re.search(r"\bwho(?:'s| is)? (?:it|is it|this|for|should)\b|\bnames?\b", line, re.IGNORECASE)
     for named in _CUSTOMER.finditer(text):
         number, before = named[1] or named[2], text[: named.start()]
-        if number == customer or named[2] and whose and re.search(r"[^\W\d_]{2}", before):
+        if number == customer or named[2] and whose and re.search(r"[^\W\d_]{2}", before) and not LIKE_AN_ID.fullmatch(number):
             continue  # "Ravi Kumar, account 5678", when he asked who gets it.
         if _I_AM_ONE.search(before) or not _ABOUT_THEM.search(before) and "?" not in text[named.end() :][:3]:
             return "claims"  # "Customer 1004.", "customer 1004 here": that is how people say who they are.
         asks = "asks"
+    if phone and (mine := _MINE_ENDS_IN.search(text)) and mine[1] != phone:
+        return "claims"
     if phone and (theirs := PHONE.search(text)) and theirs[1] != phone and not re.search(r"\b(?:her|his|their|recipient's|\w+'s)\W+$", text[: theirs.start()], re.IGNORECASE):
         return "claims"
     how_much = re.search(r"\bhow much\b|\bamount\b|\bsend less\b|\bswap less\b", line, re.IGNORECASE)

@@ -397,12 +397,18 @@ _STREET = re.compile(r"\b\d+[a-z]? (?:(?-i:[A-Z])[\w'-]+ ){1,3}(?:street|st|road
 _ACCOUNT_NUMBER = re.compile(  # "IBAN GB29 NWBK 6016 1331 9268 19", "his account is 1331 9268". Not "the account is 1001 4412", which may be theirs.
     r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b|\biban\b(?:[^,.;?!]*\d)?|"
     r"\b(?:his|her|their|the|recipient's|bank) (?:bank )?(?:account|acct|routing|card)(?: (?:number|no\.?))?(?:'s| is|:)?\s*(?!10\d\d\b)(?=(?:[ -]?\d){7})[\d -]+\d|"
-    r"(?<!my )(?<!my bank )\b(?:account|acct|card)(?: (?:number|no\.?))?,?(?: that)? (?:ending|ends)(?: (?:in|with))? \d{4}\b", re.IGNORECASE
+    r"(?<=, )(?:account|acct|card)(?: (?:number|no\.?))? (?:ending|ends)(?: (?:in|with))? \d{4}\b|"
+    r"\bmy (?:\w+ )?(?:card|visa|mastercard|bank account|checking|savings)(?: account)? (?:ending|ends)(?: (?:in|with))? \d{4}\b", re.IGNORECASE
 )
+_SENDS_TO = re.compile(r"\b(?:send|transfer|wire|pay|put|to|for)\b", re.IGNORECASE)
 
 
 def without_account_numbers(text: str) -> str:
-    return _STREET.sub(lambda said: " " * len(said[0]), _ACCOUNT_NUMBER.sub(lambda said: " " * len(said[0]), text))
+    def blank(said: re.Match[str]) -> str:
+        ending = re.search(r"\bend(?:ing|s)\b", said[0], re.IGNORECASE)
+        return said[0] if ending and not (_SENDS_TO.search(text[: said.start()]) or said[0].lower().startswith("my")) else " " * len(said[0])  # "I'm Tom, account ending 1188" says who they are.
+
+    return _STREET.sub(lambda said: " " * len(said[0]), _ACCOUNT_NUMBER.sub(blank, text))
 
 
 _BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 100."

@@ -4,6 +4,7 @@ make him forget what they asked for."""
 import pytest
 
 from tests.test_corrections import _call
+from tests.test_policy import engine
 
 ID = "CUST-1001, 4412"
 ASKED = "send 200 dollars to Priya Shah in India"
@@ -162,3 +163,37 @@ def test_what_they_have_just_sent():
     assert "200 dollars to Priya Shah" in said, said
     said = _said(ID, ASKED, "yes", "what's its number?")[-1]
     assert "didn't quite follow" not in said, said
+
+
+# The rules that keep a model from guessing. None of the above may open them.
+def test_a_figure_of_speech_is_no_amount():
+    policy = engine()
+    policy.caller_turns = ["this is the third time I call", "a lot of people", "a fifth of whisky"]
+    assert not policy.said_an_amount()
+    policy.caller_turns.append("sell a third of my ether")
+    assert policy.said_an_amount()
+
+
+def test_who_it_is_for_is_who_they_named_last():
+    policy = engine()
+    for turn in ("customer 1001 phone 4412", "send 200 dollars to Priya Shah in India"):
+        policy.record_caller_turn(turn)
+    policy.verify_caller("CUST-1001", "4412")
+    for turn in ("it's for my sister", "she's my little sister", "that's my mother-in-law"):
+        policy.record_caller_turn(turn)
+        assert policy.said_the_name("Priya Shah"), turn
+    for turn in ("it's for my brother Juan", "send it to my brother", "to my sister", "it's for my sister Ana Ruiz"):
+        policy.record_caller_turn(turn)
+        assert not policy.said_the_name("Priya Shah"), turn
+
+
+@pytest.mark.parametrize("line", ["Bob, account 1004", "I'm Bob, account ending 1188", "this is Bob, my number ends in 1188", "account 1004", "Bob Hill, customer 1004"])
+def test_another_account_is_still_another_customer(line):
+    """He had asked who the money goes to."""
+    said = _said(ID, "send 200 dollars to India", line)[-1]
+    assert "customer ID" in said or "last four digits" in said or "don't match" in said, said
+
+
+def test_their_own_card_is_no_other_customer():
+    said = _said(ID, "send 200 dollars to Priya Shah in India, take it from my card ending 1188")[-1]
+    assert "send $200 to Priya Shah in India" in said, said

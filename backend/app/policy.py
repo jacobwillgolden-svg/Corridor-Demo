@@ -48,7 +48,7 @@ _FILLERS = {
 _YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "absolutely", "definitely"}
 _BESIDE_YES = {"that", "thats", "fine", "this", "all", "with", "fee", "just", "its", "is", "lets", "good", "perfect", "great", "cool", "indeed", "oh", "already", "si", "haan", "go", "then", "alright"}
 _UNFINISHED = {"and", "to", "for", "of", "in", "with", "a", "an", "the", "just", "or", "is", "its", "lets"}  # "Yes, and..."
-_AMOUNT_WORD = re.compile(r"\b(?:grand|half|max|maximum|limit|couple|few|dozen|same|all|everything|rest|as much|quarter|third|fifth|tenth|percent|every bit|lot)\b|%", re.IGNORECASE)
+_AMOUNT_WORD = re.compile(r"\b(?:grand|half|max|maximum|limit|couple|few|dozen|same|all|everything|rest|as much)\b|\b(?:quarters?|thirds?|fifth|tenth|percent|every (?:last )?bit|whole lot) of (?:my|the)\b", re.IGNORECASE)
 _COUNTRY = countries.PAYOUT
 _PLACE = rf"(?i:{countries.PAYOUT_PATTERN})"
 _OBJECTS = re.compile(
@@ -647,7 +647,7 @@ class PolicyEngine:
         if self.prepared and self.prepared.recipient_name == name and not _TO_RELATIVE.search(turns[-1]):
             return True
         # "It's for my sister", after they've named her, says who she is, and names nobody else.
-        since = max((at for at in range(self.sent_at_turn, len(turns)) if _TO_RELATIVE.search(turns[at]) and not (at > self.sent_at_turn and _SAYS_WHO.fullmatch(turns[at]))), default=0)
+        since = max((at for at in range(self.sent_at_turn, len(turns)) if _TO_RELATIVE.search(turns[at]) and not (at > self.sent_at_turn and _only_says_who(turns[at]))), default=0)
         heard_turns = [self._meant(at) for at in range(since, len(turns))]
         if name.strip().lower() in countries.PAYOUT_NAMES:
             # A country in the destination slot is not evidence of a recipient.
@@ -1656,9 +1656,13 @@ _TO_RELATIVE = re.compile(
 )
 
 
-_SAYS_WHO = re.compile(
-    r"\W*(?:(?:yes|yeah|oh|well|and|because)\W+)*(?:it's|it is|that's|that is|this is|she's|he's|she is|he is) (?:for )?(?:my|our) (?:[a-z]+ ){0,3}[a-z]+(?:,? (?:thanks|please|you know|by the way))*\W*", re.IGNORECASE
-)
+_SAYS_WHO = re.compile(r"\W*(?:(?:yes|yeah|oh|well|and|because)\W+)*(?:it's|it is|that's|that is|this is|she's|he's|she is|he is) (?:for )?(?=(?:my|our)\b)", re.IGNORECASE)
+
+
+def _only_says_who(turn: str) -> bool:
+    """"It's for my sister", and not "it's for my brother Juan"."""
+    says = _SAYS_WHO.match(turn.replace("\u2019", "'"))
+    return bool(says and _NOT_A_NAME.match(turn[says.end() :]))
 
 
 def _looks_like_a_name(text: str) -> bool:
