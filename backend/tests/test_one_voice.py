@@ -61,6 +61,22 @@ def test_a_kept_greeting_costs_no_request(google, monkeypatch):  # noqa: F811
     assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [b"\1\0"] and google.hits == 0
 
 
+def test_a_full_minute_is_not_a_used_up_day(google, monkeypatch):  # noqa: F811
+    from app import gemini, limits
+
+    google.fail = (429, "Quota exceeded: requests per minute. Please retry in 20s.")
+    with pytest.raises(RuntimeError):
+        list(gemini.speak_stream("One.", True))
+    hits = google.hits
+    with pytest.raises(RuntimeError):
+        list(gemini.speak_stream("Two.", True))
+    assert google.hits == hits, "it rests until the time Google gave"
+    assert limits.tts.available(gemini.TTS_MODEL) and not limits.tts.back_at(gemini.TTS_MODEL)
+    google.fail = None
+    monkeypatch.setattr(gemini, "_resting", {name: 0.0 for name in gemini._resting})
+    assert list(gemini.speak_stream("Three.", True))
+
+
 async def _a_call_without_new_lines(monkeypatch, *says):
     from app import gemini, limits
 

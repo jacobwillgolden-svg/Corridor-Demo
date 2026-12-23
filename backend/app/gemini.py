@@ -202,7 +202,7 @@ def _rest(model: str, detail: str) -> None:
 def _refused(model: str, exc: Exception) -> bool:
     """Model limits must not disable listening or the agent."""
     detail = str(exc).lower()
-    if "voice was not found" in detail:
+    if "voice was not found" in detail or "requests per minute" in detail:  # A full minute passes: it isn't the day.
         _rest(model, detail)
     elif re.search(r"prepayment|credits are depleted|insufficient funds|billing account", detail):
         backup.failed(exc)
