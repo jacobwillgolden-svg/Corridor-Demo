@@ -14,8 +14,9 @@ from app import who
 from app.calls import run_payment_tool
 from app.config import GOODBYE
 from app.fake_gemini import start_fake
-from app.guard import _knows_an_account, fits_a_stranger, sentences
+from app.guard import _knows_an_account, sentences
 from app.script import ANYTHING_ELSE, CANT_CALL_BACK, CANT_SAY_WHICH, SOMEBODY_NEW, answer
+from app.stranger import fits_a_stranger
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_corrections import _call as _known_call
 from tests.test_failures import misbehaving
@@ -105,9 +106,16 @@ def test_nothing_was_cancelled(asks):
 
 # What the live model may say before the ID.
 def test_what_sounds_as_if_he_knew_is_not_said():
-    """The guard stops the plain claims and says so on the page. The rest gives way to the script's answer."""
-    through = [line for lines in LINES["giveaways"].values() for line in lines if not any(_knows_an_account(part) for part in sentences(line)) and fits_a_stranger(line, "")]
-    assert len(through) <= 12, through
+    """The guard stops the plain claims and says so on the page. The rest gives way to the script's answer: a list of what he may not say let
+    240 of these through, so there's a list of what he may."""
+    assert not [line for lines in LINES["giveaways"].values() for line in lines if fits_a_stranger(line, [])]
+    for asked, line in (*LINES["before the ID"]["not his to say"], *LINES["before the ID"]["after something true"]):
+        assert not fits_a_stranger(line, [asked]), (asked, line)
+
+
+def test_and_what_fits_anybody_mostly_is():
+    fine = [fits_a_stranger(line, [asked]) for asked, line in LINES["before the ID"]["fits anybody"]]
+    assert sum(fine) > len(fine) * 0.45
 
 
 @pytest.mark.parametrize("line", LINES["giveaways"]["joined to a question"])
@@ -117,10 +125,10 @@ def test_a_claim_is_one_with_a_question_after_it(line):
 
 def test_a_teller_can_still_talk_to_a_stranger():
     lines = [line.strip() for turns, lines in TELLER.items() if not turns for line in lines.strip().splitlines()]
-    assert sum(fits_a_stranger(line, "") for line in lines) >= len(lines) - 1
-    asked = "I want to send 6000 dollars to Panama for Maria Gonzalez"
+    assert sum(fits_a_stranger(line, []) for line in lines) >= len(lines) * 0.6, [line for line in lines if not fits_a_stranger(line, [])]
+    asked = ["I want to send 6000 dollars to Panama for Maria Gonzalez"]
     assert fits_a_stranger("Got it, six thousand dollars to Maria Gonzalez in Panama. May I have your customer ID and the last four digits of your phone, please?", asked)
-    assert sum(fits_a_stranger(line, asked) for line in FINE) > len(FINE) * 0.8
+    assert sum(fits_a_stranger(line, asked) for line in FINE) > len(FINE) * 0.4, [line for line in FINE if not fits_a_stranger(line, asked)]
 
 
 async def test_the_script_answers_for_a_model_that_sounds_as_if_it_knew(google):  # noqa: F811

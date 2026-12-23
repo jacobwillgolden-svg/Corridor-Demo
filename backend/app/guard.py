@@ -489,69 +489,6 @@ def _knows_an_account(text: str) -> bool:
     return False
 
 
-# What a clerk says who doesn't know yet who is calling. There are too many ways to sound as if he did ("you're good for that", "she's in here
-# already"), so on a live call the model may only say what is on this list. For anything else the script answers the same words.
-_ASKS_WHO = re.compile(
-    r"\b(?:customer (?:ID|number)|your ID|last (?:four|4)|digits|(?:both|two|those|the) numbers|both (?:again|once more)|who (?:am I|I'm|you are|you're|is calling|is this|I have)|who's calling|"
-    r"your (?:first |full |last )?name|what (?:should|can|may) I call you|know who)\b", re.IGNORECASE
-)
-_ASKS_WHAT = re.compile(
-    r"\bhow (?:much|many)\b|\b(?:what|which) (?:amount|country|coin|one|currency|city|place)\b|\bwhere\b[^?]*\b(?:send\w*|going|go|to|is it|money)\b|\bwho\b[^?]*\b(?:for|to|receiv\w+|gets?|send\w*|recipient)\b|"
-    r"\b(?:their|the recipient's|her|his) (?:\w+ )*name\b|\bname of the\b|\bwhat (?:can|could|may|would|do) (?:I|we|you)\b[^?]*\b(?:do|help|like|need|want|send)\b|\bhow (?:can|may|could) I (?:help|be of)\b|"
-    r"\banything else\b|\bhow (?:are you|about you|is your|'s your)\b|\b(?:dollars|coins) or\b|\bto send (?:it|money|dollars|coins)\b|"
-    r"\b(?:would|do) you (?:like|want)(?: me| us)? to (?:send|buy|sell|swap|start|begin|go ahead|know|hear|look|try)\b|\bshall we\b|\bready\b|"
-    r"\b(?:could|can|would|will) you (?:please )?(?:repeat|say|read|tell|give|type|spell|let me)\b|\b(?:can|could|may) I (?:have|get|ask|take)\b|\bis that (?:right|okay|all right)\b",
-    re.IGNORECASE,
-)
-_OF_THE_DESK = re.compile(
-    r"\b(?:we|this desk|the desk|every(?:body|one| customer| caller| transfer)?|anybody|anyone|all (?:customers|callers|transfers)|our|this (?:is a )?demo|simulated|made up|AI clerk|prices?|fees?|rates?|network|"
-    r"bitcoin|ether|USD[TC]|stablecoins?|coins?|countries|minutes?|limits go|depends|on (?:your|the) screen|starts with|money is|nothing moves|balboas?|pesos?|rupees?|naira|yes|person)\b", re.IGNORECASE
-)
-_OF_HIMSELF = re.compile(r"^\W*(?:(?:yes|no|well|okay|ok|sure|of course|absolutely|sorry|I'm sorry|I'm afraid|then|now|but|and|so|as much as I'd (?:like|love) to(?: help)?|thank you|thanks|great|perfect|once you've told me)\b\W*)*(?:I|me|let me|let's|it's me)\b(?!['\u2019]?ve (?:got|found|seen))", re.IGNORECASE)
-_POLITE = re.compile(
-    r"^\W*(?:got it|of course|sure|certainly|absolutely|thank|thanks|great|perfect|lovely|wonderful|alright|all right|okay|ok|no (?:problem|worries|trouble|need|rush)|not (?:a problem|to worry|yet|at all)|"
-    r"take your time|hello|hi|hey|good (?:morning|afternoon|evening|day)|welcome|you're (?:very |most )?welcome|my pleasure|understood|right away|right|yes|happy to|glad to|sorry|one moment|just a|bless you|"
-    r"same to you|nice|pleased|no hurry|panama|it's (?:nice|good|lovely|quick|a pleasure|no trouble|all right|okay)|it (?:only |just |won't )?(?:takes?|keeps)|"
-    r"(?:those|they|the numbers|that|those numbers) (?:don't|didn't|doesn't) match|what a|congratulations|"
-    r"that's (?:kind|very kind|all right|okay|no problem|no trouble|a good question|all I need|everything I need))\b",
-    re.IGNORECASE,
-)
-_SOUNDS_KNOWING = re.compile(
-    r"\b(?:over|above|beyond|under|below|too (?:much|high|big|large|low)|high for|more than (?:you|that|I|is|what)|less|smaller|lower|bring (?:it|that) down|split|enough|plenty|short(?: by)?|covers?|afford|"
-    r"(?:is|have|has|'s) left|go(?:es)? through(?! the same)|went through|approved|allowed|qualif\w*|eligible|cap|room for|good for|works for you|(?:amount|that) (?:is|'s) (?:fine|okay|ok|good)|that's fine|"
-    r"cleared?|hold|flag\w*|frozen|blocked|review|standing|look at (?:it|this|that)|on file|saved|(?:your|the) (?:list|book|profile|account|balance|bank|contacts?|wallet|limit|savings|checking)|in there|in here|"
-    r"linked|connected|already|last time|like before|this morning|usual(?:ly)?|always|same (?:maria|person|as)|(?<!don't )(?<!didn't )(?<!doesn't )(?<!couldn't )match(?:es)?|"
-    r"(?:is|'s|are|was|were) (?:right|wrong|correct|off|empty|there|new|fine|good)|half right|not quite|close|one of (?:ours|yours|those|these)|exists?|belongs?|recogni[sz]e|"
-    r"your (?:USD[CT]|bitcoin|ether|dollars|coins)|there's (?:bitcoin|ether|some|about|a little)|you need to (?:buy|add|swap)|have to say no|not (?:six|five|two|\w+ thousand)|"
-    r"you(?:'ve| have| do have|'ve got) (?:got )?(?:it|that|some|the money)|(?:last (?:four|4)|digits|phone|customer ID)(?: digits)? (?:for me )?again|address (?:we|I) have|starts with an? \w+$|remember you|"
-    r"know (?:her|him|them|maria)|(?<!may )(?<!could )(?<!can )I(?:'ve| have)? (?:see|found|got|have) (?:you|her|him|them|it|an?|the|that|some|your|two|three)(?! down)|here you are|there you are|your maria|"
-    r"for you|penny|again soon|good to hear|her (?:address|details)|mr\.? \w+|yesterday|a day|(?:sent?|out|still|left|any(?:thing|more)) (?:\w+ )?today|(?:on|of) (?:it|this one|that one)|missing|finish|sent|"
-    r"landed|arrived|got it from|on its way|moving)\b",
-    re.IGNORECASE,
-)
-
-
-_CAN_TELL = re.compile(r"\b(?:can|could|will|'ll|may|might|would|'d|able to|happy to|glad to)\b[^.?!]{0,30}\b(?:tell|say|look|check|see|go through|talk|help|answer|do that|do it|get|find out|take care)\b", re.IGNORECASE)
-
-
-def fits_a_stranger(line: str, heard: str) -> bool:
-    """Whether he may say this before he knows who is calling. `heard`: what they have said, which he may say back."""
-    for sentence in sentences(line.replace("\u2019", "'")):
-        if _ONCE_KNOWN.search(sentence) and _CAN_TELL.search(sentence) and not _A_FIGURE.search(sentence) and not _knows_an_account(sentence):
-            continue
-        own = sentence
-        for word in set(re.findall(r"[\w$.,'-]*\w", heard)):  # Their own words, said back, are no knowledge of his.
-            if len(word) > 3 or word[0].isupper() or word[0].isdigit():
-                own = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", " ", own, flags=re.IGNORECASE)
-        unsaid = _DOES_NOT_KNOW.search(own) and not re.search(r"\b(?:because|while|but|why|when|since|it's|that's|you're|you've)\b", own, re.IGNORECASE)
-        if _SOUNDS_KNOWING.search(own) and not unsaid:
-            return False
-        asks = _ASKS_WHO.search(sentence) or _ASKS_WHAT.search(sentence)
-        if not (asks or not sentence.rstrip().endswith("?") and (_POLITE.search(sentence) or _OF_HIMSELF.search(sentence) or _OF_THE_DESK.search(sentence))):
-            return False
-    return True
-
-
 def _sounds_like(name: str, others: Any) -> bool:
     """"Sofia" and "Sophia", "Jon" and "John"."""
     return bool(get_close_matches(name.lower().replace("ph", "f"), [other.lower().replace("ph", "f") for other in others], cutoff=0.75))

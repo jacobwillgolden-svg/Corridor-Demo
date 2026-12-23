@@ -42,7 +42,7 @@ from app.config import (
 from app.db import EventLog
 from app.ears import Ears
 from app.gemini import speak_stream, transcribe
-from app.guard import FIXED_LINE, Guard, fits_a_stranger, sentences
+from app.guard import FIXED_LINE, Guard, sentences
 from app.daily import opens_at
 from app.hermes_runtime import SYSTEM_PROMPT, echoes_prompt, make_agent
 from app.limits import talk_refused, talked
@@ -51,6 +51,7 @@ from app.redaction import redact, redact_value
 from app.coins import SWAPS
 from app.numbers import extract_numbers
 from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, out_of_place, read_call, signs_off, speaks_another_language, what_to_change
+from app.stranger import fits_a_stranger
 from app.transport.protocol import AudioTransport
 
 log = logging.getLogger("corridor.session")
@@ -600,7 +601,7 @@ class CallSession:
         """Before the ID he may only say what fits a stranger. The guard stops the plain claims, and says so on the page."""
         if self.policy.verified or self._checked(answer)[1]:
             return False
-        return not fits_a_stranger(answer, " ".join(self.state.caller_turns[self.policy.known_since :]))
+        return not fits_a_stranger(answer, self.state.caller_turns[self.policy.known_since :])
 
     def _with_read_back(self, caller_text: str, answer: str) -> str:
         """"It takes about twelve minutes. Shall I send it?" A yes to that wouldn't count, so he reads it back again."""
