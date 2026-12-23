@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.fake_gemini import demo_handler, start_fake
+from app.hermes_runtime import clear_old_files
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_failures import misbehaving
 
@@ -35,3 +36,16 @@ async def test_nothing_anybody_said_is_in_its_files(google, fail):  # noqa: F811
     assert not found
     assert not list(home.glob("sessions/request_dump_*"))
     assert "agent.turn_context: line " in (home / "logs" / "agent.log").read_text(encoding="utf-8")  # When and where is still there.
+
+
+def test_the_old_ones_go_only_when_asked(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    for name in ("logs/agent.log", "logs/agent.log.1", "logs/errors.log", "sessions/request_dump_one.json", "sessions/else.json", "config.yaml", "plugins/ours/plugin.yaml"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x" * 100_000, encoding="utf-8")
+    monkeypatch.delenv("CLEAR_HERMES_FILES", raising=False)
+    assert clear_old_files() == "Hermes' old files: 3 logs and 1 saved requests, 0.4 MB, kept; 1 other files in sessions"
+    monkeypatch.setenv("CLEAR_HERMES_FILES", "yes")
+    assert clear_old_files() == "Hermes' old files: 3 logs and 1 saved requests, 0.4 MB, removed; 1 other files in sessions"
+    left = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file())
+    assert left == ["config.yaml", "plugins/ours/plugin.yaml", "sessions/else.json"]

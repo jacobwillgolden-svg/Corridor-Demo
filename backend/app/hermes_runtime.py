@@ -301,6 +301,23 @@ def import_hermes():
         return _AIAgent
 
 
+def clear_old_files() -> str:
+    """Hermes' logs and saved requests from before they were kept free of callers' words. They stay, and are only counted,
+    until CLEAR_HERMES_FILES is "yes". Meant for one start of each server."""
+    home = Path(os.environ.get("HERMES_HOME") or HERMES_HOME)
+    logs, requests = list(home.glob("logs/*.log*")), list(home.glob("sessions/request_dump_*.json"))
+    size, clear = 0, os.getenv("CLEAR_HERMES_FILES", "").strip().lower() == "yes"
+    for path in (*logs, *requests):
+        try:
+            size += path.stat().st_size
+            if clear:
+                path.unlink()
+        except OSError as exc:
+            log.warning("one of Hermes' files couldn't be %s: %s", "removed" if clear else "read", type(exc).__name__)
+    others = sum(path.is_file() for path in home.glob("sessions/*")) - (0 if clear else len(requests))
+    return f"Hermes' old files: {len(logs)} logs and {len(requests)} saved requests, {size / 1e6:.1f} MB, {'removed' if clear else 'kept'}; {others} other files in sessions"
+
+
 class _NoWords(logging.Filter):
     """When, how bad and where, for Hermes' own log files. Its lines quote what the caller said."""
 

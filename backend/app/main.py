@@ -21,7 +21,7 @@ from app.backup import gemini_out
 from app.fake_gemini import start_fake
 from app.gemini import warm_up
 from app.daily import opens_at
-from app.hermes_runtime import startup_check, warm_up as warm_hermes
+from app.hermes_runtime import clear_old_files, startup_check, warm_up as warm_hermes
 from app.limits import (
     begin_call,
     begin_live,
@@ -47,12 +47,14 @@ app = FastAPI(title="Corridor", docs_url=None, redoc_url=None, openapi_url=None,
 
 def _boot() -> None:
     tracing.start()  # First: it imports, and nothing else may be importing yet.
+    old_files = clear_old_files()  # Before Hermes opens them.
     start_fake()
     startup_check()
     ours = logging.getLogger("corridor")  # Hermes turns the root logger down, and ours has to be seen in the server's log.
     if not ours.handlers:
         ours.addHandler(logging.StreamHandler())
         ours.propagate = os.getenv("PYTEST_VERSION") is not None
+    ours.info(old_files)
     if not use_fake_model():
         warm_hermes()  # Before the threads below, which import as well.
         threading.Thread(target=warm_up, daemon=True).start()
