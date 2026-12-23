@@ -194,11 +194,10 @@ NOT_FOLLOWED_AGAIN = "I'm still not with you, sorry."
 WHICH_OF_THESE = "Would you like to send money, swap coins, or look up a payment?"
 WHICH_OF_THESE_AGAIN = "Is it about sending money, swapping coins, or looking up a payment?"
 # After these he waits for the answer to what he had asked.
-LISTENING = "Go ahead, I'm listening."
 _BROKEN_OFF = re.compile(  # "I'd like to", and then a pause. "CUST".
     r"\W*(?:(?:hi|hello|hey|so|well|um+|uh+|er+|ok|okay|yes)\W+)*(?:i(?:'d| would) like(?: to)?|i (?:want|need)(?: to)?|(?:can|could) (?:you|i)|and|but|cust|my (?:customer )?(?:id|number)(?: is)?|it's|to|send(?: to)?)\W*", re.IGNORECASE
 )
-_WAITS_FOR_IT = (LISTENING, 
+_WAITS_FOR_IT = (
     TAKE_YOUR_TIME, NO_RUSH, WHY_AN_ID, ON_YOUR_SCREEN, LISTENING, TO_YOURSELF, ITS_FULL_NAME, AS_ON_THEIR_ID, NOT_THAT_NUMBER, ON_THIS_PAGE, SCREEN_READER, ONLY_LAST_FOUR,
     CANT_SEE_IT, NAME_WONT_DO, TYPE_THEM, WHICH_PAYMENT,
 )  # fmt: skip
