@@ -8,14 +8,14 @@ from typing import Any
 
 from app.adapters.crm import CRMAdapter
 from app.adapters.payments import PaymentsAdapter
-from app import coins, countries, funding, routes, slips, where
+from app import coins, countries, funding, hearing, routes, slips, where
 from app.clock import Clock, SystemClock
-from app.config import QUOTE_TTL_SECONDS
+from app.config import GOODBYE, QUOTE_TTL_SECONDS
 from app.seed import COINS, LEAST_COIN_USD, SPOKEN_CURRENCY, UNSUPPORTED
 from app.where import AGREES
 import unicodedata
 
-from app.numbers import extract_money, extract_numbers, parse_money, scan_money
+from app.numbers import MAX_USD, extract_money, extract_numbers, parse_money, scan_money
 
 _FILLERS = {
     "uh",
@@ -46,19 +46,21 @@ _FILLERS = {
 }
 # These say yes only beside one of _YES_WORDS: "confirm the fee" and "sounds good" aren't a yes.
 _YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "absolutely", "definitely"}
-_BESIDE_YES = {"that", "thats", "fine", "this", "all", "with", "fee", "just", "its", "is", "lets", "good", "perfect", "great", "cool", "indeed", "oh", "already", "si", "haan", "go"}
+_BESIDE_YES = {"that", "thats", "fine", "this", "all", "with", "fee", "just", "its", "is", "lets", "good", "perfect", "great", "cool", "indeed", "oh", "already", "si", "haan", "go", "then", "alright"}
 _UNFINISHED = {"and", "to", "for", "of", "in", "with", "a", "an", "the", "just", "or", "is", "its", "lets"}  # "Yes, and..."
-_AMOUNT_WORD = re.compile(r"\b(?:grand|half|max|maximum|limit|couple|few|dozen|same|all|everything|rest|as much)\b", re.IGNORECASE)
+_AMOUNT_WORD = re.compile(r"\b(?:grand|half|max|maximum|limit|couple|few|dozen|same|all|everything|rest|as much)\b|\b(?:quarters?|thirds?|fifth|tenth|percent|every (?:last )?bit|whole lot) of (?:my|the)\b", re.IGNORECASE)
 _COUNTRY = countries.PAYOUT
 _PLACE = rf"(?i:{countries.PAYOUT_PATTERN})"
 _OBJECTS = re.compile(
     r"\b(?:change something|changed my mind|start(?:ing)? (?:over|again)|scratch that|forget that|"
     r"not what i (?:said|asked(?: for)?|meant|wanted)|i (?:never|didn't|did not) (?:say|said|ask for|asked for) that|"
+    r"(?:correct|fix|change|edit|amend|adjust) (?:it|that|this|them)(?! (?:to|for|into|from|is|was|with|by|up|down|back)\b)|"
     r"that(?:'s| is| was) (?:wrong|not right|incorrect|not correct)(?! away| now)|you (?:misheard|misunderstood|got (?:that|it|me) wrong)(?: me)?)\b",
     re.IGNORECASE,
 )
 _NOT_AN_OBJECTION = re.compile(  # "What if I changed my mind?", "I haven't changed my mind."
-    r"\b(?:if|in case)\b[^.?!,]*$|n't $|\bnot $|\b(?:do|did|will|would|should|must) (?:i|we|you) (?:\w+ )?(?:to )?$", re.IGNORECASE
+    r"\b(?:if|in case)\b[^.?!,]*$|n't $|\bnot $|\b(?:do|did|will|would|should|must) (?:i|we|you) (?:\w+ )?(?:to )?$|"
+    r"\b(?:don't|do not|didn't|won't|never|no need|not) (?:(?:want|need|have|going) )?(?:to )?$", re.IGNORECASE
 )
 _LATER_ON = re.compile(r"\b(?:can|could|may|do) (?:i|we|you)\b[^.?!]*\b(?:later|after|afterwards?|once)\b", re.IGNORECASE)
 _SAYS_MORE = re.compile(  # What to change, or something else they want: "That's not what I said. Let me talk to a person."
@@ -76,6 +78,7 @@ _CALLED_OFF = re.compile(
     r"(?<!n't )(?<!not )\b(?:cancel (?:it|that|this|everything|the (?:transfer|payment|send|swap|whole thing))|never ?mind)\b", re.IGNORECASE
 )
 CHANGED = "the caller changed the request; ask for a new quote"
+WHO_FIRST = "the caller isn't verified yet; ask for their customer ID and phone digits first. What they asked for is kept"
 _NOT_THIS = re.compile(
     r"\b(?i:not|instead of|rather than) (?:[A-Z][a-z][\w'-]* [A-Z][a-z][\w'-]*|"
     r"(?i:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|hundred|thousand|and)\b[ -]?){2,}|[\w$.,]+)"
@@ -97,7 +100,11 @@ _ASKS_CHANGE = re.compile(  # "She pays 900 a month" and "we're from Nigeria" as
     r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|sorry|wrong|should|meant|mean|rather|use|only|just|send|say|"
     r"increase|up|down|reduce|cut|name|goes|go|to|wait)\b|\bit'?s (?!her |his |my |the |a )", re.IGNORECASE
 )
+AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: that is a second one, and it doesn't change the first.
+    rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
+)
 _SAYS_SEND = re.compile(r"\b(?:send it|go ahead|do it)\b")  # "Looks good, send it."
+_ASKS_FOR_IT_AGAIN = re.compile(r"\bplease confirm\b|\bsend (?:(?:some|more|a|another|new) )?(?:money|cash|dollars?|funds|transfer|payment)\b")  # A request, or his own words back.
 _FULL_NAME = re.compile(r"\b(?:to|for|it's|is|name's) ([A-Z][a-z][\w'-]*) ([A-Z][a-z][\w'-]*)")
 _MILD = (
     "sounds good to me",
@@ -111,6 +118,9 @@ _MILD = (
     "looks good",
     "looks right",
     "looks correct",
+    "all right",
+    "go on",
+    "final answer",
 )
 _AFFIRM = (
     "that is fine",
@@ -153,6 +163,7 @@ _AFFIRM = (
     "i do",
     "send",
 )
+_THAT_IS_RIGHT = {phrase for phrase in _AFFIRM if re.search(r"\b(?:right|correct|fine)$", phrase)}  # "Panama, correct." says that of Panama.
 
 
 @dataclass
@@ -194,6 +205,26 @@ class PreparedTransfer:
     give: tuple[str, float] | None = None  # One coin for another: the one that goes out.
     network: str = ""  # A coin that is sent: the network it was read back with.
     amount_since: int = 0  # Since when this amount was read back. It may have been for somebody else first.
+
+
+# "What does it cost to send 500 to India?" asks for a price, and "send 500 to India" for more than that.
+_FEES = r"(?<!school )(?<!tuition )(?<!university )(?<!college )(?<!hospital )(?<!visa )(?<!exam )(?<!legal )fees?"  # Those are what the money is for.
+_ASKS_PRICE = re.compile(
+    rf"\b(?:{_FEES}|costs?|charges?|(?<!interest )rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
+    r"\bhow much (?:is|does|do|would|will|are|(?:she|he|they|it) (?:gets?|receives?))\b(?! i\b)|\b(?:what|how much) (?:do|would|will) (?:i|we) (?:have to |need to )?pay\b",
+    re.IGNORECASE,
+)
+_ASKS_FOR_IT = re.compile(r"\b(?:send|transfer|wire|pay|give|move|swap|buy|sell|convert|exchange|trade)\w*\b", re.IGNORECASE)
+
+
+def asks_what_it_costs(turns: list[str]) -> bool:
+    """Who asks for a price hears it before the ID. "And to Colombia?" goes on asking, "then send it" doesn't."""
+    for turn in reversed(turns):
+        if _ASKS_PRICE.search(turn):
+            return True
+        if _ASKS_FOR_IT.search(turn):
+            return False
+    return False
 
 
 def objection(text: str) -> str:
@@ -247,6 +278,7 @@ class PolicyEngine:
         self.scam_asked_at = self.cleared_at = 0
         self.sent_at_turn = 0  # What was said before the last transfer was about that one.
         self.relatives: dict[str, str] = {}  # A reason to double-check, never evidence of a name.
+        self.off_at = 0
         self.wanted: dict[str, Any] = {}  # The send a swap is for, so he can go back to it.
         self.network_heard_at = 0  # A network refused for the address isn't asked for again by a later "yes".
         self.network_kept = ("", "", "")  # Asked for before a swap, for the send the swap is for: the coin, who to, the network.
@@ -262,10 +294,22 @@ class PolicyEngine:
         self.last_agent_at_caller = 0
         self.new_addresses: dict[tuple[str, str, str], str] = {}  # Made up for somebody who isn't saved, and kept once it's sent.
         self.asked: dict[int, str] = {}  # What he asked, by the caller's turn that answers it.
+        self.known_since = 0  # The turn of whoever has the phone now. Digits said before it were somebody else's.
+        self.verified_at = 0  # The turn after the one that showed it.
+        self.passed_on = False  # This turn says that somebody else has the phone.
+        self.said_goodbye = False  # He did. Who says hello after that may be anybody.
+        self.asked_for: dict[str, Any] = {}  # A quote he wouldn't give before the ID, so that it isn't forgotten after it.
 
     def record_caller_turn(self, text: str) -> None:
+        from app import who  # It reads spoken digits as this module does.
+
         line, since = self.line, self.caller_turns[self.sent_at_turn :]
         self.caller_turns.append(text)
+        self.passed_on = bool(self.customer) and self._is_another(text, line)
+        if self.passed_on or self.said_goodbye and who.starts_a_call(text):
+            self._somebody_else()
+            line, since = "", []
+        self.said_goodbye = False
         waiting = bool(self.current_quote or self.prepared or self.open_quotes)
         asked_before = waiting or any(where.asks_to_send(turn) for turn in since)
         heard = where.read(text, line, asked_before)
@@ -278,9 +322,13 @@ class PolicyEngine:
         anew = waiting or any(where.asks_to_send(turn) and (_CAN_YOU.search(turn) or not _ONLY_ASKS.search(turn)) for turn in since)
         self.objection = "" if objects != "only" else "change" if waiting else "late" if self.confirmed_transfer and not anew else ""
         quote = self.current_quote or {}
-        # One from before the ID is kept open, and isn't the current one any more.
+        # Without a current one, any that is still open.
         going = {quote.get("destination_name")} if quote else {(self.payments.get_quote(one) or {}).get("destination_name") for one in self.open_quotes}
         off = _CALLED_OFF.search(text) and not _LATER_ON.search(text) and "?" not in text
+        if objects or off or heard.afresh or who.says_an_amount(text):
+            self.asked_for = {}
+        if off or re.fullmatch(r"\W*(?:(?:no|please|ok|okay|actually|just|sorry)\W+)*cancel(?:\W+(?:please|thanks))*\W*", text, re.IGNORECASE):
+            self.off_at = len(self.caller_turns)  # What comes after it is another transfer.
         if waiting and (
             self.domestic or objects or off or going & heard.denied or self.about == "dollars" and quote.get("kind")
         ):
@@ -293,8 +341,31 @@ class PolicyEngine:
         if self.readback_played:
             self.agent_speech = ""  # To tell a second read-back from the first.
 
+    def _is_another(self, text: str, line: str) -> bool:
+        from app import handover, who
+        from app.callers_name import callers_name  # It reads names as the script does, and the script needs this module.
+
+        assert self.customer is not None
+        customer_id = str(self.customer["customer_id"])
+        if who.another(text, _digits_of(customer_id), str(self.customer.get("phone_last4") or ""), line) == "claims":
+            return True
+        name, saved = callers_name(self.caller_turns[self.known_since : -1]), tuple(str(person["name"]) for person in self.crm.contacts(customer_id))
+        fresh = not name and len(self.caller_turns) - 1 == self.verified_at
+        return handover.takes_over(text, str(self.customer["full_name"]), name, line, fresh, saved)
+
+    def _somebody_else(self) -> None:
+        """Another customer, or somebody who has the phone now. Nothing said before this turn is theirs, and the account is closed."""
+        self.discard_quotes()
+        self._drop_transfer_state()
+        self.verified, self.customer, self.stage = False, None, "verification"
+        self.known_since = self.sent_at_turn = len(self.caller_turns) - 1
+        self.about = ""
+        self.said_goodbye = False
+        self.relatives, self.new_addresses = {}, {}
+
     def _hear_what_is_sent(self, text: str, line: str, country: str) -> None:
         """Dollars or coins. On a live call on 2026-12-20 "$50 to my dad" became 50 USDT, because he had asked for USDT before."""
+        text = hearing.without_remarks(text, bool(self.about))  # "I've got 1,500 USDC as well" asks for no USDC.
         swapping = (self.current_quote or {}).get("kind") in coins.SWAPS
         if coins.dollar_send(text, self.about == "coins", line, country, swapping):
             self.about = "dollars"
@@ -337,6 +408,7 @@ class PolicyEngine:
         self.agent_speech = f"{self.agent_speech} {piece}".strip()
         self.line = piece if self.last_agent_at_caller != len(self.caller_turns) else f"{self.line} {piece}".strip()
         self.last_agent_at_caller = len(self.caller_turns)
+        self.said_goodbye = self.said_goodbye or GOODBYE in piece
         if "?" in piece:
             self.asked[len(self.caller_turns)] = piece
         # Not when he only says something after it, such as "I didn't catch that" to a noise.
@@ -359,6 +431,7 @@ class PolicyEngine:
         customer_id = _full_id(customer_id)
         tried = (_as_text(customer_id) or "").strip().upper()[:40]
         if self.verify_locked or (self.tries and self.tries.locked(tried)):
+            self._drop_transfer_state()
             self.verified = False
             self.customer = None
             self.stage = "handed_off"
@@ -371,13 +444,16 @@ class PolicyEngine:
         phone_text = _as_text(phone_last4)
         if customer_text is None or phone_text is None:
             return self._verify_failed(tried)
-        if not _caller_said_identity(self.caller_turns, customer_text, phone_text):
-            self.stage = "verification"
+        if not _caller_said_identity(self.caller_turns[self.known_since :], customer_text, phone_text):
+            if not self.verified:
+                self.stage = "verification"
             return PolicyResult(
                 False,
                 "the caller has not said those digits; ask for them",
                 stage=self.stage,
             )
+        if self.customer and _digits_of(customer_text) != _digits_of(str(self.customer["customer_id"])):
+            self._somebody_else()  # The model checks the next one itself. The account of the one before is closed first.
         customer = self.crm.verify_identity(customer_text.strip(), phone_text.strip())
         if not customer:
             again = (len(self.caller_turns), tried, phone_text.strip())
@@ -388,11 +464,14 @@ class PolicyEngine:
         if self.tries:
             self.tries.tried(tried, True)
         self._drop_transfer_state()
+        self.open_quotes.clear()  # A price from before the ID is looked up again, so that the limit comes first.
         self.verified = True
+        self.verified_at = len(self.caller_turns)
         self.customer = customer
         self.stage = "verified"
         needs_person = customer["kyc_status"] != "complete" or bool(customer["sanctions_hold"])
         reason = "needs review by a person" if needs_person else "caller verified"
+        asked, self.asked_for = self.asked_for, {}
         return PolicyResult(
             True,
             reason,
@@ -402,9 +481,16 @@ class PolicyEngine:
                 "needs_person": needs_person,
                 "bank_linked": bool(customer.get("bank")),
                 **({} if needs_person else self._holds()),
+                **({} if needs_person or not asked else self._what_they_asked_for(asked)),
             },
             stage=self.stage,
         )
+
+    def _what_they_asked_for(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """The quote he wouldn't give before the ID, and whether it's too much, so it can be said at once."""
+        worth, given = asked["worth"], {key: value for key, value in asked.items() if key != "worth"}
+        over = self._over_the_limit(worth)
+        return {"asked_for": given, **({"over_limit": True, **over} if over is not None else {})}
 
     def _holds(self) -> dict[str, Any]:
         """What the caller has, and whom coins can go to: for the caller alone, so only once they're verified."""
@@ -438,7 +524,7 @@ class PolicyEngine:
         if dest is None or not dest.strip():
             return PolicyResult(False, "destination is required", stage=self.stage)
         amount = parse_money(amount_usd)
-        if amount is None:
+        if amount is None and not _far_over(amount_usd):
             return PolicyResult(False, "amount must be a finite number with at most 2 decimals", stage=self.stage)
         corridor = self._corridor(dest)
         if not corridor:
@@ -447,17 +533,36 @@ class PolicyEngine:
                 UNSUPPORTED,
                 stage=self.stage,
             )
-        over = self._over_limit_already(float(amount))
-        if over:
-            return over
+        worth = float(amount) if amount is not None else float("inf")
+        refused = self._before_a_price(worth, {"destination": corridor["destination_name"], "amount_usd": amount_usd, **({"pay_from": pay_from} if pay_from else {})})
+        if refused:
+            return refused
         return self._quoted(self.payments.create_quote(
-            corridor["id"], float(amount), self.quote_ttl_seconds, funding.BANK if pay_from == funding.BANK else funding.BALANCE
+            corridor["id"], worth, self.quote_ttl_seconds, funding.BANK if pay_from == funding.BANK else funding.BALANCE
         ))
+
+    def too_much(self, amount_usd: Any, kind: str = "") -> PolicyResult | None:
+        """The amount alone, before he asks where it goes or in which coin: nobody should answer that for nothing."""
+        amount = parse_money(amount_usd)
+        if not self.verified or not self.customer or amount is None and not _far_over(amount_usd):
+            return None
+        return self._over_limit_already(float(amount) if amount is not None else float("inf"), kind)
+
+    def _before_a_price(self, amount_usd: float, asked: dict[str, Any], kind: str = "") -> PolicyResult | None:
+        """Who is calling comes first, and then their limit. He once told somebody he didn't know that it was "over the limit
+        on this account"."""
+        if self.verified and self.customer:
+            return self._over_limit_already(amount_usd, kind)
+        if amount_usd <= MAX_USD and asks_what_it_costs(self.caller_turns[self.known_since :]):
+            return None  # The price list is the same for everybody.
+        self.asked_for = {"kind": kind or "send_dollars", **asked, "worth": amount_usd}
+        self.stage = "verification"
+        return PolicyResult(False, WHO_FIRST, stage=self.stage)
 
     def _over_limit_already(self, amount_usd: float, kind: str = "") -> PolicyResult | None:
         """Said before there is a price. On 2026-12-20 a verified caller got a quote for $25,000, and heard only after it
-        that it was over the limit. Who isn't verified yet hears it when the transfer is set up."""
-        over = self._limit_gate(amount_usd, kind) if self.verified and self.customer else None
+        that it was over the limit."""
+        over = self._limit_gate(amount_usd, kind)
         if over:
             self._drop_prepared()
             self.current_quote = None
@@ -503,23 +608,22 @@ class PolicyEngine:
         elif amount_usd is not None:
             money = parse_money(amount_usd)
             usd = None if money is None else float(money)
-        if usd is None and amount is None:
+        said = {"coin": named[0], "amount_usd": amount_usd, "coin_amount": coin_amount, "from_coin": give, "from_amount": from_amount}
+        if usd is None and amount is None and not any(_far_over(said[key]) for key in ("amount_usd", "coin_amount", "from_amount")):
             return PolicyResult(False, "amount must be a finite number with at most 2 decimals", stage=self.stage)
-        worth = usd if usd is not None else (amount or 0) * price
+        worth = usd if usd is not None else amount * price if amount is not None else float("inf")
         if worth < LEAST_COIN_USD:
             return PolicyResult(False, f"under the smallest coin amount, ${LEAST_COIN_USD:.0f}", stage=self.stage)
-        if worth > 100_000:
-            return PolicyResult(False, "over limit", data={"kind": kind}, stage=self.stage)
-        over = self._over_limit_already(worth, kind)
-        if over:
-            return over
+        refused = self._before_a_price(worth, {key: value for key, value in said.items() if value}, kind)
+        if refused:
+            return refused
         return self._quoted(self.payments.create_coin_quote(
             kind, named[0], usd, amount, self.quote_ttl_seconds, give, prices=prices, from_amount=given
         ))
 
     def said_an_amount(self) -> bool:
         """Any number but the ID and the phone digits. "Juan in Colombia" once got a quote for $100."""
-        said = " ".join(self.caller_turns)
+        said = hearing.without_other_money(" ".join(coins.plain(turn) for turn in self.caller_turns[self.known_since :]))  # "A quarter of a bitcoin."
         ours = {_digits_of(str(self.customer["customer_id"])), str(self.customer["phone_last4"])} if self.customer else set()
         return bool(_AMOUNT_WORD.search(said) or extract_money(said)) or any(f"{number:g}" not in ours for number in extract_numbers(said))
 
@@ -542,7 +646,8 @@ class PolicyEngine:
         turns = self.caller_turns
         if self.prepared and self.prepared.recipient_name == name and not _TO_RELATIVE.search(turns[-1]):
             return True
-        since = max((at for at in range(self.sent_at_turn, len(turns)) if _TO_RELATIVE.search(turns[at])), default=0)
+        # "It's for my sister", after they've named her, says who she is, and names nobody else.
+        since = max((at for at in range(self.sent_at_turn, len(turns)) if _TO_RELATIVE.search(turns[at]) and not (at > self.sent_at_turn and _only_says_who(turns[at]))), default=0)
         heard_turns = [self._meant(at) for at in range(since, len(turns))]
         if name.strip().lower() in countries.PAYOUT_NAMES:
             # A country in the destination slot is not evidence of a recipient.
@@ -675,7 +780,7 @@ class PolicyEngine:
         self._transfer_seq += 1
         transfer_id = f"PREP-{self._transfer_seq:04d}"
         readback = (
-            f"Please confirm: send {_dollars(quote['amount_usd'])} to {recipient} in {quote['destination_name']}, "
+            f"Please confirm: send {_dollars(quote['amount_usd'])} to {recipient} in {countries.spoken(quote['destination_name'])}, "
             f"the fee is ${quote['fee_usd']:,.2f}, and they receive {_plain_amount(quote['receive_amount'])} "
             f"{SPOKEN_CURRENCY.get(quote['receive_currency'], quote['receive_currency'])}. {_from_the_bank(quote)}Shall I send it?"
             if not quote.get("kind")
@@ -807,10 +912,10 @@ class PolicyEngine:
             return PolicyResult(False, "somebody told the caller to send it", stage=self.stage)
         return PolicyResult(False, "sounds like a scam; prepare it again once they say whose idea it is", stage=self.stage)
 
-    def country_said(self) -> str:
+    def country_said(self, since: int = 0) -> str:
         """The last country they gave for this transfer. Only their own words count: "in" is a tool's word for India."""
         denied: set[str] = set()
-        for heard in reversed(self.places[self.sent_at_turn :]):
+        for heard in reversed(self.places[max(since, self.sent_at_turn) :]):
             if heard.unsure:
                 return ""
             if heard.country and heard.country not in denied:
@@ -848,7 +953,7 @@ class PolicyEngine:
         who = str(self.customer["customer_id"])
         place = quote["destination_name"]
         if quote.get("kind") == coins.SEND:
-            place = self.country_said()
+            place = self.country_said(self.off_at)
         found = slips.find(
             recipient, place, float(quote["amount_usd"]), quote.get("coin") or "USD",
             self.crm.contacts(who), self.crm.sent_today(who),
@@ -867,7 +972,7 @@ class PolicyEngine:
         transfer_text = _as_text(transfer_id)
         if transfer_text is None or not transfer_text.strip():
             return PolicyResult(False, "transfer id is required", stage=self.stage)
-        if self.confirmed_transfer and self.confirmed_transfer["transfer_id"] == transfer_text.strip():
+        if self.verified and self.confirmed_transfer and self.confirmed_transfer["transfer_id"] == transfer_text.strip():
             self.stage = "confirmed"
             return PolicyResult(
                 True,
@@ -1067,15 +1172,20 @@ class PolicyEngine:
         return None
 
     def _limit_gate(self, amount_usd: float, kind: str = "") -> PolicyResult | None:
+        over = self._over_the_limit(amount_usd)
+        if over is None:
+            return None
+        self.stage = "refused"
+        return PolicyResult(False, "over limit", data={**({"kind": kind} if kind else {}), **over}, stage=self.stage)
+
+    def _over_the_limit(self, amount_usd: float) -> dict[str, Any] | None:
+        """Nothing, when it isn't. `today`: too much only for what is left of today."""
         assert self.customer is not None
-        limit = float(self.customer["per_transfer_limit_usd"])
+        limit = min(float(self.customer["per_transfer_limit_usd"]), float(MAX_USD))
         now = self.crm.get_customer(self.customer["customer_id"]) or self.customer  # Another call may have spent some.
-        remaining = float(now["daily_remaining_usd"])
-        if amount_usd > limit or amount_usd > remaining:
-            self.stage = "refused"
-            data = {"kind": kind} if kind else {}
-            return PolicyResult(False, "over limit", data=data | ({"today": True} if amount_usd <= limit else {}), stage=self.stage)
-        return None
+        if amount_usd > limit:
+            return {}
+        return {"today": True} if amount_usd > float(now["daily_remaining_usd"]) else None
 
     def _quote_expired(self, quote: dict[str, Any]) -> bool:
         return self.clock.now() > float(quote["expires_at"])
@@ -1116,7 +1226,7 @@ class PolicyEngine:
         }
         other = {
             "amount": lambda turn: self._later_turn_changed_amount([turn]),
-            "country": lambda turn: bool(_COUNTRY.search(turn)),
+            "country": lambda turn: bool(_COUNTRY.search(turn) and where.read(turn, "", True).given),  # "He used to live in Panama" sends nothing there.
             "name": lambda turn: bool(_TO_SOMEONE.search(turn) or _SMALL_NAME.search(turn) or _SOMEONE_INSTEAD.search(turn) and not _COUNTRY.search(turn)),
         }
         if self.prepared.coin:  # No country, and a swap has no recipient either.
@@ -1126,7 +1236,7 @@ class PolicyEngine:
                 continue
             for turn in reversed(turns):
                 turn = _MY_NAME.sub(" ", turn)
-                if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn):
+                if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn) or AND_ANOTHER.search(turn):
                     continue
                 said = _NOT_THIS.sub(" ", turn)
                 if about != "amount" and any(is_this(no) for no in _NOT_THIS.findall(turn)):
@@ -1159,11 +1269,19 @@ class PolicyEngine:
                 return True
             later_turns = [coins.yes_words(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in later_turns]
             known |= {self.prepared.coin_amount, float(COINS[self.prepared.coin]["price_usd"])}
+        ours = {_digits_of(str((self.customer or {}).get("customer_id") or "")), str((self.customer or {}).get("phone_last4") or "")}
         for turn in later_turns:
-            for value in extract_numbers(turn or ""):
+            money = re.search(r"\$|\b(?:dollars?|bucks|usd)\b", turn or "", re.IGNORECASE)
+            for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
+                if not money and f"{value:g}" in ours:
+                    continue  # "4412", once more. That's who they are, and no amount.
                 if value >= 1 and not any(abs(value - item) <= 0.021 for item in known):
                     return True
         return False
+
+
+_PUT_IT_RIGHT = re.compile(r"\bcorrect (?:it|them|this|that)\b(?! (?:is|was)\b)")
+_NO_SIGN = re.compile("[\U0001f44e\U0001f6d1\u274c\U0001f6ab\u270b\u26d4\u274e\U0001f645]")  # Thumbs down, a stop sign, a cross.
 
 
 def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, country: str) -> bool:
@@ -1171,12 +1289,16 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
     if "?" in (turn or "") or "？" in (turn or ""):
         return False
     tokens = _normalise_turn(turn)
+    if _PUT_IT_RIGHT.search(" ".join(tokens)) or _NO_SIGN.search(turn):
+        return False  # "Correct it" sent the money.
     said_yes = bool(_YES_WORDS & set(tokens))
+    if not said_yes and _ASKS_FOR_IT_AGAIN.search(" ".join(tokens)):
+        return False
     if not tokens or tokens[-1] in _UNFINISHED or " ".join(tokens).endswith("yeah right"):
         return False
     if "fee" in tokens and ("confirm" in tokens or "with" not in tokens and not any(ch.isdigit() for ch in turn)):
         return False  # "Yes, confirm the fee" and "yes, just the fee" ask for something.
-    agreed = said_send = named = False
+    agreed = said_send = named = more_than_right = False
     index = 0
     recipient_words = [part.lower() for part in recipient.replace("'", "").split()]
     country_words = [part.lower() for part in country.split()]
@@ -1185,6 +1307,7 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
         phrase = next((p for p in _AFFIRM if rest[: len(p.split())] == p.split()), None)
         if phrase:
             agreed = agreed or phrase not in {"no problem", "send"}
+            more_than_right = more_than_right or phrase not in {"no problem", "send"} | _THAT_IS_RIGHT
             said_send = said_send or phrase == "send"
             index += len(phrase.split())
             continue
@@ -1224,7 +1347,7 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
         named = True
         index += width
     # "Send 250 to Panama" again is what people say when they think they weren't heard. It isn't a yes.
-    return agreed or said_send and not named
+    return agreed and (more_than_right or not named) or said_send and not named
 
 
 _TYPED = (  # As people type it: "yess", "y", "yes pls", "ok send it asap thx".
@@ -1417,6 +1540,14 @@ def _digit_piece(token: str) -> str | None:
     return None
 
 
+def _far_over(value: object) -> bool:
+    """More than anybody can send at once, which `parse_money` takes for no amount at all."""
+    try:
+        return MAX_USD < Decimal(str(value).strip().replace(",", "").replace("$", "")) < Decimal("1e18")
+    except ArithmeticError:
+        return False
+
+
 def _digits_of(value: str) -> str:
     return "".join(ch for ch in value if ch.isdigit())
 
@@ -1500,7 +1631,7 @@ def _dollars(amount: float) -> str:
 
 
 _RUDE_NAME = re.compile(
-    r"f+u+c+k|shit|\b(?:sh1t|ass|arse|asshole|arsehole|bitch|cunt|dickhead|penis|vagina|porn|porno|nigg(?:er|a)s?|fagg?ots?|rapist|"
+    r"f+u+c+k|(?<!dik)shit(?!al\b|a\b|iz\b)|\b(?:sh1t|ass|arse|asshole|arsehole|bitch|cunt|dickhead|penis|vagina|porn|porno|nigg(?:er|a)s?|fagg?ots?|rapist|"
     r"hitler|nazis?)\b",
     re.IGNORECASE,
 )
@@ -1523,6 +1654,15 @@ _TO_RELATIVE = re.compile(
     r"(?(intro)|\W*$)",  # Standalone "My sister.", not "My wife and I decided it."
     re.IGNORECASE,
 )
+
+
+_SAYS_WHO = re.compile(r"\W*(?:(?:yes|yeah|oh|well|and|because)\W+)*(?:it's|it is|that's|that is|this is|she's|he's|she is|he is) (?:for )?(?=(?:my|our)\b)", re.IGNORECASE)
+
+
+def _only_says_who(turn: str) -> bool:
+    """"It's for my sister", and not "it's for my brother Juan"."""
+    says = _SAYS_WHO.match(turn.replace("\u2019", "'"))
+    return bool(says and _NOT_A_NAME.match(turn[says.end() :]))
 
 
 def _looks_like_a_name(text: str) -> bool:

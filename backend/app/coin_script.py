@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from app import coins, explainers, routes
+from app import coins, explainers, funding, hearing, routes
 from app.coins import BUY, SELL, SEND, SWAP
 
 if TYPE_CHECKING:
@@ -13,29 +13,41 @@ if TYPE_CHECKING:
 
 COINS_DO = "I can send bitcoin, ether, USDT or USDC to somebody you name, or swap them for dollars."
 ASK_WHAT = "Would you like to send it, buy it, or sell it?"
+ASK_WHAT_AGAIN = "Shall I send it to somebody, buy it, or sell it?"
 ASK_COIN = "Which coin: bitcoin, ether, USDT or USDC?"
+ASK_COIN_AGAIN = "Is that bitcoin, ether, USDT or USDC?"
 ASK_HOW_MUCH = "How much? Dollars or coins, either works."
-ASK_CONTACT = "Who is it for? I need their name."
+ASK_HOW_MUCH_AGAIN = "What amount shall I put down? Dollars or coins, either works."
+ASK_CONTACT = "Who is it for? Their name is enough."
+ASK_CONTACT_AGAIN = "What's the name of the person it's for?"
 OTHER_COIN = "I only handle bitcoin, ether, USDT and USDC."
 ASK_SWAP = "Which way: dollars into a coin, or a coin into dollars?"
 DOLLARS_ONLY = "I work in US dollars."
 IN_DOLLARS = "This one is in dollars."
 NO_ADDRESSES = "Nobody has to read me an address. I go by the name, and use the saved address or make a new one."
 NO_PICKS = "I can't tell you what to buy or when."
+YOURS_TO_PICK = "That one's yours to pick."
 NEVER_TELL = "Never tell anybody that, me included. Nobody at a payments desk needs it."
 SMALLEST = "The smallest amount is $10."
 NETWORKS = f"{explainers._networks_line()} I pick one their address takes, the most reliable of those."
 NOT_UNTIL = "I can tell you that once I know who you are."
 NO_CONTACTS = "There are no saved contacts on this account yet. Give me a name, and I'll make a new address."
-MY_PRICES = "Prices in this demo are made up."
+MY_PRICES = "The price comes with the quote."
 THE_FEE = "It depends on the coin and the amount, and the quote has it before you say yes."
 HOW = re.compile(r"\bhow (?:does|do|would|can|will) [^.?!]*\b(?:work|swap|buy|sell|send)\b", re.IGNORECASE)
+# "Can you send bitcoin?" asks what this desk does. "Do I have enough?" asks about an account, and a yes would answer it.
+CAN_YOU = re.compile(
+    r"^\W*(?:can|could|do|does|may|is it possible to) (?:you|i|we|one|this desk|people)?\b(?![^?]*(?:\b(?:my|mine|enough|have|got|left|limits?|account|hold|balance|more|over|above|under|than|everything|all|half|afford|allowed|okay|ok|wrong|right|saved|address|bank|it|that|this|"
+    r"[A-Z][a-z]+'s)\b|\d))[^?]*\b(?:send|sell|buy|swap|do|handle|take|trade|bitcoins?|btc|ether|ethereum|eth|usd[tc]|tether|stablecoins?|crypto|coins?)\b[^?]*\?", re.IGNORECASE
+)
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
+AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
 
 
 def hear(desk: Desk, text: str) -> None:
     """Take what this turn says about the coins: what to do, which, how much, and for whom."""
+    text = coins.without_the_network(text, desk.last_line) if desk.coin else text
     text = coins.off_network(text, bool(desk.coin))  # The policy hears which network. Here it would be a coin, or a name.
     if desk.asked == ASK_SWAP and not coins.read(text).action:
         if re.search(r"\b(?:first|former)\b", text, re.IGNORECASE):
@@ -44,11 +56,24 @@ def hear(desk: Desk, text: str) -> None:
             text = "swap a coin into dollars"
         else:
             text = f"swap {text}"
+    if desk.asked == ASK_COIN and not coins.which(text) and (nth := re.fullmatch(r"\W*(?:the )?(first|second|third|fourth|last)(?: one| of (?:them|those))?(?:,? please)?\W*", text, re.IGNORECASE)):
+        text = coins.NAMES[("BTC", "ETH", "USDT", "USDC")[{"first": 0, "second": 1, "third": 2}.get(nth[1].lower(), 3)]]  # As he named them.
+    if coins.extract_numbers(hearing.without_other_money(text)):
+        text = hearing.without_other_money(text)  # "Send 200 USDC, that should be about 16,000 rupees."
+    exact = hearing.only_exact(text, desk.said)
+    if exact != text and not coins.extract_numbers(exact):
+        desk.amount = desk.coin_amount = desk.from_amount = None
+        desk.rough, desk.share, text = True, 0.0, exact
     if desk.action == SWAP and _still_swapping(desk, text):
         return
     asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
+    asked_amount = asked_amount or desk.last_line.endswith(funding.SET_THAT_UP)  # "Or a smaller amount", he had said.
     said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
-    if desk.quote and desk.says_yes():
+    if desk.quote and desk.says_yes() or desk.coin_on and _more_or_less(desk, text):
+        return
+    if desk.coin_on and not desk.prepared and hearing.ANOTHER_AMOUNT.search(text) and "?" not in text and said.amount is None and said.usd is None:
+        desk.amount = desk.coin_amount = desk.from_amount = None  # "A different amount." He asks which.
+        desk.share = 0.0
         return
     first = not desk.coin_on
     if first:
@@ -60,14 +85,16 @@ def hear(desk: Desk, text: str) -> None:
     if coins.ADDRESS.search(text):
         desk.coin_note = NO_ADDRESSES
     if said.two_coins:
-        desk.action, desk.from_coin = SWAP, said.coins[0]
+        desk.action, desk.from_coin = SWAP, said.give or said.coins[0]
         desk.coin = next(coin for coin in said.coins if coin != desk.from_coin)
         desk.name = ""
         _swap_amount(desk, text, said)
         return
     if said.action:
         desk.from_coin, desk.from_amount = "", None
-    if not said.coins and (said.other or _OTHER_MONEY.search(text)):
+    if desk.coin and not said.other and _OTHER_MONEY.search(text) and coins.extract_numbers(text):
+        desk.coin_note, desk.bad_amount, said.usd, said.amount = DOLLARS_ONLY, False, None, None  # "500 euros", worth of bitcoin.
+    elif not said.coins and (said.other or _OTHER_MONEY.search(text)):
         desk.coin_note = OTHER_COIN
         desk.coin = ""
         desk.coin_amount = None
@@ -79,7 +106,7 @@ def hear(desk: Desk, text: str) -> None:
         if desk.coin and desk.coin_amount is not None and said.amount is None and said.usd is None and not {desk.coin, named[-1]} <= coins.DOLLAR_COINS:
             desk.coin_amount = None  # It was an amount of the other coin.
         desk.coin = named[-1]
-    if said.action and (not desk.action or said.coins or said.usd is not None or said.amount is not None or said.action != SEND):
+    if said.action and (not desk.action or said.coins or re.search(r"\b(?:want|like|need|meant) to send\b", text, re.IGNORECASE) or said.usd is not None or said.amount is not None or said.action != SEND):
         if desk.action == SEND and said.action != SEND:
             desk.name = ""
         desk.action = said.action
@@ -91,26 +118,59 @@ def hear(desk: Desk, text: str) -> None:
         desk.coin_amount, desk.amount, desk.share = said.amount, None, 0.0
     elif said.usd is not None:
         desk.coin_amount, desk.amount, desk.share = None, said.usd, 0.0
+    elif (times := hearing.by_what(text)) and desk.coin and any((desk.quote.get("kind"), desk.amount, desk.coin_amount, *desk.over)):
+        usd, amount = desk.amount or desk.over[0], desk.coin_amount or desk.over[1]
+        if amount is not None:  # Of the amount they are talking about, and not of all they own.
+            desk.coin_amount, desk.amount, desk.share = coins.rounded(desk.coin, amount * times), None, 0.0
+        elif usd is not None:
+            desk.coin_amount, desk.amount, desk.share = None, round(usd * times, 2), 0.0
     elif said.share:
         desk.coin_amount, desk.amount, desk.share = None, None, said.share
     if desk.amount == 0 or desk.coin_amount == 0 or re.search(r"(?<![\w-])-\s?\$?\d|\b(?:minus|negative) ", text):
         desk.amount, desk.coin_amount, desk.bad_amount = None, None, True
     if desk.action in ("", SEND):
         _for_whom(desk, text, said)
-        if not desk.action and desk.coin and desk.name and coins.contact(desk.name, desk.contacts):
-            desk.action = SEND  # "Maria, fifty USDC."
+        if not desk.action and desk.coin and desk.name and (" " in desk.name or coins.contact(desk.name, desk.contacts) or re.search(rf"\b(?:to|for) {re.escape(desk.name.split()[0])}\b", text, re.IGNORECASE)):
+            desk.action = SEND  # "Maria, fifty USDC." "Two bitcoin to Maria."
+
+
+def _more_or_less(desk: Desk, text: str) -> bool:
+    """"Add 0.1", to one ether, or "50 dollars more"."""
+    by = hearing.by_how_much(" ".join(coins.COIN.sub(" ", text).split()))
+    usd = desk.amount if desk.amount is not None else desk.quote.get("amount_usd")
+    in_dollars = desk.coin_amount is None or bool(coins.DOLLARS.search(text)) or desk.coin in ("BTC", "ETH") and abs(by) >= coins.LEAST_COIN_USD  # Nobody has a hundred bitcoin more.
+    if not by or desk.action not in (SEND, BUY, SELL):
+        return False
+    if in_dollars and usd is None:
+        desk.amount = desk.coin_amount = None  # Of a coin that he hasn't priced yet, so he asks how much.
+        return True
+    changed = round(usd + by, 2) if in_dollars else coins.rounded(desk.coin, desk.coin_amount + by)
+    desk.bad_amount = changed <= 0
+    changed = None if desk.bad_amount else changed
+    desk.amount, desk.coin_amount, desk.share = (changed, None, 0.0) if in_dollars else (None, changed, 0.0)
+    return True
 
 
 def _swap_amount(desk: Desk, text: str, said: coins.Said) -> None:
     """One coin for another: the amount may be of either, or in dollars."""
     amounts = {coin: amount for coin, amount, _, _ in coins.counted(coins.plain(text))}
+    if not amounts and said.usd is None and not said.share and (numbers := coins.extract_numbers(hearing.without_asides(said.rest))):  # "From USDC to bitcoin, 200."
+        coin = desk.from_coin if numbers[-1] < 1 or desk.from_coin in coins.DOLLAR_COINS else ""
+        amounts, said.usd = {coin: numbers[-1]} if coin else {}, None if coin else numbers[-1]
     desk.amount, desk.share = None if amounts else said.usd, said.share
     desk.from_amount, desk.coin_amount = amounts.get(desk.from_coin), amounts.get(desk.coin)
 
 
 def _still_swapping(desk: Desk, text: str) -> bool:
     """"Make it 0.02", while one coin is being swapped for another."""
+    if (times := hearing.by_what(text)) and any((desk.amount, desk.coin_amount, desk.from_amount)):
+        desk.amount = round(desk.amount * times, 2) if desk.amount else None
+        desk.from_amount = coins.rounded(desk.from_coin, desk.from_amount * times) if desk.from_amount else None
+        desk.coin_amount = coins.rounded(desk.coin, desk.coin_amount * times) if desk.coin_amount else None
+        return True
     said = coins.read(text, at_work=True, bare=desk.asked == ASK_HOW_MUCH or desk.declined)
+    if "?" in text and not (said.coins or said.two_coins or said.amount or said.usd or said.share):
+        return True  # "Which countries do you send to?"
     if said.two_coins or said.action not in ("", SWAP) and (said.coins or said.action == SEND) or not set(said.coins) <= {desk.from_coin, desk.coin}:
         return False
     if said.coins or said.usd is not None or said.share or said.amount is not None:
@@ -119,6 +179,9 @@ def _still_swapping(desk: Desk, text: str) -> bool:
         elif said.amount is not None or said.usd is not None or said.share:
             _swap_amount(desk, text, said)
     return True
+
+
+_GETS_THEM = re.compile(r"\b([A-ZÀ-Þ][\w'’.-]*(?:\s+[A-ZÀ-Þ][\w'’.-]*)+) (?i:needs?|wants?|gets?|should (?:get|have)|is (?:waiting|asking) for|asked (?:me |us )?for)\b")  # "Can Maria Gonzalez get 60 USDC from me?"
 
 
 def _for_whom(desk: Desk, text: str, said: coins.Said) -> None:
@@ -138,9 +201,13 @@ def _for_whom(desk: Desk, text: str, said: coins.Said) -> None:
         return
     before = desk.name
     desk.name = ""
-    asked, desk.asked = desk.asked, "Who is it going to? I need their full name." if desk.asked == ASK_CONTACT else desk.asked
+    from app.script import ASK_NAME, ANOTHER_NAME
+
+    asked, desk.asked = desk.asked, ASK_NAME if desk.asked == ASK_CONTACT or before and ANOTHER_NAME.search(text) else desk.asked
     desk._to_whom(" ".join(unwanted.split()))
     desk.asked = asked
+    if not desk.name and (gets := _GETS_THEM.search(text)):
+        desk.name = gets[1]
     name = re.sub(r"['’]s\b", "", desk.name)
     known = coins.contact(name, desk.contacts) if name else None
     desk.name = known["name"] if known else name or before
@@ -198,7 +265,7 @@ def aside(desk: Desk) -> str:
     text = desk.said
     if coins.PHRASE.search(text):
         return NEVER_TELL
-    advice = coins.ADVICE.search(text) and (coins.talk(text) or coins.which(desk.last_line))
+    advice = coins.ADVICE.search(text) and (desk.coin_on or coins.talk(text) or coins.which(desk.last_line))
     if not (desk.coin_on or advice or coins.talk(text) or coins.BALANCE.search(text) or coins.CONTACTS.search(text)):
         return ""
     named = coins.which(text) or ([desk.coin] if desk.coin else []) or coins.which(desk.last_line)[:1]
@@ -208,7 +275,8 @@ def aside(desk: Desk) -> str:
         if not desk.verified or not desk.balances:
             return NOT_UNTIL if not desk.verified else ""
         only = coins.which(text)
-        return coins.balance_line(desk.balances, only[0] if len(only) == 1 else "")
+        worth = coins.price_line(only[0]) if len(only) == 1 and coins.PRICE.search(text) and "worth" in text.lower() else ""
+        return f"{coins.balance_line(desk.balances, only[0] if len(only) == 1 else '')} {worth}".strip()
     if re.search(r"\bwhy\b", text, re.IGNORECASE) and re.search(r"\b(?:saved|contacts?|address)\b", text, re.IGNORECASE):
         return NO_ADDRESSES
     if coins.CONTACTS.search(text):
@@ -248,11 +316,13 @@ def missing(desk: Desk) -> tuple[str, str]:
     if not desk.action:
         return desk.coin_note, ASK_WHAT if desk.coin else ASK_SWAP if re.search(r"\bswap", desk.said, re.IGNORECASE) else f"{COINS_DO} {ASK_COIN}"
     if not desk.coin:
-        return desk.coin_note, ASK_COIN
+        picks = re.search(r"\b(?:any(?: of them| one)?|whatever|whichever|you (?:choose|pick|decide)|(?:doesn't|don't) (?:matter|care|mind)|(?:the |is )?(?:best|cheapest))\b", desk.said, re.IGNORECASE) and desk.asked == ASK_COIN
+        return desk.coin_note or (YOURS_TO_PICK if picks else ""), ASK_COIN
     if desk.bad_amount:
         return "It has to be more than zero.", ASK_HOW_MUCH
     if desk.amount is None and desk.coin_amount is None and desk.from_amount is None and not desk.share:
-        return desk.coin_note, ASK_HOW_MUCH
+        most = desk.verified and desk.balances and re.search(r"\bas much as i can\b|\bcan i afford\b", desk.said, re.IGNORECASE)
+        return desk.coin_note or desk.why_no_amount() or (coins.balance_line(desk.balances, "USD" if desk.action == BUY else desk.from_coin or desk.coin) if most else ""), ASK_HOW_MUCH
     return "", ""
 
 
@@ -263,19 +333,34 @@ def quote_arguments(desk: Desk) -> dict[str, Any]:
     return {"kind": desk.action, "coin": desk.coin, **({"from_coin": desk.from_coin} if desk.from_coin else {}), **how_much}
 
 
-def next_step(desk: Desk, before: str, asks_id: str, hold: str) -> dict[str, Any]:
+def what_for(desk: Desk) -> str:
+    """"2 bitcoin to Maria", "buying 100 dollars of bitcoin", "selling 3 bitcoin", "swapping 2 ether for bitcoin"."""
+    if not desk.coin or not desk.action:
+        return ""
+    coin, gives = coins.NAMES[desk.coin], coins.NAMES.get(desk.from_coin, "")
+    dollars = f"{desk.amount:,.2f}".removesuffix(".00") + " dollars" if desk.amount is not None else ""
+    if desk.action == SWAP:
+        out = coins.named(desk.from_coin, desk.from_amount) if desk.from_amount is not None else f"{dollars} of {gives}" if dollars else gives
+        return f"swapping {out} for {coins.named(desk.coin, desk.coin_amount) if desk.coin_amount is not None else coin}"
+    much = coins.named(desk.coin, desk.coin_amount) if desk.coin_amount is not None else f"{dollars} of {coin}" if dollars else coin
+    if desk.action == SEND:
+        return f"{much} to {desk.name}" if desk.name else much
+    return f"{'buying' if desk.action == BUY else 'selling'} {much}"
+
+
+def next_step(desk: Desk, before: str, asks_id: str) -> dict[str, Any]:
     """Do the next step with the coins, or ask for the one thing that's missing."""
-    from app.script import say, use
+    from app.script import _whose_name, say, use
 
     first, ask = missing(desk)
+    if not desk.coin and desk.verified and desk.amount is not None and desk.fine != desk.amount:
+        return use("get_quote", kind=desk.action or SEND, coin="", amount_usd=desk.amount)
     if ask or first:
         told = before or (aside(desk) if "?" in desk.said or coins.BALANCE.search(desk.said) else "")
         if not told and "?" in desk.said and not ask.startswith(COINS_DO) and not first:
-            told = "Yes." if re.match(r"\W*(?:can|could|do|may|is it)\b", desk.said, re.IGNORECASE) else ""
+            told = "Yes." if CAN_YOU.search(desk.said) else ""
         return say(told, first if first not in told else "", ask)
     if desk.share:  # "All my bitcoin" is an amount only once he knows what there is.
-        if desk.stopped:
-            return say(before, hold)
         if not desk.verified:
             return say(before, "I'll need to know who you are first.", asks_id)
         gives = desk.from_coin or desk.coin
@@ -290,12 +375,10 @@ def next_step(desk: Desk, before: str, asks_id: str, hold: str) -> dict[str, Any
         return use("get_quote", **quote_arguments(desk))
     asking = "?" in desk.said or bool(re.search(r"\b(?:fees?|how long|when)\b", desk.said, re.IGNORECASE))
     before = " ".join(part for part in (before, desk.coin_note, "" if desk.quoted and not asking else about_the_quote(desk) if desk.quoted else quote_line(desk.quote)) if part)
-    if desk.stopped:
-        return say(before, hold)
     if not desk.verified:
         return say(before, asks_id)
     if desk.action == SEND and not desk.name:
-        return say(before, ASK_CONTACT)
+        return say(before, _whose_name(desk, ASK_CONTACT))
     return use("prepare_transfer", quote_id=desk.quote.get("quote_id"), **({"recipient_name": desk.name} if desk.action == SEND else {}))
 
 

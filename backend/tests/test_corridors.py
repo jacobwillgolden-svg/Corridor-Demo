@@ -1,6 +1,7 @@
 import pytest
 
 from app import countries, seed
+from app.countries import spoken
 from app.script import Desk
 from tests.test_networks import _scripted
 from app.guard import SpokenClaimsGuard
@@ -48,7 +49,7 @@ def test_clerk_quotes_each_country(place):
     desk.hear(turn)
     assert (desk.name, desk.country) == ("Ana Ruiz", place)
     said, sent = _scripted(["CUST-1001 4412", turn])
-    assert f"send $100 to Ana Ruiz in {place}" in said[-1]
+    assert f"send $100 to Ana Ruiz in {spoken(place)}" in said[-1]
     assert not sent
 
 

@@ -12,9 +12,9 @@ test("every spoken line appears once, in order, with decisions in the caller's t
     spoken.map(event => [event.type === "you" ? "caller" : "agent", event.text]),
   );
   assert.deepEqual(example.turns.map(turn => turn.steps.map(step => step.number)), [
-    [], [], [1, 2], [3, 4], [5, 6], [], [7],
+    [], [], [1, 2], [3], [4, 5], [], [6],
   ]);
-  assert.equal(example.turns[3].steps[1].decided, "refused");
+  assert.equal(example.turns[3].steps[0].decided, "refused", "too much is said before there is a price");
   assert.equal(example.turns[6].steps[0].moved, true);
 });
 
@@ -27,7 +27,7 @@ test("the silent preview waits before opening, holds each turn and stops on the 
 
 test("each spoken line of the preview selects its turn, skipping tool events without losing their positions", () => {
   assert.deepEqual(example.lines.map((_, line) => threadFrame(example, line).through),
-    [0, 1, 2, 3, 6, 7, 10, 11, 14, 15, 16, 17, 19]);
+    [0, 1, 2, 3, 6, 7, 9, 10, 13, 14, 15, 16, 18]);
   for (const line of example.lines.keys()) {
     assert.equal(threadFrame(example, line).active, Math.ceil(line / 2));
   }

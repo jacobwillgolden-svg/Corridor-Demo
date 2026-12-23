@@ -39,7 +39,7 @@ _TENS = {
     "eighty": 80,
     "ninety": 90,
 }
-_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000}
 _NUM_WORD = set(_ONES) | set(_TENS) | set(_SCALES) | {"and", "point"}
 
 _DIGIT = re.compile(r"\$?\d{1,3}(?:,\d{3})+(?:\.\d+)?|\$?\d+(?:\.\d+)?")
@@ -48,7 +48,7 @@ _IDISH = re.compile(r"\b(?:Q|PAY|PREP|TX|CUST)-[A-Z0-9]+\b", re.IGNORECASE)
 _MONEY_WORD = (
     r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
     r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
-    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|and|point)"
+    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|and|point)"
 )
 _CURRENCY_WORD = (
     r"(?:dollars?|usd|bucks|balboas?|pab|pesos?|cop|naira|ngn|rupees?|inr)"
@@ -364,6 +364,8 @@ def extract_numbers(text: str) -> list[float]:
             while index < len(words) and words[index] in _NUM_WORD:
                 buf.append(words[index])
                 index += 1
+            if buf == ["oh"]:
+                continue  # "Oh, thank you."
             value = _flush_words(buf)
             if value is not None:
                 found.append(value)

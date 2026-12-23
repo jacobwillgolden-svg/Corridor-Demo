@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.adapters import MemoryCRMAdapter, MemoryPaymentsAdapter
-from app import countries
+from app import countries, hearing
 from app.coins import ACTIONS, SEND, SWAPS
 from app.funding import how_long
 from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED, WHICH_COUNTRY
@@ -94,14 +95,19 @@ class CallState:
     lock: threading.RLock = field(default_factory=threading.RLock)
     told_pick: bool = False  # He has said that he compared the ways.
 
+    def __post_init__(self) -> None:
+        self.guard.knows_caller(self.policy.verified)
+
     def record_caller(self, text: str) -> bool:
         """True when what they said takes back the quote he had, so the page can put it away too."""
+        text = hearing.clean(text)
         self.caller_turns.append(text)
         quoted = bool(self.policy.current_quote or self.policy.open_quotes)  # One from before the ID is still on the page.
         self.policy.record_caller_turn(text)
         dropped = quoted and not (self.policy.current_quote or self.policy.open_quotes)
         if dropped:
             self.guard.claims.discard_quote()
+        self.guard.knows_caller(self.policy.verified)  # They may be somebody else now.
         self.guard.hear(text)
         return dropped
 
@@ -181,6 +187,17 @@ def picked(result: dict[str, Any]) -> str:
     return "" if ways < 2 else PICKED_TWO if ways == 2 else PICKED
 
 
+def thanks(result: dict[str, Any]) -> str:
+    """To somebody whose numbers match, by the first name they gave, or by none."""
+    first = by_name(str(result.get("full_name") or ""))
+    return f"Thank you, {first}." if first else "Thank you."
+
+
+def by_name(name: str) -> str:
+    """How he speaks to them: "Rosa", or "Mrs Alvarez" to somebody who said so."""
+    return name if re.match(r"(?:Mr|Mrs|Ms|Miss|Dr|Prof|Doctor|Professor) ", name) else name.split(" ")[0]
+
+
 def last_word(name: str, result: dict[str, Any], readback: str = "") -> str:
     """What he says after a step that must be reported exactly."""
     if not result.get("allowed"):
@@ -200,6 +217,8 @@ def last_word(name: str, result: dict[str, Any], readback: str = "") -> str:
             return SCAM_STOP
         # A yes that doesn't count gets the read-back again, and the next yes follows it.
         return f"{CLEAR_YES} {readback}" if readback and result.get("reason") in _ASK_AGAIN else ""
+    if name == "verify_caller" and result.get("over_limit"):  # What they asked for before he knew who they are.
+        return f"{thanks(result)} {over_limit(result, (result.get('asked_for') or {}).get('kind') in SWAPS)}"
     if name == "prepare_transfer":
         return f"{result.get('heads_up') or ''} {result.get('readback') or ''}".strip()
     if name == "confirm_transfer" and result.get("kind") in SWAPS:
@@ -239,12 +258,18 @@ def run_payment_tool(session_id: str | None, name: str, args: dict[str, Any]) ->
         if state.ending and state.ending.line:
             return {"allowed": False, "policy": "refused", "reason": "this turn is over", "stage": state.policy.stage}
         payload = args if isinstance(args, dict) else {}
+        quoted, whose = bool(state.policy.open_quotes), (state.policy.customer or {}).get("customer_id")
         dollar_quote = name == "get_quote" and not payload.get("coin") and payload.get("kind") not in ACTIONS
         before = state.policy.prepared
         if name == "confirm_transfer" and state.talking():
             result = {"allowed": False, "policy": "refused", "reason": STILL_TALKING, "stage": state.policy.stage}
         elif name == "get_quote" and state.caller_turns and not state.policy.said_an_amount():
             result = {"allowed": False, "policy": "refused", "reason": NO_AMOUNT, "stage": state.policy.stage}
+        elif name == "get_quote" and (over := state.policy.too_much(payload.get("amount_usd"), str(payload.get("kind") or "") if payload.get("kind") in ACTIONS else "")):
+            result = over.as_tool_payload()
+        elif name == "get_quote" and "" in (payload.get("destination"), payload.get("coin")):
+            # The script's way to learn that the amount is fine, before it asks for the rest. The page isn't told.
+            result = {"allowed": False, "policy": "refused", "reason": NO_DESTINATION, "stage": state.policy.stage, "quiet": True}
         elif name == "get_quote" and payload.get("kind") == SEND and state.policy.about == "dollars":
             reason = NOT_COINS if state.policy.country_said() else NO_DESTINATION
             result = {"allowed": False, "policy": "refused", "reason": reason, "stage": state.policy.stage}
@@ -264,13 +289,21 @@ def run_payment_tool(session_id: str | None, name: str, args: dict[str, Any]) ->
 
             # The account has a made-up name on it. The caller goes by the one they gave, or by none.
             result = {key: value for key, value in result.items() if key != "full_name"}
-            given = callers_name(state.caller_turns)
+            given = callers_name(state.caller_turns[state.policy.known_since :])
             if given:
                 result["full_name"] = given
+        switched = bool(whose) and (state.policy.customer or {}).get("customer_id") != whose
+        if switched:
+            state.guard.knows_caller(False)  # Nothing of the one before is his to say to the next.
+            state.guard.hear(state.caller_turns[-1] if state.caller_turns else "")
+        state.guard.knows_caller(state.policy.verified)
+        if name == "verify_caller" and result.get("allowed"):
+            state.guard.claims.discard_quote()  # A price from before the ID isn't one to go on with.
         state.guard.learned(result)
         if name == "confirm_transfer" and result.get("allowed"):
             state.guard.confirmed()
-        state.tool_events.append({"name": name, "args": payload, "result": result})
+        dropped = quoted and not state.policy.open_quotes and name == "verify_caller"
+        state.tool_events.append({"name": name, "args": payload, "result": result, "dropped": dropped, "switched": switched})
         if state.ending:
             # The same transfer again, after a question: the model answers it first, and the read-back comes after.
             asked = name == "prepare_transfer" and _same_transfer(before, state.policy.prepared) and not (

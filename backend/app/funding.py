@@ -24,12 +24,26 @@ NAMES_BANK = re.compile(
     r"\bach\b|\ba[ .-]c[ .-]h\b|\b(?:my|the|linked) (?:linked )?(?:bank|checking|savings)\b(?: account)?|\bbank (?:account|transfer|debit)\b|\bdirect debit\b",
     re.IGNORECASE,
 )
+# "Is this the bank?" and "to her bank account" pay nothing by ACH.
+PAYS_BY_BANK = re.compile(
+    r"\bach\b|\ba[ .-]c[ .-]h\b|\bdirect debit\b|\bbank (?:debit|draft)\b|\b(?:by|via|as a|with a|through a) bank transfer\b|"
+    r"(?<!calling )(?<!call )\b(?:from|use|using|with|through|via|out of|off|pull|take|charge|debit|draw)\b[^.?!]{0,25}?\b(?:my|the|our|linked) (?:\w+ )?(?:bank|checking|savings)\b(?: account)?|"
+    r"^\W*(?:(?:no|yes|yeah|actually|please)\W+)*(?:my |the )(?:bank|checking|savings)(?: account)?(?:,? (?:please|instead|then))?\W*$",
+    re.IGNORECASE,
+)
+# "Is that coming out of my checking account?" asks where it comes from, and chooses nothing.
+ASKS_FROM_WHERE = re.compile(
+    r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|"
+    r"\b(?:which|what) (?:account|pocket)\b[^.!]*\?|\bwhere (?:does|is|will) (?:it|that|the money|this) com(?:e|ing) from\b",
+    re.IGNORECASE,
+)
 NAMES_BALANCE = re.compile(r"\b(?:from|use|with|out of) (?:my|the) (?:dollar )?balance\b", re.IGNORECASE)
 TOP_UP = re.compile(
     r"\btop(?:ping)? (?:it |my \w+ )?up\b|\b(?:add|put|load|deposit)\w*\b[^.?!]*\b(?:to|in|into|on) (?:my|the) (?:balance|account)\b|\bdeposit (?:money|cash|funds)\b",
     re.IGNORECASE,
 )
 NO_TOP_UP = "I can't top up your balance on a call, but I can pay a transfer straight from your bank by ACH."
+NO_TOP_UP_HERE = "Nobody can top up a balance on a call here."  # To somebody without a bank on file, or whose account he doesn't know yet.
 
 
 def how_long(minutes: Any) -> str:

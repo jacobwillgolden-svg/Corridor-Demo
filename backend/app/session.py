@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from app import backup, explainers, limits, shown, spoken
+from app import backup, explainers, handover, limits, shown, spoken
 from app.calls import Ending, drop_call, register_call, replace_agent
 from app.config import (
     CALL_SECONDS,
@@ -50,7 +50,8 @@ from app.manners import filthy
 from app.redaction import redact, redact_value
 from app.coins import SWAPS
 from app.numbers import extract_numbers
-from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, Desk, read_call, speaks_another_language
+from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, out_of_place, read_call, signs_off, speaks_another_language, what_to_change
+from app.stranger import fits_a_stranger
 from app.transport.protocol import AudioTransport
 
 log = logging.getLogger("corridor.session")
@@ -105,6 +106,8 @@ def _the_callers(heard: str, line: str, left: float) -> str:
 
 
 def _signed_off(text: str, last_line: str) -> bool:
+    if signs_off(text, last_line):
+        return True
     words = text.lower().replace("’", "'").strip(" .!,")
     if re.fullmatch(
         r"(?:(?:thanks|thank you|okay|ok|never mind|no)[ ,.!]+)*"
@@ -380,7 +383,7 @@ class CallSession:
         if not text:
             return
         if len(text) > MAX_TEXT_CHARS:
-            await self._say_fixed("That's a lot at once. Give me the short version?")
+            await self._say_fixed("That's a lot at once. Could you give me the short version, please?")
             return
         self.said_misheard = False
         if self.speaking:
@@ -503,14 +506,18 @@ class CallSession:
         async with self.turn_lock:
             if self.closing:
                 return
-            self.muted = False
+            self.muted, stranger = False, False
             if record:
+                known = self.policy.verified
                 dropped = self.state.record_caller(caller_text)
+                stranger = known and not self.policy.verified  # Somebody else has the phone now.
+                if stranger:
+                    self.history = handover.fresh_start(self.policy.passed_on)
                 redacted = redact(caller_text)
                 self.log.add(self.call_id, "turn", {"role": "caller", "text": redacted})
                 await self.transport.send_event({"type": "you", "text": shown.words(caller_text)})
-                if dropped:
-                    await self.transport.send_event({"type": "dropped"})  # The page puts the quote away.
+                if dropped or stranger:
+                    await self.transport.send_event({"type": "dropped"})  # The page puts the quote away, and the account with it.
                     await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
             self.speech_ended_at = stopped_at or self.clock()
             self.transcription_ms = transcription_ms
@@ -528,16 +535,22 @@ class CallSession:
             if self.policy.domestic:
                 final = self._note_turn(caller_text, NO_DOMESTIC)
             elif self.policy.objection == "change":
-                final = self._note_turn(caller_text, AFTER_NO)
+                final = self._note_turn(caller_text, what_to_change(before, caller_text))
             elif self.live and self.policy.objection == "late":
                 final = self._note_turn(caller_text, SWAPPED_ALREADY if self._was_a_swap() else SENT_ALREADY)  # Too late to change.
+            elif self.live and stranger:
+                final = await self._from_the_script(caller_text, before)  # The model still has the last account in its talk.
             elif self.live and (identity := self._identity_turn(caller_text)):
                 if identity.phone:
                     final = await self._from_the_script(caller_text, before)
                 else:
                     final = self._note_turn(caller_text, ASK_PHONE)
+            elif self.live and self._agrees(caller_text):
+                final = await self._from_the_script(caller_text, before)  # The rules know a clear yes. The model once missed one.
             else:
                 final = self._with_read_back(caller_text, await self._answer(caller_text))
+                if self.live and not self._just_sent() and (out_of_place(final, before, caller_text) or self._too_knowing(final)):
+                    final = await self._from_the_script(caller_text, before)
                 if self.live and final.strip() == AFTER_NO and not _TURNS_DOWN.search(caller_text) and not self.policy.prepared:
                     final = await self._from_the_script(caller_text, before)  # "Just this once." isn't a no either.
             sent = self._just_sent()
@@ -549,9 +562,11 @@ class CallSession:
                 await self._stopped(wrong[0], final)
                 await self._emit_tools()
             if GOODBYE.lower() in final.lower().replace("’", "'") and not _signed_off(caller_text, self.line):
-                final = "What would you like to send?"
+                final = WHAT_NEXT
                 if self.history and self.history[-1].get("role") == "assistant":
                     self.history[-1]["content"] = final
+            if stranger:
+                self.history = self.history[len(before) :]  # The note was for the script.
             self.answer_ready_at = self.clock()
             await self._speak_checked(final)
             await self._finish_turn()
@@ -575,6 +590,18 @@ class CallSession:
         if desk.told_id and desk.customer and (desk.phone or re.fullmatch(r"\s*(?:CUST-)?\d{4}\W*", caller_text, re.I)):
             return desk
         return None
+
+    def _agrees(self, caller_text: str) -> bool:
+        """A clear yes to a read-back they have heard. `confirm_transfer` still decides whether it moves the money."""
+        if not (self.policy.prepared and self.policy.readback_played):
+            return False
+        return read_call([*self.history, {"role": "user", "content": caller_text}]).agrees()
+
+    def _too_knowing(self, answer: str) -> bool:
+        """Before the ID he may only say what fits a stranger. The guard stops the plain claims, and says so on the page."""
+        if self.policy.verified or self._checked(answer)[1]:
+            return False
+        return not fits_a_stranger(answer, self.state.caller_turns[self.policy.known_since :])
 
     def _with_read_back(self, caller_text: str, answer: str) -> str:
         """"It takes about twelve minutes. Shall I send it?" A yes to that wouldn't count, so he reads it back again."""
@@ -692,9 +719,13 @@ class CallSession:
                     "operator_note": self.policy.operator_note(),
                 },
             )
-            if again:
+            if again or result.get("quiet"):
                 continue  # The model did it and was stopped, and the script did it again: one step to the caller.
+            if item.get("switched"):
+                await self.transport.send_event({"type": "stage", "stage": "verification"})  # The page puts the last account away.
             await self.transport.send_event(shown.step(name, result))
+            if item.get("dropped"):
+                await self.transport.send_event({"type": "dropped"})  # A price from before the ID. He looks it up again.
             await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
 
     async def _from_the_script(self, caller_text: str, before: list[dict[str, Any]]) -> str:
@@ -708,6 +739,8 @@ class CallSession:
             return str(result.get("final_response") or FIXED_LINE)
         except Exception as exc:
             log.warning("the script failed too: %s", type(exc).__name__)
+            if self._just_sent():
+                return self._note_turn(caller_text, SWAPPED_BUT_LATE if self._was_a_swap() else SENT_BUT_LATE)
             return self._note_turn(caller_text, FIXED_LINE)
         finally:
             self._replace_agent()  # The model answers the next turn again.

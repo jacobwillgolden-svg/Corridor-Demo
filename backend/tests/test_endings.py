@@ -41,12 +41,12 @@ def _model(answers):
 
 
 async def test_sent_is_said_by_code_not_by_the_model(google):
-    asked = _model({})
     caller = await _to_the_read_back()
-    asked.clear()
+    asked = []
+    start_fake().reset(lambda body: asked.append(body.get("model")) or demo_handler(body))
     await caller.says("Yes, send it.")
     assert caller.seen("agent")[-1]["text"] == "The transfer is sent and should arrive in about 12 minutes. Anything else?"
-    assert len(asked) == 1, "the model isn't asked again after the step"
+    assert asked and not any("gemini" in str(model) for model in asked), "the script does it, and the model isn't asked at all"
     assert caller.session.history[-1]["content"].startswith("The transfer is sent")
     await caller.hang_up()
 

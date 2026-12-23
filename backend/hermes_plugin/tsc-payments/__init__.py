@@ -9,7 +9,10 @@ from app.seed import DESTINATION_LIST
 
 _SCHEMAS = {
     "verify_caller": {
-        "description": "Verify the caller with a synthetic customer id and phone last four.",
+        "description": (
+            "Verify the caller with a synthetic customer id and phone last four. Everything about an account waits for this. "
+            "asked_for in the result is what the caller wanted before: quote it now."
+        ),
         "parameters": {
             "type": "object",
             "properties": {
@@ -21,7 +24,8 @@ _SCHEMAS = {
     },
     "get_quote": {
         "description": (
-            "Quote one thing the caller wants to do. kind send_dollars: dollars to a person, needs destination "
+            "Quote one thing the caller wants to do, once they are verified, or before that when they only ask what it costs. "
+            "kind send_dollars: dollars to a person, needs destination "
             f"({DESTINATION_LIST}) and amount_usd. kind send_coin: a coin to a person, saved or new. kind buy_coin: swap dollars for a coin. "
             "kind sell_coin: swap a coin for dollars. kind swap_coin: swap from_coin for coin. The coin kinds need coin, and one amount, "
             "whichever the caller said: amount_usd, coin_amount, or for swap_coin from_amount. pay_from is for send_dollars only: bank "

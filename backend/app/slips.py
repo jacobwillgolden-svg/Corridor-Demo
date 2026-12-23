@@ -10,20 +10,27 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
+from app.countries import spoken
+
 FAR_MORE = 5  # Times what they usually send this person: the size of a zero too many, with room for a generous month.
 ALIKE = 0.8
 AT_MOST = 2  # Warnings in one breath. The worst come first.
 
 _PRESSED = re.compile(
     r"\b(?:gift cards?\b(?!.*\b(?:birthday|christmas|wedding|present|graduation|anniversary))|bail|jail(?:ed)?|prison|ransom|warrant|arrest(?:ed)?|lottery|sweepstakes|safe account|secure account|tech support|"
-    r"(?:my|your|the) (?:computer|phone|laptop|account) (?:is|was|has been|has|got) (?:infected|hacked|a virus|blocked|locked|compromised)|"
-    r"(?:pay|send|fee)\b.{0,30}\b(?:unlock|release|claim|collect)|(?:my|your|the|a) (?:prize|winnings|inheritance)|"
-    r"promis\w+ .{0,30}(?:percent|%|returns?|profits?)|\d+ ?(?:percent|%) (?:a|per|every) (?:day|week|month)|"
+    r"(?:my|your|the) (?:computer|phone|laptop|account) (?:is|was|has been|has|got) (?:infected|hacked|a virus|blocked|locked|compromised)|(?:pay|send|fee)\b.{0,30}\b(?:unlock|release|claim|collect)|"
+    r"(?:my|your|the|a) (?:prize|winnings|inheritance)|promis\w+ .{0,30}(?:percent|%|returns?|profits?)|\d+ ?(?:percent|%) (?:a|per|every) (?:day|week|month)|"
     r"the (?:irs|police|fbi|bank|tax office) (?:called|told|said|says|asked|wants|needs)|from the (?:irs|police|fbi|tax office)|"
-    r"(?:guaranteed|double|triple) (?:my |your |the )?(?:returns?|profits?|money|bitcoin|coins?)|"
-    r"(?:met|know) (?:him|her|them) (?:online|on (?:an app|the internet|facebook|instagram|tinder|whatsapp|telegram))|"
+    r"(?:guaranteed|double|triple) (?:my |your |the )?(?:returns?|profits?|money|bitcoin|coins?)|(?:met|know) (?:him|her|them) (?:online|on (?:an app|the internet|facebook|instagram|tinder|whatsapp|telegram))|"
     r"(?:told|asked|said|says|begged) (?:me )?(?:not to|don't|never to) tell|keep (?:it|this) (?:a )?secret|"
-    r"(?:he|she|they|someone|somebody|a man|a woman|the caller) (?:says|said|told me) (?:it's|it is|that it's|to) (?:urgent|hurry|be quick))\b",
+    r"(?:he|she|they|someone|somebody|a man|a woman|the caller) (?:says|said|told me) (?:it's|it is|that it's|to) (?:urgent|hurry|be quick)|"
+    # Somebody they have only met online.
+    r"(?:boyfriend|girlfriend|fianc[eé]e?|man|woman|guy|lady|friend|someone|somebody)\b[^.?!]{0,30}\b(?:online|on the internet|on (?:facebook|instagram|tinder|whatsapp|telegram|an app))|(?:online|"
+    r"internet) (?:boyfriend|girlfriend|friend)|"
+    r"(?:we|i)(?:'ve| have)? (?:haven't|have never|never|not) (?:actually |really |ever |even )?met\b(?! with)|(?:worry|worried|afraid|think|feel like)\b[^.?!]{0,25}\b(?:trick|scam|con)|"
+    # "Microsoft" on the phone, and somebody who says what to say.
+    r"(?:microsoft|apple|amazon|google|paypal|windows|tech support|the fraud (?:team|department)|customs|social security|medicare)\b[^.?!]{0,30}\b(?:says?|said|told|called|calls|calling|asked|wants|needs)|"
+    r"tell(?:s|ing)? me what to (?:say|do)|(?:he's|she's|they're) (?:still )?on the (?:other )?(?:phone|line))\b",
     re.IGNORECASE,
 )
 _NOT_MINE = re.compile(r"\b(?:not|isn't|wasn't|isnt|wasnt) (?:really |actually )?(?:my|mine)\b", re.IGNORECASE)
@@ -93,7 +100,7 @@ def find(
             found.append(("name", f"Check the name: it's spelled a little differently from the {near['name']} you have saved."))
             saved = near
     if saved and place and saved["place"] and place != saved["place"]:
-        found.append(("place", f"Check the country: your saved {saved['name']} is in {saved['place']}, not {place}."))
+        found.append(("place", f"Check the country: your saved {saved['name']} is in {spoken(saved['place'])}, not {spoken(place)}."))
     usual = float(saved.get("usual_usd") or 0) if saved else 0.0
     if usual and amount_usd >= FAR_MORE * usual:
         found.append(("zero", f"Check the zeros: you usually send {_first(name)} about {_dollars(usual)}, and this is {_dollars(amount_usd)}."))

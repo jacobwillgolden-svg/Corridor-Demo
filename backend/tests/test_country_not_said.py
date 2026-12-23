@@ -94,7 +94,7 @@ def test_fallback_also_leaves_the_coin_quote():
     from tests.test_corrections import _call
 
     said, sent = _call("Send 50 USDT", "I want to send $50 to my dad.")
-    assert "Where" in said[-1] and "USDT" not in said[-1]
+    assert "Which country" in said[-1] and "USDT" not in said[-1]
     assert not sent
 
 

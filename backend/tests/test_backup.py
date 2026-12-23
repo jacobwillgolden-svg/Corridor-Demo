@@ -262,7 +262,7 @@ async def test_one_slow_answer_does_not_end_live(google, monkeypatch):
     await caller.says("Send money to Panama")
     print("gave up after", round(time.monotonic() - started, 1))
     google.fail = None
-    assert "dollars" in caller.seen("agent")[-1]["text"]
+    assert "customer ID" in caller.seen("agent")[-1]["text"]
     assert not caller.seen("mode")
     hits = google.hits
     await caller.says("Quote 250 dollars to Panama for Maria Gonzalez.")

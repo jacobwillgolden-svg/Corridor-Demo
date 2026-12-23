@@ -110,7 +110,8 @@ _SURNAME = (
     r"(?!(?:and|or|maybe|instead|please|for|to|now|then|from|with|not|today|is|was|on|by|next|again|thanks)\b)"
     r"(?:[\w'-]+\s+in\b|(?-i:[A-Z][a-z]+)\b)"
 )
-_AS_PERSON = rf"(?!\s+(?:in\b|{_SURNAME}))"
+_NO_PLACE = r"(?!\s+(?:cash|full|total|time|person|advance|case|rupees|dollars|usd|one|two|three|parts|a|an|the|\d+)\b)"  # "To India in rupees."
+_AS_PERSON = rf"(?!\s+(?:in\b{_NO_PLACE}|{_SURNAME}))"
 
 
 def _pattern(names: dict[str, str]) -> str:
@@ -127,6 +128,11 @@ QUESTION = re.compile(
     r"|\b(?:can|could|may|do|does|why|how|what|tell me about|status|restrictions)\b",
     re.I,
 )
+
+
+def spoken(country: str) -> str:
+    """As it stands in a sentence: "to the United Kingdom"."""
+    return f"the {country}" if country in ("Philippines", "United Kingdom") else country
 
 
 def places(text: str) -> list[str]:

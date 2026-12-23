@@ -119,6 +119,9 @@ export function offerFromTool(event: Record<string, unknown>): boolean {
   return Boolean(((event.result ?? {}) as Record<string, unknown>).offer);
 }
 
+/** He doesn't know who is calling: not yet, or not any more, because somebody else has the phone. Then the page shows nothing of an account. */
+export const isStranger = (stage: string): boolean => stage === "greeting" || stage === "verification";
+
 export function balancesFromTool(event: Record<string, unknown>): Balances | null {
   const held = ((event.result ?? {}) as Record<string, unknown>).balances;
   if (!held || typeof held !== "object") return null;

@@ -30,7 +30,7 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "I live in Texas, does that matter?"), TO_MARIA),
     ((PANAMA, "She used to live in New York"), TO_MARIA),
     # Another way to say the country.
-    (("Send 100 dollars to London", "John Smith"), "send $100 to John Smith in United Kingdom"),
+    (("Send 100 dollars to London", "John Smith"), "send $100 to John Smith in the United Kingdom"),
     (("Send 100 dollars to my sister in Medellin",), "To send 100 dollars to Colombia"),
     (("Send 100 to indea for Priya Shah",), "send $100 to Priya Shah in India"),
     (("Panama or Colombia",), "Panama or Colombia?"),
@@ -49,7 +49,7 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "yes", "That's wrong!"), SENT_ALREADY),
     ((PANAMA, "yes", "I changed my mind"), SENT_ALREADY),
     (("Buy 100 dollars of bitcoin", "yes", "That's wrong"), SWAPPED_ALREADY),
-    ((PANAMA, "yes", "do the same again"), "To send 50 dollars to Panama"),
+    ((PANAMA, "yes", "do the same again"), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", "That's wrong. Send 20 to Juan Perez in Colombia"), "send $20 to Juan Perez in Colombia"),
     # Inside the United States.
     ((FLORIDA,), NO_DOMESTIC),

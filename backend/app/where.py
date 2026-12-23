@@ -13,7 +13,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from app import coins, countries
+from app import coins, countries, hearing
 from app.numbers import extract_money, extract_numbers
 
 _STATES = (
@@ -130,6 +130,7 @@ _WAS_THERE = re.compile(  # "She used to live in New York", and that isn't where
     r"moved (?:here )?from(?!.*\bto\b)|trip to)\b(?:(?!\b(?:send\w*|transfer\w*|and|but|now|currently|lives|she's|he's|they're)\b)[^.!?;])*$",
     re.IGNORECASE,
 )
+_BESIDE = re.compile(r"\b(?:is|are|'s|isn't|not)\b[^.!?;]{0,15}\b(?:near|close to|next to|beside|far from|north of|south of|east of|west of|bigger than|smaller than|like)\s+(?:the\s+)?$", re.IGNORECASE)
 _LISTED = re.compile(r"(?:^|[,.;:!?]|\b(?:or|and|is|maybe|think|say|city of|downtown))\W*$", re.IGNORECASE)
 _DENIED = re.compile(
     r"\b(?:not|never|isn't|wasn't|ain't|aren't|instead of|rather than|forget|skip|except|(?:any|every)(?:where|thing|place) but)\s+(?:(?:to|in|for|going|sending|it|about)\s+){0,3}(?:the\s+)?$"
@@ -245,8 +246,15 @@ def read(text: str, line: str = "", sending: bool = False) -> Where:
     return result
 
 
+_DROPS = re.compile(r"\b(?:never ?mind|nvm|forget it|drop (?:it|that)|cancel (?:it|that|this|everything|the (?:transfer|payment|swap)))\b(?:\W+(?:and|then|instead|just|please|now|rather|ok|okay)\b)*", re.IGNORECASE)
+
+
 def after_starting_over(text: str) -> str:
     """"Scratch that. 50 dollars to Juan": only what comes after it counts. "Scratch that, make it 80" changes one thing, and the rest stays."""
+    for drops in reversed(list(_DROPS.finditer(text))):  # "Never mind" alone only calls it off. "Cancel that and send 50 to Tom Baker" asks for another.
+        rest = text[drops.end() :]
+        if not _NOT_AFRESH.search(text[: drops.start()]) and extract_numbers(rest) and (TO_WHOM.search(rest) or re.search(r"\b(?:buy|sell|swap)\b", rest, re.IGNORECASE)) and "?" not in rest:
+            return rest
     for over in reversed(list(_AFRESH.finditer(text))):
         rest = text[over.end() :]
         if not _NOT_AFRESH.search(text[: over.start()]) and (over["all"] or not _changes_one_thing(rest)):
@@ -302,7 +310,7 @@ def sounds_like(country: str, text: str) -> bool:
 def first_transfer(text: str) -> str:
     """Two sends in one breath. The second amount and place belong to a different transfer."""
     cuts = list(_AND_ANOTHER.finditer(text))
-    first = bisect_left(cuts, True, key=lambda cut: bool(extract_numbers(text[: cut.start()])))  # The first after an amount.
+    first = bisect_left(cuts, True, key=lambda cut: bool(extract_numbers(hearing.without_asides(text[: cut.start()]))))  # The first after an amount, and not after "two transfers".
     return text[: cuts[first].start()] if first < len(cuts) and extract_numbers(text[cuts[first].end() :]) else ""
 
 
@@ -378,7 +386,7 @@ def _meant(text: str, match: re.Match[str], about: str, a_name: bool) -> str:
     city = lead["city"].strip() if lead else ""
     if city and not (city.endswith(",") or state and (lead["prep"].lower() != "to" or _WITH_A_STATE.fullmatch(city))):
         lead = None  # "To Joe Montana", and "in South America".
-    if _WAS_THERE.search(clause):
+    if _WAS_THERE.search(clause) or about != "where" and _OUTINGS.search(clause) and not (asks_to_send(clause) or _THEY_ARE.search(clause)):
         return "theirs"
     if not lead:
         alone = (_FILLERS.fullmatch(clause.rsplit(",", 1)[-1]) or state and _WITH_A_STATE.fullmatch(clause.strip())) and _ENDS.match(after)
@@ -399,14 +407,22 @@ def _meant(text: str, match: re.Match[str], about: str, a_name: bool) -> str:
     return "there"
 
 
+_THEY_ARE = re.compile(r"\b(?:he|she|they|who)(?:'s|'re| is| are)\b", re.IGNORECASE)  # "He's on vacation in Colombia" says where he is.
+_OUTINGS = re.compile(  # "I owe him for the hotel in Paris."
+    r"\b(?:hotel|flat|apartment|trip|holiday|vacation|honeymoon|conference|meeting|course|flight|tickets?|restaurant|concert|airport|stay|weekend|visit)\b(?: \w+){0,2} (?:in|to|at|from) (?:the )?$", re.IGNORECASE
+)
+
+
 def _how_named(text: str, match: re.Match[str], about: str = "") -> str:
     """The same for a country we send to, which counts wherever it stands in the line."""
     before = text[: match.start()]
     if _DENIED.search(before) or _WRONG.match(text, match.end()):
         return "denied"
+    if (beside := _BESIDE.search(before)) and countries.PAYOUT.search(before[: beside.start()]):
+        return "theirs"  # "The Philippines is close to Panama" says nothing of where it goes.
     clause = _clause(before)
     lead = _LEAD.search(clause)
-    if _WAS_THERE.search(clause):
+    if _WAS_THERE.search(clause) or about != "where" and _OUTINGS.search(clause) and not (asks_to_send(clause) or _THEY_ARE.search(clause)):
         return "theirs"
     if not _is_theirs(clause, lead, about):
         return "there"
