@@ -254,7 +254,8 @@ def aside(desk: Desk) -> str:
         if not desk.verified or not desk.balances:
             return NOT_UNTIL if not desk.verified else ""
         only = coins.which(text)
-        return coins.balance_line(desk.balances, only[0] if len(only) == 1 else "")
+        worth = coins.price_line(only[0]) if len(only) == 1 and coins.PRICE.search(text) and "worth" in text.lower() else ""
+        return f"{coins.balance_line(desk.balances, only[0] if len(only) == 1 else '')} {worth}".strip()
     if re.search(r"\bwhy\b", text, re.IGNORECASE) and re.search(r"\b(?:saved|contacts?|address)\b", text, re.IGNORECASE):
         return NO_ADDRESSES
     if coins.CONTACTS.search(text):

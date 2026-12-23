@@ -13,7 +13,9 @@ from app.policy import caller_digit_stream, digits_misheard
 CUST = re.compile(r"(?:\bcust(?:omer)?\b[^\d$]{0,30}?|\bc[\s-]*)(\d{4})(?!\d)", re.IGNORECASE)
 ID = re.compile(r"(?:\bcust(?:omer)?\b|\bc(?=[\s-]*\d)|\bid\b|\baccount\b)[^\d$]{0,30}?(\d{4})(?!\d)", re.IGNORECASE)
 PHONE = re.compile(r"(?:\blastfour\b|\b(?:tele)?phone\b|\bmobile\b|\bending\b|\bdigits\b)[^\d$]{0,30}?(\d{4})(?!\d)", re.IGNORECASE)
-PAYMENT = re.compile(r"\bpay(?:ment)?(?: number)?[-\s#]*(\d{5})\b(?!\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE)
+PAYMENT = re.compile(  # "PAY-24018", and "my reference number is 24018".
+    r"\b(?:pay(?:ment)?(?: number)?|(?:payment|transfer|reference|tracking|confirmation)(?: (?:number|no\.?|reference|code|id)){1,2}(?:'s| is)?)[-\s#:]*(\d{5})\b(?!\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE
+)
 # "My phone is 917 555 4412", with all of its digits, and "4412 is my phone".
 _WHOLE_PHONE = re.compile(r"(?<![\d$.,-])(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?(\d{4})(?![\d.,]*\d)(?!\s*(?:dollars?|bucks|usd)\b)")
 _LONG_PHONE = re.compile(r"(?<![\d$.,+-])(?:\+\d{1,3}|0\d{1,4})(?:[\s.-]?\(?\d{2,5}\)?){1,4}(?![\d.,]*\d)")  # "020 7946 4412", "+507 6123 4412".

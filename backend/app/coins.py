@@ -49,16 +49,17 @@ ADVICE = re.compile(
 )
 BALANCE = re.compile(
     r"(?<!not my )(?<!from my )(?<!use my )(?<!of my )(?<!using my )(?<!half my )(?<!all my )(?<!whole )(?<!entire )(?<!rest of my )\bbalances?\b|\bwhat(?:'s| is| do i have) left\b|"
-    r"\b(?:which|what) (?:ones? |coins? |crypto )?do i (?:have|own|hold)\b(?! to\b)|\bhow much(?:'s| is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?)\b)|"
+    r"\b(?:which|what) (?:ones? |coins? |crypto )?do i (?:have|own|hold)\b(?! to\b)|\bhow much(?:'s| is)? left\b|\b(?:do i|have i) (?:still |even )?(?:have|got|own|hold) (?:any|some|enough)\b(?! (?:to|time|questions?|(?:saved )?contacts?)\b)|"
     r"\bhow (?:much|many)\b[^.?!]*\b(?:do i|have i|i've|i) (?:\w+ )?(?:have|got|hold|own)\b(?! to\b)|\bwhat (?:do|have) i (?:\w+ )?(?:have|hold|own|got)\b(?! to\b)|\b(?:my|the) (?:holdings|portfolio|wallet)\b|"
-    r"\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much is (?:left|in (?:my|there)|there)\b(?! (?:to|for)\b)|"
+    r"\bwhat(?:'s| is) in my (?:account|wallet)\b|\bhow much(?: money| cash)? is (?:left|in (?:my|there)|there)\b(?! (?:to|for)\b)|"
+    rf"\btell me what i(?:'ve| have)(?: got)?\b(?! to\b)|\bam i broke\b|\b(?:how much (?:is|are)|what(?:'s| is| are)) my (?:\w+ )?(?:{_ANY}|coins?|crypto) (?:\w+ )?worth\b|"
     # "The account has 3,000 dollars in it, yes?" No amount to send, and not his to say yes to before he knows whose it is.
     r"\b(?:my|the|this|that) (?:account|wallet)\b[^.?!]*\b(?:has|have|had|holds?|shows?|says?|is at)\b[^.?!]*\d|"
     r"\bi(?:'ve| have)(?: got)? (?:about |around |over )?\$?\d[\d,.]*(?: dollars| bucks)? (?:in (?:my|the|this) (?:account|wallet)|saved|left|with you|on (?:my|the) account)\b",
     re.IGNORECASE,
 )
 CONTACTS = re.compile(
-    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwho(?:'s| is| do i have) saved\b|"
+    r"\b(?:my|the|any|which|what) (?:saved )?contacts?\b|\bsaved (?:contacts?|address\w*)\b|\baddress book\b|\bwho can i send\b|\bwhom?(?:'s| is| do i have| have i) saved\b|\bwho do i (?:usually|normally|always|often|mostly) (?:send|pay)\b|"
     r"\b(?:is|are|do i have|have i got) [^\W\d_]+(?: [^\W\d_]+)? (?:already )?(?:saved|in my contacts|on my list)\b|\b(?:do|have) you (?:have |got )(?:her|him|them|[^\W\d_]+) saved\b",
     re.IGNORECASE,
 )

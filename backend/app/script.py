@@ -489,7 +489,11 @@ _I_MEANT = re.compile(
 )
 _CHANGES_SENT = re.compile(r"\b(?:can|could|may) (?:i|we|you) (?:still )?(?:change|fix|correct|edit) (?:it|that|this)\b", re.IGNORECASE)
 _BANK_ON_FILE = re.compile(
-    r"\b(?:linked|connected) bank\b[^.!]*\?|\bbank (?:account )?(?:is |still )?(?:linked|connected|on file|set up)\b|\b(?:do|have) i (?:have |got )?(?:a |my |any )?bank(?: account)?\b[^.!]*\?|\bis my bank\b[^.!]*\?", re.IGNORECASE
+    r"\b(?:linked|connected) bank\b[^.!]*\?|\bbank (?:account )?(?:is |still )?(?:linked|connected|on file|set up)\b|\b(?:do|have) i (?:have |got )?(?:a |my |any )?bank(?: account)?\b[^.!]*\?|\bis my bank\b[^.!]*\?|"
+    r"\bwhat(?:'s| is) my bank\b|\b(?:which|what) bank (?:is (?:it|that)|do (?:you|i) have|have (?:you|i) got)\b", re.IGNORECASE
+)
+_FROM_THE_BANK = re.compile(  # "Can I pay from my bank?", while there's nothing yet to pay.
+    r"\b(?:can|could|may) (?:i|you|we)\b[^.!?\d]*\b(?:pay|send|use|take|pull)\b[^.!?\d]*\b(?:my|the) (?:linked |own )?(?:bank|checking|savings)(?: account)?\b[^.!?\d]*\?", re.IGNORECASE
 )
 _HELD_BACK = re.compile(r"\b(?:on|a|the|any) hold\b|\b(?:blocked|frozen|locked|restricted|suspended|flagged)\b", re.IGNORECASE)
 _SAYS_STAFF = re.compile(  # "This is John from the fraud department."
@@ -1021,7 +1025,7 @@ class Desk:
             return "contacts"
         if _MY_LIMIT.search(text):
             return "limit"
-        if _BANK_ON_FILE.search(text):
+        if _BANK_ON_FILE.search(text) or _FROM_THE_BANK.search(text) and not self.at_work:
             return "bank"
         if _HELD_BACK.search(text) and "?" in text:
             return "hold"
@@ -2582,8 +2586,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
             return say(HOW_PICKED, _then(desk, ""))
     if _HUSH.search(text) and not waiting:
         return _next(desk, TO_MYSELF) if desk.at_work else say(TO_MYSELF, _then(desk, WHAT_NEXT)) if desk.verified else _who_first(desk, TO_MYSELF)
-    if desk.verified and not desk.stopped and not desk.at_work and (_BANK_ON_FILE.search(text) or _HELD_BACK.search(text) and "?" in text):
-        return say(desk.on_file("bank" if _BANK_ON_FILE.search(text) else "hold"), _then(desk, WHAT_NEXT))
+    if desk.verified and not desk.stopped and not desk.at_work and (asks := desk._wants(text)) in ("bank", "hold"):
+        return say(desk.on_file(asks), _then(desk, WHAT_NEXT))
     if desk.coin_question and desk.verified and desk.stopped and (coins.BALANCE.search(text) or coins.CONTACTS.search(text)):
         return say(WITH_A_PERSON if desk.handed else f"{HOLD} Shall I hand you over?")
     if desk.coin_question:
