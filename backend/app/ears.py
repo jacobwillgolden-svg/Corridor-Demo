@@ -7,6 +7,7 @@ import base64
 import contextlib
 import json
 import logging
+import time
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.protocol import State
@@ -18,6 +19,7 @@ log = logging.getLogger("corridor.ears")
 # Google doesn't promise that the last words come before its "complete", and "Yes. No, wait." must not be read as "Yes."
 LATE_SECONDS = 0.15
 LATE_YES_SECONDS = 0.4
+REOPEN_SECONDS = 4
 
 
 class Ears:
@@ -30,6 +32,19 @@ class Ears:
         self._before: asyncio.Task[str] | None = None
         self._late = LATE_SECONDS
         self._timeouts = 0
+        self._reopening: asyncio.Task[None] | None = None
+        self._closed = False
+        self._steps: list[tuple[str, float]] = []  # What the line was doing, and since when. For the log.
+        self._some = False  # Whether any of his words had come.
+
+    def _at(self, step: str) -> None:
+        self._steps.append((step, time.monotonic()))
+
+    def _slow(self) -> str:
+        """"connecting 0.3 s, setting up 1.2 s, no words had come": which step was slow, and never what was said."""
+        ends = [since for _, since in self._steps[1:]] + [time.monotonic()]
+        took = [f"{step} {end - since:.1f} s" for (step, since), end in zip(self._steps, ends)]
+        return ", ".join([*took, "some words had come" if self._some else "no words had come"])
 
     def hear(self, pcm: bytes) -> None:
         if not EARS_URL:
@@ -38,6 +53,9 @@ class Ears:
             if self._timeouts >= 2:
                 return
             self._sound = asyncio.Queue()
+            self._closed = self._some = False
+            if self._reopening is None or self._reopening.done():
+                self._steps = []
             self._words = asyncio.create_task(self._listen(self._sound, self._before))
         self._sound.put_nowait(pcm)
 
@@ -58,7 +76,12 @@ class Ears:
             return text
         except Exception as exc:
             self._timeouts = self._timeouts + 1 if isinstance(exc, TimeoutError) else 0
-            log.warning("streaming speech to text failed: %s", type(exc).__name__)
+            log.warning("streaming speech to text failed: %s, %s", type(exc).__name__, self._slow())
+            if isinstance(exc, TimeoutError) and not self._closed:  # At once, so the next thing he says doesn't wait for a new line.
+                if self._reopening is None or self._reopening.done():
+                    self._steps = []
+                    self._reopening = asyncio.create_task(self._reopen())
+                self._before = self._reopening
             return None
 
     def forget(self) -> None:
@@ -68,7 +91,10 @@ class Ears:
             words.cancel()
 
     def close(self) -> None:
+        self._closed = True
         self.forget()
+        if self._reopening:
+            self._reopening.cancel()
         self._hang_up()
 
     def _hang_up(self) -> None:
@@ -87,10 +113,12 @@ class Ears:
                     await asyncio.wait_for(line.recv(), 0.01)
             await line.send(json.dumps({"realtimeInput": {"activityStart": {}}}))
             heard = asyncio.create_task(self._until_final(line))
+            self._at("while he spoke")
             while (pcm := await sound.get()) is not None:
                 audio = {"data": base64.b64encode(pcm).decode("ascii"), "mimeType": "audio/pcm;rate=16000"}
                 await line.send(json.dumps({"realtimeInput": {"audio": audio}}))
             await line.send(json.dumps({"realtimeInput": {"activityEnd": {}}}))
+            self._at("waiting for Google")
             return await heard
         except BaseException:
             if heard:
@@ -98,9 +126,19 @@ class Ears:
             self._hang_up()  # Or its late words would be taken for the next ones.
             raise
 
+    async def _reopen(self) -> None:
+        try:
+            async with asyncio.timeout(REOPEN_SECONDS):
+                await self._open()
+        except BaseException as exc:
+            self._hang_up()
+            if not isinstance(exc, Exception):
+                raise
+
     async def _open(self) -> ClientConnection:
         if self._line and self._line.state is State.OPEN:
             return self._line
+        self._at("connecting")
         self._line = await connect(
             EARS_URL, additional_headers={"x-goog-api-key": GEMINI_API_KEY}, open_timeout=3, close_timeout=1, max_size=2**20
         )
@@ -111,6 +149,7 @@ class Ears:
             # The browser says when he starts and stops.
             "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
         }
+        self._at("setting up")
         await self._line.send(json.dumps({"setup": setup}))
         while "setupComplete" not in json.loads(await self._line.recv()):
             pass
@@ -125,5 +164,6 @@ class Ears:
                 return words
             said = json.loads(message).get("serverContent") or {}
             words += str((said.get("inputTranscription") or {}).get("text") or "")
+            self._some = bool(words)
             if until is None and (said.get("generationComplete") or said.get("turnComplete")):
                 until = now() + self._late

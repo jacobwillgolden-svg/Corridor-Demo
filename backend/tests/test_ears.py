@@ -42,11 +42,14 @@ class Service:
         self.answers: list = []
         self.lines = 0
         self.heard: list[bytes] = []
+        self.set_up_after: list[float] = []  # Seconds, for each new line.
 
     async def __call__(self, line) -> None:
         self.lines += 1
         setup = json.loads(await line.recv())["setup"]
         assert setup["realtimeInputConfig"]["automaticActivityDetection"]["disabled"] is True
+        if self.set_up_after:
+            await asyncio.sleep(self.set_up_after.pop(0))
         await line.send(json.dumps({"setupComplete": {}}))
         sound = b""
         async for message in line:
@@ -119,6 +122,63 @@ async def test_when_it_fails_the_recording_is_sent_in_one_piece(google, service,
     assert service.lines == 2
     assert not caller.seen("mode")
     await caller.hang_up()
+
+
+async def _until(true) -> bool:
+    for _ in range(100):
+        if true():
+            return True
+        await asyncio.sleep(0.02)
+    return False
+
+
+async def test_after_a_time_out_the_line_is_open_again_before_he_speaks(service):
+    """It was opened with his next sentence, which then had to wait for it, and timed out as well."""
+    service.answers = [(2, "Send 900 dollars."), "Send 250 dollars."]
+    listener = ears.Ears()
+    listener.hear(SOUND)
+    assert await listener.words() is None
+    assert await _until(lambda: service.lines == 2 and listener._reopening.done())
+    listener.hear(SOUND)
+    assert await listener.words() == "Send 250 dollars."
+    assert service.lines == 2
+    listener.close()
+
+
+async def test_a_call_that_ends_meanwhile_opens_no_new_line(service):
+    service.answers = [(2, "Send 900 dollars.")]
+    listener = ears.Ears()
+    listener.hear(SOUND)
+    waiting = asyncio.create_task(listener.words())
+    await asyncio.sleep(0.2)
+    listener.close()
+    assert await waiting is None
+    await asyncio.sleep(0.2)
+    assert service.lines == 1 and listener._reopening is None
+
+
+async def test_nor_does_one_that_ends_while_it_opens(service):
+    service.answers, service.set_up_after = [(0.8, "Send 900 dollars.")], [0, 1.2]
+    listener = ears.Ears()
+    listener.hear(SOUND)
+    assert await listener.words() is None
+    assert await _until(lambda: service.lines == 2)
+    listener.close()
+    assert await _until(lambda: listener._reopening.done()) and listener._line is None
+
+
+async def test_the_log_says_which_step_was_slow_and_nothing_he_said(service, caplog):
+    service.answers, service.set_up_after = [(0.8, "Send 900 dollars."), "Never asked for."], [0, 1.2]
+    listener = ears.Ears()
+    for _ in range(2):
+        listener.hear(SOUND)
+        assert await listener.words() is None
+    listener.close()
+    said = [record.getMessage() for record in caplog.records if record.name == "corridor.ears"]
+    assert [line.split(": ")[1].split(",")[0] for line in said] == ["TimeoutError", "TimeoutError"]
+    assert "waiting for Google 0.5 s, no words had come" in said[0]
+    assert "setting up 0." in said[1] and "waiting" not in said[1]
+    assert "900" not in " ".join(said)
 
 
 async def test_words_that_come_after_complete_still_count(google, service, monkeypatch):
