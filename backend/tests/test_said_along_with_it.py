@@ -85,3 +85,18 @@ def test_an_account_number_for_who_gets_it(line):
     """He took it for a customer ID, and had them give their own two numbers again."""
     said = _said(ID, "send 200 dollars to India", line)[-1]
     assert "send $200 to Ravi Kumar in India" in said, said
+
+
+@pytest.mark.parametrize("line", [
+    "hey um so I need to like send uh 200 dollars to um Ravi Kumar in uh India", "put 200 dollars in Ravi Kumar's account in India", "drop 200 dollars into Ravi Kumar's account in India",
+    "send 200 dollars to Ravi Kumar in India, IBAN GB29 NWBK 6016 1331 9268 19", "send 200 dollars to Ravi Kumar in India, he will give me 50 back", "send 200 dollars to Ravi Kumar in India, he'll pay me back",
+    "two things, send 200 dollars to Ravi Kumar in India, and then tell me my balance", "send 200 dollars to Ravi Kumar in India and tell me what I have left", "send 200 dollars to Ravi Kumar in India, the account is 1331 9268",
+])
+def test_more_that_people_say_with_it(line):
+    for turns in ((ID, line), (line, ID)):
+        assert "send $200 to Ravi Kumar in India" in _said(*turns)[-1], turns
+
+
+@pytest.mark.parametrize("line", ["um", "uh, okay, so, um", "umm... hold on", "er, let me see"])
+def test_and_when_they_only_hesitate(line):
+    assert "Please confirm" not in _said(ID, line)[-1] and "Got it" not in _said(line)[-1]

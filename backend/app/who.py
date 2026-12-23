@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from app import hearing
 from app.policy import caller_digit_stream, digits_misheard
 
 CUST = re.compile(r"(?:\bcust(?:omer)?\b[^\d$]{0,30}?|\bc[\s-]*)(\d{4})(?!\d)", re.IGNORECASE)
@@ -73,7 +74,7 @@ def _last_four(match: re.Match[str]) -> str:
 def another(text: str, customer: str, phone: str = "", line: str = "") -> str:
     """What a verified caller's numbers say about an account that isn't theirs: "claims", they are that customer now, "asks", they only
     ask about it, or nothing. `customer` and `phone` are the numbers that were checked, `line` what he had just said."""
-    text = PAYMENT.sub(lambda said: " " * len(said[0]), (text or "").replace("\u2019", "'"))
+    text = hearing.without_account_numbers(PAYMENT.sub(lambda said: " " * len(said[0]), (text or "").replace("\u2019", "'")))
     text = IN_PAIRS.sub(r"\1\2", write_digits(text)) if re.search(r"\b(?:id|cust(?:omer)?|phone)\b", text, re.IGNORECASE) else write_digits(text)
     for both in _BOTH_NUMBERS.finditer(text):
         if (customer != both[1] or phone and both[2] != phone) and not _ABOUT_THEM.search(text[: both.start()]):

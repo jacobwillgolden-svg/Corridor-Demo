@@ -27,7 +27,7 @@ def clean(text: str) -> str:
             return " "  # They had said it, or say it after this.
         return f" {word.upper() if word.upper() in _LETTERS else word.capitalize()} "
 
-    text = _in_one_number(_in_full(_STUTTER.sub("", text or "")))
+    text = _in_one_number(_in_full(_without_fillers(_STUTTER.sub("", text or ""))))
     text = _FORGET_THE_COIN.sub(r"not the \1", _FORGET_ALL.sub("never mind", _CORRECT_IT_TO.sub("make it", text)))
     if _SPELLED.search(text) or _DOTTED.search(text):
         text = " ".join(_DOTTED.sub(together, _SPELLED.sub(together, text)).split())
@@ -48,6 +48,15 @@ _AMOUNTS_TOO = tuple((re.compile(rf"\b(?:{said})\b", re.IGNORECASE), full) for s
     (r"(?:a |one )?tenner", "10 dollars"), (r"(?:a |one )?fiver", "5 dollars"), (r"one buck", "1 dollar"), (r"half an? (?:dollar|buck)", "0.50 dollars"),
     (r"(?<=\bhundred) (?:n|'n'?)(?= [a-z])|(?<=\bthousand) (?:n|'n'?)(?= [a-z])", " and"),
 ))  # fmt: skip
+
+
+_FILLER = re.compile(r"(?<![\w'’-])(?:u+m+|u+h+|u+hm+|e+r+m+|er|hmm+)(?:\.{2,3}|,)?\s+(?=\S)|(?<=\bto )like (?=[a-z]+ )", re.IGNORECASE)
+
+
+def _without_fillers(text: str) -> str:
+    """"I need to like send uh 200 dollars to um Ravi Kumar." When there's little else in it, they are only thinking."""
+    rest = _FILLER.sub("", text)
+    return rest if rest != text and len(rest.split()) > 5 else text
 
 
 def _in_full(text: str) -> str:
@@ -90,7 +99,7 @@ _FIGURE_K = re.compile(r"(?<![\w.,-])(\$?)(\d[\d,]*(?:\.\d+)?) ?k\b", re.IGNOREC
 _PENSION = re.compile(r"\b401 ?(?:k\b|\(k\))", re.IGNORECASE)
 _FIGURE_POINT = re.compile(r"(?<![\w.,-])(\d+) point (\d+)\b", re.IGNORECASE)
 _AFTER_POINT = rf"(?:oh|zero|{'|'.join(_UNITS[1:])}|{'|'.join(_TENS)})"
-_SAID_POINT = re.compile(rf"(?<![\w-])(zero|{_WORDS})[\s-]point[\s-]({_AFTER_POINT}(?:[\s-]{_AFTER_POINT})*)\b", re.IGNORECASE)  # "One point two thousand", "ninety-nine point nine nine".
+_SAID_POINT = re.compile(rf"(?<![\w.,$-])(zero|\d[\d,]*|{_WORDS})[\s-]point[\s-]({_AFTER_POINT}(?:[\s-]{_AFTER_POINT})*)\b", re.IGNORECASE)  # "One point two thousand", "ninety-nine point nine nine".
 _ONLY_CENTS = re.compile(rf"(?<!dollars )(?<!dollar )(?:(?<!and )|(?<=^and ))(?<![\w.,$-])(\d[\d,]{{0,6}}|{_WORDS}) cents?\b", re.IGNORECASE)
 _PLUS = re.compile(rf"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(?: dollars?| bucks)? (plus|minus|less) \$?(\d[\d,]*(?:\.\d+)?|{_WORDS})\b(?! ?%| percent)", re.IGNORECASE)  # "100 plus 50 dollars".
 _HAS_A_SCALE = re.compile(rf"(?<![\w-])(?:an?|{_SAID})[\s-](?:(?:{_SAID})[\s-])?(?:hundred|thousand|million|grand)\b(?:(?:,? and |-and-|[\s-]|, )(?:{_SAID}|million|grand)\b)*", re.IGNORECASE)
@@ -101,7 +110,7 @@ _IN_DIGITS = re.compile(  # "One oh oh dollars", "two five zero dollars".
 _AND_A_PART = re.compile(rf"(?<![\w.,$-])(an?|\d+|{_WORDS}) (?:dollars?|bucks?) and (a half|a quarter|three quarters)\b(?! (?:million|thousand|hundred|of|bitcoins?|btc|ether|eth)\b)", re.IGNORECASE)
 _A_DOLLAR = re.compile(
     r"\b((?:send|sending|transfer|pay|wire|give|add|take off|take away|minus|plus|make it|only|just)(?: (?:him|her|them|only|just))?) (?:an?|another|one more) (?=(?:dollar|buck)\b\W*(?:$|[.,!?;]|(?:to|for|more|please|and|in|"
-    r"from|now|then|off|only)\b))", re.IGNORECASE
+    r"from|now|then|off|only)\b))|^(\W*)(?:an?|one) (?=(?:dollar|buck)\W*(?:please\W*)?$)", re.IGNORECASE
 )
 _AND_A_HALF = re.compile(rf"(?<![\w.,-])(?:(?:an?|one|1) (thousand|grand|million) and a half\b|({_WORDS}|\d+) and a half(?= (?:dollars?|bucks?|to)\b|\W*$))", re.IGNORECASE)
 _THOUSAND_FIRST = re.compile(rf"(?<![\w-])(?<!hundred )(?<!thousand )({_DIGIT})[\s-]({_DIGIT})[\s-]hundred\b{_IN_BILLS}", re.IGNORECASE)  # "Two five hundred".
@@ -231,9 +240,10 @@ def _in_one_number(text: str) -> str:
         return f"{_worth(match[1]) + cents / 100:,.2f} dollars" if cents < 100 else match[0]
 
     text = re.sub(r"(?<![\w.])(\$?)\.(?=\d)", r"\g<1>0.", re.sub(r"\d{16,}", lambda match: match[0][:15], text))
+    text = re.sub(r"^(\W*\d\d?), (?=\d{3}\W*$)", r"\1,", text)  # "1, 200", when he asks how much.
     text = _TWICE.sub("", _AFTER_A_COMMA.sub(lambda match: f"{match[1] or match[3]},{match[2] or match[4]}", text))
     if not re.search(r"\bhow (?:many|much)\b|\brate\b", text, re.IGNORECASE):  # "How many rupees if I send a dollar?"
-        text = _A_DOLLAR.sub(r"\1 1 ", text)
+        text = _A_DOLLAR.sub(lambda match: f"{match[1] or match[2]} 1 ".lstrip(), text)
     text = _APOSTROPHES.sub(lambda match: re.sub("['’]", ",", match[0]), _PENSION.sub("pension", text))
     text = _FIGURE_K.sub(lambda match: match[1] + _written(float(match[2].replace(",", "")) * 1000), _COMMA_FOR_POINT.sub(r"\1.\2", text))
     text = _FIGURE_POINT.sub(r"\1.\2", _SAID_K.sub(r"\1 thousand", text))
@@ -254,6 +264,7 @@ def _in_one_number(text: str) -> str:
 ROUGHLY = re.compile(
     r"\b\d+(?:\.\d+)? mil\b|\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w|"
     r"\b(?:to|too|for|ate) (?:hundred|thousand)\b|"  # "Send for thousand": it may be four of them.
+    r"(?<!from )(?<![\d/.,-])(?!50 ?/ ?50)\$?\d[\d,]{1,5}(?: dollars| bucks)?(?: ?[-–/] ?| to )\$?\d[\d,]{1,5}(?=\s*(?:dollars?|bucks|usd|to|for)\b|\W*$)|(?:\d|\b(?:hundred|thousand|dollars|bucks)) or so\b|"
     rf"\b({_DIGIT}) \1 (?={_OF_MONEY})|\d(?: dollars| bucks)? and another \$?(?:\d|(?:{_SAID})\b)", re.IGNORECASE
 )
 _TWO_DIGITS = rf"(?:{'|'.join(_UNITS[10:])}|(?:{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?|[1-9]\d)"
@@ -372,6 +383,16 @@ def without_remarks(text: str, at_hand: bool = False) -> str:
         clauses = [" " * len(clause) if _THEY_WANT.match(clause) and "send" not in clause.lower() else clause for clause in clauses]  # "She wants 300, but send her 250."
     kept = "".join(clauses)
     return kept if kept == text or at_hand or extract_numbers(kept) else text
+
+
+_ACCOUNT_NUMBER = re.compile(  # "IBAN GB29 NWBK 6016 1331 9268 19", "his account is 1331 9268". Not "the account is 1001 4412", which may be theirs.
+    r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b|\biban\b(?:[^,.;?!]*\d)?|"
+    r"\b(?:his|her|their|the|recipient's|bank) (?:bank )?(?:account|acct|routing|card)(?: (?:number|no\.?))?(?:'s| is|:)?\s*(?!10\d\d\b)(?=(?:[ -]?\d){7})[\d -]+\d", re.IGNORECASE
+)
+
+
+def without_account_numbers(text: str) -> str:
+    return _ACCOUNT_NUMBER.sub(lambda said: " " * len(said[0]), text)
 
 
 _BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 100."
@@ -496,7 +517,7 @@ def about_the_past(text: str) -> str:
         return "in"
     if _WENT_OUT.search(text):
         return "back" if _TAKE_BACK.search(text) else "out"
-    if _WANTS_BACK.search(text) and not re.search(r"\b(?:can|could|would) (?:i|you)\b", text, re.IGNORECASE):
+    if _WANTS_BACK.search(text) and not re.search(r"\b(?:can|could|would) (?:i|you)\b|(?:\bwill|'ll|\bgoing to) (?:give|pay|get|send|have)\b", text, re.IGNORECASE):
         return "back"
     return "out" if any(asks.search(text) for asks in (_ARRIVED, _IF_IT_CAME, _IS_IT_SENT, _THE_ONE_TO, _WAS_THERE_ONE)) else ""
 

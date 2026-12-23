@@ -404,7 +404,7 @@ _ASKS_AND_DOES = re.compile(  # "What's my balance, and send 100 dollars to Priy
     r"(?P<does>(?:(?:please|then|also|can you|could you|i(?:'d| would) like to|i want to|i need to)\s+)*(?:send|transfer|wire|buy|sell|swap)\b.+)$", re.IGNORECASE
 )
 _DOES_AND_ASKS = re.compile(  # "Send 200 dollars to Ravi Kumar in India, have I got enough?"
-    r"^(?P<does>[^?]*\b(?:send|transfer|wire|buy|sell|swap)\b[^?]+?)(?:\s*[,.;!]+\s*(?:(?:and|but|also|or|oh|by the way)\W+)*|\s+(?:and|but)\s+|\s+(?=if\b))(?P<asks>(?:have|has|do|does|is|are|can|will|would|what|what's|how|if|when)\b[^.]{4,70})$",
+    r"^(?P<does>[^?]*\b(?:send|transfer|wire|buy|sell|swap)\b[^?]+?)(?:\s*[,.;!]+\s*(?:(?:and|but|also|or|oh|then|by the way)\W+)*|\s+(?:and|but)\s+(?:then\s+|also\s+)?|\s+(?=if\b))(?P<asks>(?:have|has|do|does|is|are|can|will|would|what|what's|how|if|when|tell|show|check)\b[^.]{4,70})$",
     re.IGNORECASE,
 )
 _WHERE_TO = re.compile(r"\b(?:what|which) (?:\w+ )?(?:countr|places|destinations)(?!\w* (?:is|are|was) (?:\w+ ){1,2}in\b)|\bwhere (?:can|do|could|all) (?:you|i|we)\b(?! (?:find|get|see|look))|\blist (?:of|the) (?:countries|places)\b", re.IGNORECASE)
@@ -723,6 +723,7 @@ _ALSO_NAMES = set(
     "sunday monday friday victory praise wisdom happiness sweet lovely".split()
 )
 _PARTICLES = {"de", "la", "las", "los", "del", "van", "von", "der", "den", "bin", "al", "el", "da", "dos", "di", "y", "ibn"}
+_INTO_THEIRS = re.compile(r"\b(?i:in|into|on|onto|to) ((?:[A-ZÀ-Þ][\w.-]*\s+)*[A-ZÀ-Þ][\w.-]*)['’]s (?i:(?:bank )?(?:account|card|wallet))\b")  # "Put 200 in Ravi Kumar's account."
 _TO = re.compile(r"\b(?:to|for|named|called|name is|name's|(?:recipient|person) is)\s+", re.IGNORECASE)
 _SEND = re.compile(r"\b(?:send|pay|wire|give|owe|promised)\s+", re.IGNORECASE)
 _GETS_IT = r"(?i:needs?|wants?|gets?|should (?:get|have)|to (?:get|have)|is (?:waiting|asking) for|asked (?:me |us )?for)\b(?=[^.?!]*(?i:\d|\b(?:hundred|thousand|dollars|bucks|money)\b))"  # "Maria Gonzalez needs 250 dollars."
@@ -1028,9 +1029,9 @@ class Desk:
         text = hearing.clean(text)
         self.turns.append(text)
         before, amounts, self.was_at_work = self._asked_for, (self.amount, self.coin_amount, self.from_amount), self.at_work
-        both = _ASKS_AND_DOES.match(text) or _DOES_AND_ASKS.match(text)
-        asks = both["asks"] if both and self._wants(both["asks"]) and not self._wants(both["does"]) else ""
-        self._hear(both["does"] if both and asks else text)
+        both = [said for said in (_ASKS_AND_DOES.match(text), _DOES_AND_ASKS.match(text)) if said and self._wants(said["asks"]) and not self._wants(said["does"])]
+        asks = both[0]["asks"] if both else ""
+        self._hear(both[0]["does"] if both else text)
         if asks and self.verified and not self.stopped:
             self.opening = self._told(self._wants(asks))
         self.news = self._asked_for[:-1] != before[:-1] or not self.was_at_work and self.to_send != before[-1]
@@ -1068,7 +1069,7 @@ class Desk:
         self.no_amount = self._not_taken() or self.no_amount
         self.said, self.last, self.opening, self.too_much = text, None, "", ""
         at_hand = self.amount is not None or self.coin_amount is not None or self.from_amount is not None
-        text = self.request = hearing.without_remarks(_THEIR_NUMBER.sub(lambda said: " " * len(said[0]), text), at_hand)
+        text = self.request = hearing.without_remarks(_THEIR_NUMBER.sub(lambda said: " " * len(said[0]), hearing.without_account_numbers(text)), at_hand)
         self.taken = self.turned_down = False
         self.told_id = self.bad_amount = self.other_money = self.two = self.somebody_else = False
         self.either = self.coin_note = self.elsewhere = ""
@@ -1384,6 +1385,8 @@ class Desk:
             return
         if instead := self._somebody_instead(text):
             return self._name(instead)
+        if (theirs := _INTO_THEIRS.search(text)) and len(name := self._run(theirs[1], text)[0]) > 1:
+            return self._name(name)
         after_all = _NAMED_AFTER_ALL.search(text)
         if after_all and len(name := self._run(text[after_all.end() :], text)[0]) > 1:
             return self._name(name)

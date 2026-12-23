@@ -308,6 +308,19 @@ def test_two_ways_to_read_it(line):
     assert "exact amount" in said and "How much" in said, said
 
 
+@pytest.mark.parametrize("line", ["200 to 300", "200-300", "$200 to $300", "two hundred to three hundred", "a hundred or so", "200/300", "150 dollars or so"])
+def test_from_so_much_to_so_much(line):
+    for turns in ((ID, "send money to Priya Shah in India", line), (ID, f"send {line} to Priya Shah in India")):
+        said = _said(*turns)[-1]
+        assert "exact amount" in said, (turns, said)
+    assert "send $300 to Priya Shah" in _said(ID, "send 200 dollars to Priya Shah in India", "change it from 200 to 300")[-1]
+
+
+@pytest.mark.parametrize("line, amount", [("1, 200", "$1,200"), ("a dollar", "$1"), ("188 point three two dollars", "$188.32"), ("a dollar, please", "$1")])
+def test_as_the_answer_to_how_much(line, amount):
+    assert f"send {amount} to Priya Shah" in _said(ID, "send money to Priya Shah in India", line)[-1]
+
+
 @pytest.mark.parametrize("line", ["as much as I can", "the max", "whatever I have", "send everything"])
 def test_all_they_have_instead(line):
     said = _said(ID, "send 200 dollars to Priya Shah in India", line)[-1]
