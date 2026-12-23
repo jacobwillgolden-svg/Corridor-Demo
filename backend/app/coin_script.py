@@ -182,9 +182,9 @@ def _for_whom(desk: Desk, text: str, said: coins.Said) -> None:
         return
     before = desk.name
     desk.name = ""
-    from app.script import ASK_NAME
+    from app.script import ASK_NAME, ANOTHER_NAME
 
-    asked, desk.asked = desk.asked, ASK_NAME if desk.asked == ASK_CONTACT else desk.asked
+    asked, desk.asked = desk.asked, ASK_NAME if desk.asked == ASK_CONTACT or before and ANOTHER_NAME.search(text) else desk.asked
     desk._to_whom(" ".join(unwanted.split()))
     desk.asked = asked
     name = re.sub(r"['’]s\b", "", desk.name)

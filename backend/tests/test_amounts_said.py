@@ -67,13 +67,31 @@ def test_a_part_of_a_coin(spoken, coin):
 
 
 @pytest.mark.parametrize("turns, readback", [
-    (("buy some bitcoin", "2k"), "swap $2,000 for"), (("sell 300 USDC", "make it 1k"), "swap 1,000 USDC for"), (("sell 0.3 ether", "no, 2.5k"), "swap 1 ether for $2,500"), (("sell 0.3 ether", "make it $1k"), "for $1,000"),
+    (("send 0.1 ether to Ada Obi", "not 0.1, 0.2"), "send 0.2 ether"), (("sell 0.1 ether", "0.2, not 0.1"), "swap 0.2 ether for"), (("sell 0.1 ether", "point two"), "swap 0.2 ether for"), (("buy some bitcoin", "2k"), "swap $2,000 for"), (("sell 300 USDC", "make it 1k"), "swap 1,000 USDC for"), (("sell 0.3 ether", "no, 2.5k"), "swap 1 ether for $2,500"), (("sell 0.3 ether", "make it $1k"), "for $1,000"),
     (("Sell 300 USDC", "No, make it 250 dollars worth of USDC"), "swap 250 USDC for $250"), (("Sell 300 USDC", "I want 250 dollars worth instead"), "swap 250 USDC for $250"), (("Sell 0.01 bitcoin", "no, 500 dollars' worth"), "swap 0.005 bitcoin for $500"),
     (("buy 100 dollars of bitcoin", "make it fifty dollars worth"), "swap $50 for"), (("I want to sell some ether", "an ether"), "swap 1 ether for"), (("sell 0.3 ether", "no, make it an ether"), "swap 1 ether for"),
 ])
 def test_another_amount_of_a_coin(turns, readback):
     """"2k" was two bitcoin, and that was over the limit. "Worth" was heard as a question about the price, and the amount passed over."""
     assert readback in _call(*turns)[0][-1]
+
+
+@pytest.mark.parametrize("line", ["forget the bitcoin, send 100 dollars to Priya Shah in India", "never mind the bitcoin, just send 100 dollars to Priya Shah in India", "drop the bitcoin. Send 100 dollars to Priya Shah in India"])
+def test_forget_the_coin(line):
+    """He went on with bitcoin, to Priya."""
+    assert "send $100 to Priya Shah in India" in _call("buy 100 dollars of bitcoin", line)[0][-1]
+
+
+@pytest.mark.parametrize("line", ["forget the bitcoin", "never mind the bitcoin", "forget about the swap", "drop the swap"])
+def test_and_forget_it_altogether(line):
+    """"That's right", he said, and read it back again."""
+    said, sent = _call("buy 100 dollars of bitcoin", line)
+    assert "nothing was sent" in said[-1] and not sent
+
+
+def test_another_person_for_the_coins_before_the_id():
+    for line in ("not Ada, Maria Gonzalez", "wrong name, Maria Gonzalez", "I meant Maria Gonzalez", "actually Maria Gonzalez"):
+        assert "to Maria Gonzalez" in _said("send 50 USDT to Ada Obi", line, ID)[-1]
 
 
 def test_what_a_coin_is_worth_is_still_a_question():

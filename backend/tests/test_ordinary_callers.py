@@ -149,6 +149,28 @@ def test_what_they_have_to_pay_is_the_fee(line):
     assert last("Do I have to give you my ID?") == WHY_AN_ID != last("Do I have to pay a fee?")
 
 
+@pytest.mark.parametrize("line", ["not Priya, Maria Gonzalez", "I meant Maria Gonzalez", "wrong name, it's Maria Gonzalez", "make it Maria Gonzalez", "Maria Gonzalez, not Priya Shah", "it should be Maria Gonzalez", "no wait, Maria Gonzalez"])
+def test_another_name_before_the_id_is_no_introduction(line):
+    """He took it for their own, since he had asked who they are, and read back the first."""
+    assert READ_BACK in last("send 250 to Panama for Priya Shah", line, ID)
+
+
+def test_their_own_name_still_is():
+    for line in ("I'm Tom Baker", "Tom Baker", "sorry, I'm Tom Baker", "my name is Tom Baker"):
+        assert READ_BACK in last(TO_MARIA, line, ID)
+
+
+@pytest.mark.parametrize("line", ["bump it up to 250", "raise it to 250", "bring it back up to 250", "take that up to 250 dollars"])
+def test_up_to_an_amount(line):
+    assert READ_BACK in last(ID, "send 200 to Panama for Maria Gonzalez", line)
+
+
+def test_a_look_up_in_the_middle_changes_no_name():
+    """The payment was to somebody else, and then the guard stopped "Got it, 300 dollars to Priya Shah"."""
+    calls = ("I owe Priya Shah 200 dollars", ID, "where is PAY-24018?", "make it 250", "300")
+    assert last(*calls).startswith("Got it, 300 dollars to Priya Shah.") and "send $300 to Priya Shah in India" in last(*calls, "India")
+
+
 @pytest.mark.parametrize("line", ["I owe you one", "What do I owe you?", "I owe it to my brother", "She needs 250 dollars", "Nobody needs 250 dollars"])
 def test_and_no_name_is_made_of_the_rest(line):
     assert "to " not in last(line).split("May I have")[0].replace("to hear", "")

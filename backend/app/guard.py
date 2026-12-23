@@ -668,7 +668,7 @@ class SpokenClaimsGuard:
             money = extract_money(text)
             self.caller_send.extend(money or extract_numbers(text))
         named = [(coin, amount) for coin, amount, _, _ in coins.counted(coins.plain(text))]
-        self.caller_said += [*amounts_heard(text), *(amount for _, amount in named)]  # "Half a bitcoin" has no number in it.
+        self.caller_said += {*amounts_heard(text), *amounts_heard(coins.plain(text)), *(amount for _, amount in named)}  # "Half a bitcoin", "point two".
         lately = {*self.caller_said[-_LATELY:], *self.quoted[-_LATELY:]}  # Of all of them, "add 1", "double that", "add 2" and so on made millions.
         if by := hearing.by_how_much(coins.COIN.sub(" ", coins.plain(text))):  # "Add 50", to 200: 250 is theirs as well.
             self.caller_said += [round(amount + by, 8) for amount in lately]
@@ -863,7 +863,8 @@ class SpokenClaimsGuard:
         right = f"{self.recipient} {caller}".split()
         if _AGREES.search(text) and not all(_sounds_like(name, right) for name in _FIRST_NAMES.findall(text)):
             return True  # "Is it for Maria?" "Yes, Maria.", when it's for Juan Perez.
-        known = set(" ".join(self.names.values()).split()) | set(re.findall(r"[\w'-]+", self.heard["names"])) | set(saved.split())
+        heard = self.all_heard if _GOT_IT.match(text) else self.heard["names"]  # After a look-up "Got it, 300 dollars to Priya Shah" is still theirs.
+        known = set(" ".join(self.names.values()).split()) | set(re.findall(r"[\w'-]+", heard)) | set(saved.split())
         if caller and caller != self.recipient.lower() and re.search(rf"\b(?:recipient(?: is|:)?|goes to|going to|send(?:ing)? (?:it |this )?to) {re.escape(caller)}\b", text, re.I):
             return True
         for match in re.finditer(r"(?=(?<![\w-])([A-Z][a-z][\w-]*) ([A-Z][a-z][\w-]*))", text):  # "Luc Picard" isn't somebody else than Jean-Luc.

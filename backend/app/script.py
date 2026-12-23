@@ -688,6 +688,7 @@ _AND_SOMEBODY = re.compile(rf"(?<=[\w.])(?:\s*(?:,|,?\s*\band\b|&)\s+(?:to |for 
 _SELF = re.compile(
     rf"\b(?i:this is|i am|i'm|my (?:(?:first|full|real|actual|legal|own|whole) )*name(?:'s| is))\s+{_CAP}(?:\s+{_CAP})*|\b(?i:it's|its)\s+{_CAP}(?:\s+{_CAP})?(?=\s+(?i:speaking|here|again)\b)"
 )
+ANOTHER_NAME = re.compile(r"\bnot\b|\bi (?:meant|mean)\b|\bwrong (?:name|person)\b|\bshould be\b|\bmake (?:it|that)\b|\b(?:actually|sorry|wait|rather|instead)\b", re.IGNORECASE)
 _ON_BEHALF_OF = re.compile(rf"\b(?i:calling|speaking|phoning|ringing|asking|looking|acting|here|on behalf) (?i:for|of|on behalf of) {_CAP}(?:\s+{_CAP})*")
 _ALSO_NAMES = set(
     "will hope grace joy mark grant rose may june april august faith dawn summer autumn angel pat art bill jack frank drew chase wade "
@@ -1405,6 +1406,8 @@ class Desk:
 
     def _says_who_they_are(self, text: str) -> bool:
         """A name in the answer to "May I have your customer ID?" is their own, unless it's said to be somebody to send to."""
+        if (self.name or self.coin_on) and ANOTHER_NAME.search(self.said):
+            return False  # "Not Priya, Tom Baker."
         return not self.verified and self.asked in (ASK_ID, ASK_ID_ONLY, ASK_PHONE) and not (_FACTS.search(text) or re.search(r"\b(?:to|for|send|pay|give|recipient|her|his|their)\b", text, re.IGNORECASE))
 
     def _best_name(self, text: str) -> list[str]:

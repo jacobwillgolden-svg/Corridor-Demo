@@ -337,7 +337,8 @@ def _mended(text: str) -> str:
 
 
 _ANOTHER_AMOUNT = re.compile(  # Not "you said the fee is 2.10?"
-    r"\b(?:make|only|just|actually|instead|no|wait|sorry|change|rather|want|say|meant|send|swap|buy|sell|i (?:said|mean)|(?:it|that|this|the amount) should be|let's do|(?:what|how) about(?! (?:the|your)\b))\b", re.IGNORECASE
+    r"\b(?:make|only|just|actually|instead|no|wait|sorry|change|rather|want|say|meant|send|swap|buy|sell|i (?:said|mean)|(?:it|that|this|the amount) should be|let's do|(?:what|how) about(?! (?:the|your)\b))\b|"
+    r"\bnot \$?\d|^\W*\$?\d[\d,]*(?:\.\d+)?\W*$", re.IGNORECASE  # "Not 0.1, 0.2." "Point two."
 )
 
 
@@ -358,7 +359,7 @@ def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
         if share and (said.coins or at_work) and not re.search(r"\b(?:that's|that is|is that|and that's) all\b|\ball (?:right|good|set)\b", rest, re.I):
             said.share = 0.5 if share.group(1).lower() == "half" else 1.0
         elif bare or at_work:
-            numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b", " ", hearing.without_asides(rest), flags=re.IGNORECASE))
+            numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b|\b(?:not|instead of|rather than) \$?\d[\d,]*(?:\.\d+)?", " ", hearing.without_asides(rest), flags=re.IGNORECASE))
             if numbers and (bare or _ANOTHER_AMOUNT.search(rest)):
                 said.usd, said.amount = (None, numbers[-1]) if 0 < numbers[-1] < 1 else (numbers[-1], None)
     said.rest = rest

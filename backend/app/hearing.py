@@ -28,7 +28,7 @@ def clean(text: str) -> str:
         return f" {word.upper() if word.upper() in _LETTERS else word.capitalize()} "
 
     text = _in_one_number(_in_full(_STUTTER.sub("", text or "")))
-    text = _CORRECT_IT_TO.sub("make it", text)
+    text = _FORGET_THE_COIN.sub(r"not the \1", _FORGET_ALL.sub("never mind", _CORRECT_IT_TO.sub("make it", text)))
     if _SPELLED.search(text) or _DOTTED.search(text):
         text = " ".join(_DOTTED.sub(together, _SPELLED.sub(together, text)).split())
     return text
@@ -50,7 +50,13 @@ def _in_full(text: str) -> str:
     return text
 
 
-_CORRECT_IT_TO = re.compile(r"\bcorrect (?:it|that|this) to\b", re.IGNORECASE)  # "Correct it" alone asks him to change it.
+_FORGET_THE_COIN = re.compile(  # "Never mind the bitcoin, send 100 dollars to Priya" calls nothing off.
+    r"\b(?:never ?mind|forget(?: about)?|skip|drop|scrap) (?:the |that |my )?(bitcoins?|btc|ether|eth|ethereum|usd[tc]|coins?|crypto|swap)\b(?=\W+\w+\W+\w+)", re.IGNORECASE
+)
+_FORGET_ALL = re.compile(r"\b(?:forget(?: about)?|skip|drop|scrap) (?:the |that |my )(?:bitcoins?|btc|ether|eth|ethereum|usd[tc]|coins?|crypto|swap|transfer|payment)\b(?=\W*$)", re.IGNORECASE)
+_CORRECT_IT_TO = re.compile(  # "Correct it" alone asks him to change it, and "up to 300" would be a limit.
+    r"\bcorrect (?:it|that|this) to\b|\b(?:bump|raise|push|take|move|bring|put|increase|turn) (?:it|that|this|the amount)(?: back)? (?:up|down) to\b", re.IGNORECASE
+)
 _SCALE = {"hundred": 100, "thousand": 1000, "grand": 1000, "million": 1_000_000, "billion": 1_000_000_000}
 _SCALES = "|".join(_SCALE)
 _UNITS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
