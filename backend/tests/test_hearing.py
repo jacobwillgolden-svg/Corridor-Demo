@@ -71,6 +71,12 @@ def test_leaving_it_is_no_wish_to_cancel():
     assert last(ID, "where is PAY-24018?", "forget it").startswith("All right")
 
 
+@pytest.mark.parametrize("words", ["no", "never mind"])
+def test_after_a_look_up_nothing_is_cancelled(words):
+    """His checker stopped "it's cancelled, and nothing was sent": the payment he had just looked up was on its way."""
+    assert last(ID, "send 300 dollars to Colombia", "where is PAY-24018?", words).startswith(NOTHING_GOES)
+
+
 def test_without_a_number_he_says_so_and_goes_on():
     assert last(ID, "where's my payment?", "I don't have a number").startswith(NO_NUMBER)
 

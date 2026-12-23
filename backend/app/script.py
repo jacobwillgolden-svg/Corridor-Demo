@@ -1614,7 +1614,7 @@ def _not_twice(desk: Desk, line: str) -> str:
     """The question he asked before, in other words, and after what they said instead of an answer."""
     if NOT_FOLLOWED in desk.last_line:
         line = line.replace(NOT_FOLLOWED, NOT_FOLLOWED_AGAIN)
-    if HOLD in desk.last_line or HOLD_AGAIN in desk.last_line:
+    if HOLD in desk.last_line:
         line = line.replace(HOLD, HOLD_AGAIN)
     asks = line.removesuffix(f" {ON_SCREEN}")
     if desk.asked not in AGAIN or not asks.endswith(desk.asked):
@@ -2250,6 +2250,11 @@ def speaks_another_language(text: str) -> bool:
     return len(foreign) * 2 > len(letters) > 0 or bool(_FOREIGN.search(text))
 
 
+def _called_off(desk: Desk) -> str:
+    """"Nothing was sent" is untrue once something was, and could be about a payment he has just looked up."""
+    return ALL_RIGHT if desk.sent else NOTHING_GOES if desk.found else CANCELLED
+
+
 def _calls_it_off(desk: Desk) -> bool:
     """"I changed my mind" does, and "I changed my mind, make it 80" doesn't."""
     text = re.sub(r"\b(?:don't|do not) forget\b", " ", desk.said, flags=re.IGNORECASE)
@@ -2311,7 +2316,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if desk.taken:
         return _next(desk)
     if desk.turned_down:
-        return say(CANCELLED, ANYTHING_ELSE) if _calls_it_off(desk) and not desk.sent else say(ANYTHING_ELSE if desk.sent else AFTER_NO)
+        return say(_called_off(desk), ANYTHING_ELSE) if _calls_it_off(desk) and not desk.sent else say(ANYTHING_ELSE if desk.sent else AFTER_NO)
     if funding.TOP_UP.search(text):
         return _prepare(desk) if waiting else say(funding.NO_TOP_UP if desk.bank else funding.NO_TOP_UP_HERE, _then(desk, WHAT_NEXT))
     if _is_outside(text) and not (desk.told_id and not desk.verified):
@@ -2445,7 +2450,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if desk.sent and _UNDO.search(text) and not desk.at_work:
         return say(SENT_ALREADY)
     if _calls_it_off(desk) and desk.was_at_work:
-        return say(ALL_RIGHT if desk.sent else CANCELLED, ANYTHING_ELSE)
+        return say(_called_off(desk), ANYTHING_ELSE)
     if _calls_it_off(desk) and (desk.at_work or desk.payment):  # Nothing was in hand, so it's about one that has gone out.
         return say(CANT_CALL_BACK, ANYTHING_ELSE) if desk.verified else _who_first(desk, CANT_CALL_BACK)
     if waiting and desk.elsewhere:
@@ -2483,7 +2488,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if desk.sent and desk.amount is not None and not desk.country and re.search(r"\b(make it|change|instead|actually|meant)\b", text, re.I):
         return say(SENT_ALREADY)
     if desk.asked in {"send less?", "swap less?", GO_ON} and no:
-        return say(ALL_RIGHT if desk.sent else CANCELLED, ANYTHING_ELSE)
+        return say(_called_off(desk), ANYTHING_ELSE)
     if desk.coin_on or desk.country or desk.either or desk.amount is not None or desk.name or desk.to_send:
         return _next(desk)
     if desk.opening or not desk.verified and (desk.told_id or _ABOUT_ID.search(_write_digits(text)) or desk.asked in {ASK_ID, ASK_PHONE, ASK_ID_ONLY}):
