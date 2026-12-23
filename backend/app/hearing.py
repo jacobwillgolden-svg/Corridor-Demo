@@ -295,7 +295,7 @@ _NOT_MONEY = re.compile(
     # How long, how often, how many of something.
     rf"\b{_NUM}[\s-]+(?:business |working |calendar |more |other |different |whole |full |last |of (?:the|those|these|my|your) )*(?:ways?|options?|routes?|times?|days?|weeks?|months?|years?|hours?|minutes?|"
     rf"mins?|seconds?|secs?|moments?|"
-    r"people|persons?|transfers?|payments?|kids|children|questions?|numbers?|steps?|things?|friends|sisters|brothers|sons|daughters|grandchildren|goes|parts|halves|installments?|instalments?|chunks|percent|"
+    r"people|persons?|accounts?|cards?|phones?|jobs?|banks?|apps?|dogs|cats|cars|transfers?|payments?|kids|children|questions?|numbers?|steps?|things?|friends|sisters|brothers|sons|daughters|grandchildren|goes|parts|halves|installments?|instalments?|chunks|percent|"
     r"digits|letters|words|countries|coins in|o'clock|am|pm|a\.m\.|p\.m\.)\b|"
     rf"\b(?:first|last|next|other|only|all) (?:two|three|four|five|ten|[2-9])\b{_NO_MONEY}|\b\d+(?:st|nd|rd|th)\b|\b(?:in|since|from|until|till|back in|around) (?:19|20)\d\d\b{_NO_MONEY}|"
     # What it was another time: "last time it was 200 dollars".
@@ -333,6 +333,36 @@ def without_references(text: str) -> str:
 
 def without_idioms(text: str) -> str:
     return _IDIOM.sub(lambda said: " " * len(said[0]), text.replace("\u2019", "'"))
+
+
+# What they have, earn or spent, what something costs, and what they sent another time: "I have two accounts", "last week it cost me 3 dollars".
+_THINGS = (
+    r"(?:rent|salary|wages?|paycheck|pay|pension|income|bills?|mortgage|tuition|invoice|balance|savings|debts?|groceries|lunch|dinner|tickets?|flights?|insurance|tax(?:es)?|medicine|deposit|fees?|hotel)"
+)
+_A_REMARK = re.compile(
+    rf"\W*(?:(?:well|oh|and|but|so|look|listen|because|since|also|yes|no|sorry|okay|ok)\W+)*(?:"
+    rf"(?:i|we)(?: (?:only|just|still|already|also|now|really|once|usually|normally|always))*(?:'ve got|'ve| have got| have| got| had| own| hold| earn| make| made| get| spent| spend| paid| pay| saved| sent| transferred| wired| gave)\b"
+    rf"(?: (?!to\b)[\w'-]+){{0,4}}? \$?{_NUM}\b|"
+    rf"(?:my|his|her|their|our|the) (?:[\w'-]+ ){{0,2}}?{_THINGS}(?:'s| is| was| are| were| costs?| comes? to| went up to)(?: [\w'-]+){{0,2}}? \$?{_NUM}\b|"
+    rf"(?:[\w'.-]+ ){{1,3}}?(?:cost|costs|charged?|charges|owes|earns|(?:gave|lent|paid|sent) (?:me|us))\b(?: (?:me|us|him|her|them|about|around|only|just|like|over|almost))* \$?{_NUM}\b|"
+    rf"(?:my|the|your|another) (?:\w+ )?(?:bank|place)s? (?:wants?|wanted|asks?|asked|takes?|took)\b[^\d]{{0,20}}\$?{_NUM}\b|there(?:'s| is| are) (?:only |just |about )?{_NUM} of (?:us|them)\b|"
+    rf"(?:last (?:time|week|month|year|night)|yesterday|the other day|the first time|another time)\b.*?\$?{_NUM}\b)", re.IGNORECASE
+)
+_THEY_WANT = re.compile(rf"\W*(?:(?:well|oh|and|but|so|because|since)\W+)*(?:[\w'.-]+ ){{1,3}}?(?:wants?|wanted|asks? for|asked (?:me )?for|needs?|needed)\b[^\d]{{0,20}}\$?{_NUM}\b", re.IGNORECASE)
+_FOR_SOMEBODY = re.compile(r"\bto (?:send|transfer|wire|give|pay|buy|sell|swap|get|move)\b|\b(?:for|to) (?:(?-i:[A-Z])|(?:my|our|his|her|him|them)\b)|\bin mind\b|\bworth\b", re.IGNORECASE)
+_NEXT_CLAUSE = re.compile(r"[,.](?!\d)|[;:!?]|\b(?:but|so|because|then|this time)\b|\band\b(?= (?:i|we|please|send|transfer|pay|wire|buy|sell|swap|my|he|she|they|it|last|now)\b)", re.IGNORECASE)
+
+
+def without_remarks(text: str, at_hand: bool = False) -> str:
+    """"I have 1,500 dollars, send 200 to Priya": without the 1,500. The only sum they name is the one they mean, unless there's one already."""
+    text = text.replace("\u2019", "'")
+    ends = [0, *(cut.end() for cut in _NEXT_CLAUSE.finditer(text)), len(text)]
+    clauses = [text[start:end] for start, end in zip(ends, ends[1:])]
+    clauses = [" " * len(clause) if _A_REMARK.match(clause) and not _FOR_SOMEBODY.search(clause) else clause for clause in clauses]
+    if any(re.search(r"\bsend\b", clause, re.IGNORECASE) and extract_numbers(clause) for clause in clauses):
+        clauses = [" " * len(clause) if _THEY_WANT.match(clause) and "send" not in clause.lower() else clause for clause in clauses]  # "She wants 300, but send her 250."
+    kept = "".join(clauses)
+    return kept if kept == text or at_hand or extract_numbers(kept) else text
 
 
 _BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 100."

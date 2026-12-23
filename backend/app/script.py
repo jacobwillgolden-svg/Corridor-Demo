@@ -402,6 +402,10 @@ _ASKS_AND_DOES = re.compile(  # "What's my balance, and send 100 dollars to Priy
     r"^(?P<asks>[^.?!]{6,70}?)(?:\s*[,.?!;]+\s*(?:(?:and|then|also|ok|okay)\s+)*|\s+and\s+(?:then\s+|also\s+)?)"
     r"(?P<does>(?:(?:please|then|also|can you|could you|i(?:'d| would) like to|i want to|i need to)\s+)*(?:send|transfer|wire|buy|sell|swap)\b.+)$", re.IGNORECASE
 )
+_DOES_AND_ASKS = re.compile(  # "Send 200 dollars to Ravi Kumar in India, have I got enough?"
+    r"^(?P<does>[^?]*\b(?:send|transfer|wire|buy|sell|swap)\b[^?]+?)(?:\s*[,.;!]+\s*(?:(?:and|but|also|or|oh|by the way)\W+)*|\s+(?:and|but)\s+|\s+(?=if\b))(?P<asks>(?:have|has|do|does|is|are|can|will|would|what|what's|how|if|when)\b[^.]{4,70})$",
+    re.IGNORECASE,
+)
 _WHERE_TO = re.compile(r"\b(?:what|which) (?:\w+ )?(?:countr|places|destinations)(?!\w* (?:is|are|was) (?:\w+ ){1,2}in\b)|\bwhere (?:can|do|could|all) (?:you|i|we)\b(?! (?:find|get|see|look))|\blist (?:of|the) (?:countries|places)\b", re.IGNORECASE)
 _MY_LIMIT = re.compile(
     r"\b(?:my|the|a|any|what|daily) (?:\w+ )?limits?\b|\bhow (?:much|many) (?:can|could|may|am) i\b(?! (?:have|get))|\b(?:the )?most (?:that )?i can\b|\bwhat(?:'s| is| would be) the most\b|\bmaximum\b", re.IGNORECASE
@@ -682,6 +686,9 @@ _SHORT_FORM = re.compile(
     r"hasn|hadn|u)'?(?:s|re|ve|d|ll|t|m)|u|ur|r|ya|lol|omg|pls|plz|thx|gonna|wanna|gotta|kinda|dunno"
 )
 _NOT_THAT = re.compile(r"\b(?:and )?not (?:with )?[\w'’-]+", re.IGNORECASE)
+_THEIR_NUMBER = re.compile(  # "His number is 555 0199." Not "his number is 1002", which is a customer ID.
+    r"\b(?:his|her|their|the recipient's) (?:(?:phone|cell|mobile|home|account|house|bank account) )?number(?:'s| is)?:? \+?(?=(?:[\s().-]*\d){6})[\d\s().-]*\d(?:,? then)?", re.IGNORECASE
+)
 _NOT_OWNER = re.compile(  # A child, or somebody with somebody else's numbers. Not "I'm 82 years old".
     r"\b(?:give|read|tell) you (?:his|her|their|my \w+'s) (?:\w+ )?(?:numbers?|details|id|digits)\b|\b(?:have|got|know|with|using|use|here are|these are) (?:his|her|their|my \w+'s) (?:\w+ )?(?:numbers?|details|id|digits)\b|"
     r"\b(?:[1-9]|1[0-7]|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen) years old\b|\b(?:isn't|is not|not) here\b|\bon behalf of\b|\bmy \w+'s (?:id|customer)\b|"
@@ -816,6 +823,7 @@ class Desk:
     """Where the call stands, read from its messages alone."""
 
     said: str = ""
+    request: str = ""  # The same, without what is only said along with it.
     turns: list[str] = field(default_factory=list)  # All they have said, since they came to the phone.
     heard: where.Where = field(default_factory=where.Where)  # Where they say it goes, in their last words.
     sending: bool = False  # They've asked to send something, so "he's in Florida" is about that.
@@ -1013,7 +1021,7 @@ class Desk:
         text = hearing.clean(text)
         self.turns.append(text)
         before, amounts, self.was_at_work = self._asked_for, (self.amount, self.coin_amount, self.from_amount), self.at_work
-        both = _ASKS_AND_DOES.match(text)
+        both = _ASKS_AND_DOES.match(text) or _DOES_AND_ASKS.match(text)
         asks = both["asks"] if both and self._wants(both["asks"]) and not self._wants(both["does"]) else ""
         self._hear(both["does"] if both and asks else text)
         if asks and self.verified and not self.stopped:
@@ -1052,6 +1060,8 @@ class Desk:
     def _hear(self, text: str) -> None:
         self.no_amount = self._not_taken() or self.no_amount
         self.said, self.last, self.opening, self.too_much = text, None, "", ""
+        at_hand = self.amount is not None or self.coin_amount is not None or self.from_amount is not None
+        text = self.request = hearing.without_remarks(_THEIR_NUMBER.sub(lambda said: " " * len(said[0]), text), at_hand)
         self.taken = self.turned_down = False
         self.told_id = self.bad_amount = self.other_money = self.two = self.somebody_else = False
         self.either = self.coin_note = self.elsewhere = ""
@@ -1243,7 +1253,7 @@ class Desk:
 
     def _without_places(self, text: str) -> str:
         """No city or state is taken for a name. The country is read already."""
-        return self.heard.rest if text == self.said and len(self.heard.rest) == len(text) else text
+        return self.heard.rest if text == self.request and len(self.heard.rest) == len(text) else text
 
     def _where(self, text: str) -> None:
         heard = self.heard

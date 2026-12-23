@@ -60,7 +60,7 @@ def write_digits(text: str) -> str:
         return " ".join(re.findall(r"\d{4}", found) if len(found) != 5 else [found]) if len(found) in {4, 5, 8} else match.group(0)
 
     text = re.sub(r"\bone thousand(?: and)? (?:one|two|three|four)\b(?!\s+(?:dollars?|bucks|hundred))", digits, text, flags=re.IGNORECASE)
-    text = re.sub(r"\b(\d{4})(\d{4})\b", r"\1 \2", _SPOKEN_DIGITS.sub(digits, text))
+    text = re.sub(r"\b(10\d\d)(\d{4})\b", r"\1 \2", _SPOKEN_DIGITS.sub(digits, text))  # Not the account number 12345678.
     text = _WHOLE_PHONE.sub(r"lastfour \1", _LONG_PHONE.sub(_last_four, text))
     return _ID_FIRST.sub(r"customer \1", _PHONE_FIRST.sub(r"lastfour \1", text))
 
@@ -78,11 +78,11 @@ def another(text: str, customer: str, phone: str = "", line: str = "") -> str:
     for both in _BOTH_NUMBERS.finditer(text):
         if (customer != both[1] or phone and both[2] != phone) and not _ABOUT_THEM.search(text[: both.start()]):
             return "claims"
-    asks = ""
+    asks, whose = "", re.search(r"\bwho(?:'s| is)? (?:it|is it|this|for|should)\b|\bnames?\b", line, re.IGNORECASE)
     for named in _CUSTOMER.finditer(text):
         number, before = named[1] or named[2], text[: named.start()]
-        if number == customer:
-            continue
+        if number == customer or named[2] and whose and re.search(r"[^\W\d_]{2}", before):
+            continue  # "Ravi Kumar, account 5678", when he asked who gets it.
         if _I_AM_ONE.search(before) or not _ABOUT_THEM.search(before) and "?" not in text[named.end() :][:3]:
             return "claims"  # "Customer 1004.", "customer 1004 here": that is how people say who they are.
         asks = "asks"

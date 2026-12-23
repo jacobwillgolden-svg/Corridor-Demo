@@ -362,6 +362,7 @@ class PolicyEngine:
 
     def _hear_what_is_sent(self, text: str, line: str, country: str) -> None:
         """Dollars or coins. On a live call on 2026-12-20 "$50 to my dad" became 50 USDT, because he had asked for USDT before."""
+        text = hearing.without_remarks(text, bool(self.about))  # "I've got 1,500 USDC as well" asks for no USDC.
         swapping = (self.current_quote or {}).get("kind") in coins.SWAPS
         if coins.dollar_send(text, self.about == "coins", line, country, swapping):
             self.about = "dollars"
