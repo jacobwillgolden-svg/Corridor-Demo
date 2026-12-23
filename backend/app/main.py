@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
+from app import tracing
 from app.config import CALL_SECONDS, FRONTEND_DIST, use_fake_model
 from app.backup import gemini_out
 from app.fake_gemini import start_fake
@@ -33,10 +35,18 @@ from app.session import CallSession
 from app.ticker import get_ticker
 from app.transport.browser import BrowserAudioTransport
 
-app = FastAPI(title="Corridor", docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def _until_it_stops(_app: FastAPI):
+    yield
+    await asyncio.to_thread(tracing.stop)
+
+
+app = FastAPI(title="Corridor", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_until_it_stops)
 
 
 def _boot() -> None:
+    tracing.start()  # First: it imports, and nothing else may be importing yet.
     start_fake()
     startup_check()
     ours = logging.getLogger("corridor")  # Hermes turns the root logger down, and ours has to be seen in the server's log.

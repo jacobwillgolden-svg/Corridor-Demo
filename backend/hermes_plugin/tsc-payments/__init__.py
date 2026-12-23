@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from app import tracing
 from app.calls import OUR_TOOLS, run_payment_tool
 from app.seed import DESTINATION_LIST
 
@@ -98,6 +99,9 @@ def _handler_for(name: str):
 
 
 def register(ctx) -> None:
+    if tracing.enabled():  # Hermes builds no payload for a hook nobody listens to.
+        ctx.register_hook("post_api_request", tracing.on_model_answer)
+        ctx.register_hook("api_request_error", tracing.on_model_error)
     for name in OUR_TOOLS:
         spec = _SCHEMAS[name]
         ctx.register_tool(

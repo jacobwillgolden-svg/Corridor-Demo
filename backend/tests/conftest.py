@@ -18,6 +18,8 @@ os.environ["HERMES_HOME"] = str(Path(OWN) / "hermes")
 os.environ["FAKE_MODEL_PORT"] = str(PORT)
 os.environ["EARS_URL"] = ""
 os.environ["SAID_DIR"] = ""
+for _name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL"):
+    os.environ[_name] = ""  # Not popped, or a .env could bring them back. No test ever writes to a real project.
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("GOOGLE_API_KEY", None)
 

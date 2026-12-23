@@ -39,6 +39,8 @@ uses).
 git clone https://github.com/NousResearch/hermes-agent hermes/src
 git -C hermes/src checkout 364f6582025d4c9c85690e1030924699f175b02d
 cd hermes/src && uv sync --frozen --no-dev --no-install-project && cd ../..
+# Only for tracing, and for the tests of it:
+uv pip install --no-deps --python hermes/src/.venv/bin/python -r backend/requirements-tracing.txt
 
 cp .env.example .env                          # Leave GEMINI_API_KEY empty to run without Gemini.
 cd frontend && npm ci && npm run build && cd ..
@@ -47,6 +49,39 @@ hermes/src/.venv/bin/python -m uvicorn app.main:app --app-dir backend --port 800
 
 Then open http://127.0.0.1:8000. With no Gemini key the clerk runs on the script and a local fake of Gemini, so the
 whole call works offline. For frontend work, `npm run dev` in `frontend/` proxies `/ws` and `/api` to port 8000.
+
+## How a call is traced
+
+With an agent on the phone, the question afterwards is usually "why did he say that?" Each call can be sent to
+[Langfuse](https://langfuse.com) as one trace that answers it, with one step for each turn:
+
+- what the caller said, what the clerk said, and how long the caller waited for the answer;
+- who answered: the model, the script or a fixed line, and which rule decided that;
+- each request to the model, with its raw answer, tokens and an estimated cost;
+- each tool, with its arguments, result, duration and, when it refused, the reason;
+- what the guard or the script replaced: the sentence before, the one after, and why;
+- how the call ended, and what it moved.
+
+**A call doesn't wait for it.** During a call the code only adds notes to a list in memory. When the call is over, a
+background thread builds the trace, masks it and hands it to the Langfuse SDK. The tests run calls against a stand-in
+for Langfuse that hangs, refuses (401, 403, 429, 500) or isn't there, and the calls still finish and send their transfer.
+The price of this design: a trace shows up after the call, not during it, and it's lost if the server crashes first.
+
+**Visitors are told.** The page says that calls are recorded before one can start. Before a trace leaves the server, code
+masks what looks like a card number, phone number, e-mail address, IP address or key. The visitor's address isn't
+in the notes at all. Masking works on patterns: it can't recognise a real name, and it can miss an unusual spelling, which is why
+the page asks for made-up details.
+
+**What it uses.** Langfuse counts one unit for a trace and one for each step in it. A ten-turn call that ends in a transfer
+is 26 units, and the shortest one is 14 (counted in the tests, with a stand-in for the model, so real calls will differ).
+At 26, the free plan's 50,000 units a month hold about 1,900 calls. `LANGFUSE_SAMPLE_RATE` traces only a share of them.
+
+**Why not the ready-made plugin.** Hermes has an official Langfuse plugin. It makes one trace for each turn and sees only
+what goes through Hermes. Here the greeting, the guard, the fixed lines and some of the checks are outside it, and those are
+often the reason for an answer. So this uses Langfuse's Python SDK, and takes tokens and times from the hooks Hermes offers
+to plugins. The code is in `backend/app/tracing.py`.
+
+Not covered: the cost of speech to text and of the voice. The model's cost is an estimate from Hermes' price list.
 
 ## Settings
 
@@ -61,6 +96,9 @@ All settings are environment variables. `.env.example` lists the common ones.
 | `MAX_LIVE_CALLS` / `MAX_CALLS` | 2 / 12 | Calls at once, live and in total. |
 | `FREE_TALK_SECONDS_PER_DAY` / `_EACH` | 600 / 120 | Speech-to-text seconds a day on scripted calls, in total and per visitor. |
 | `CALL_SECONDS` | 300 | Length of one call. |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | empty | Traces calls in Langfuse. Off unless both are set. |
+| `LANGFUSE_BASE_URL` | empty | The Langfuse region or server, such as `https://us.cloud.langfuse.com`. Without it nothing is sent. |
+| `LANGFUSE_SAMPLE_RATE` | 1 | Share of calls that is traced, from 0 to 1. |
 | `DATABASE_PATH` | `corridor.db` | Call log. Daily counts are kept next to it, so a restart doesn't reset them. |
 
 The call and talk limits restart at midnight UTC. The count of Google voice requests follows Google's own day, which

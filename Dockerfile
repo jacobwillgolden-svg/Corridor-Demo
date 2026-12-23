@@ -22,6 +22,9 @@ RUN git clone --filter=blob:none https://github.com/NousResearch/hermes-agent /o
 RUN pip install --no-cache-dir uv==0.12.17 \
     && cd /opt/hermes && uv sync --frozen --no-dev --no-install-project --no-cache --python /usr/local/bin/python \
     && rm -rf /opt/hermes/.git
+# Tracing: the Langfuse SDK on top, without touching Hermes' own versions. It isn't loaded unless its keys are set.
+COPY backend/requirements-tracing.txt /tmp/requirements-tracing.txt
+RUN uv pip install --no-cache --no-deps --python /opt/hermes/.venv/bin/python -r /tmp/requirements-tracing.txt
 ENV PATH=/opt/hermes/.venv/bin:$PATH
 COPY backend ./backend
 COPY --from=frontend /src/frontend/dist ./frontend/dist
