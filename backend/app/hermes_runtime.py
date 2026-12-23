@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import re
@@ -300,12 +301,36 @@ def import_hermes():
         return _AIAgent
 
 
+class _NoWords(logging.Filter):
+    """When, how bad and where, for Hermes' own log files. Its lines quote what the caller said."""
+
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord:
+        bare = copy.copy(record)  # Other logs still get the whole one.
+        error = f", {record.exc_info[0].__name__}" if record.exc_info and record.exc_info[0] else ""
+        bare.msg, bare.args = f"line {record.lineno}{error}", None
+        bare.exc_info = bare.exc_text = bare.stack_info = None
+        return bare
+
+
+_NO_WORDS = _NoWords()
+
+
+def _keep_words_out(agent: Any) -> Any:
+    """What a caller says doesn't belong in files on the server. Hermes opens its logs as an agent is made, and saves the
+    whole request when one fails for good."""
+    for handler in logging.getLogger().handlers:
+        if type(handler).__module__ == "hermes_logging":
+            handler.addFilter(_NO_WORDS)  # Once: the same one isn't added again.
+    agent._dump_api_request_debug = lambda *_args, **_more: None
+    return agent
+
+
 def make_agent(session_id: str, stream_delta_callback=None, interim_assistant_callback=None, live: bool = False):
     AIAgent = import_hermes()
     fake = use_fake_for(live)
     model = "corridor-script" if fake else TEXT_MODEL
     key = "local-fake" if fake else GEMINI_API_KEY
-    return AIAgent(
+    return _keep_words_out(AIAgent(
         base_url=gemini_openai_base(live=live),
         api_key=key,
         provider="custom",
@@ -326,7 +351,7 @@ def make_agent(session_id: str, stream_delta_callback=None, interim_assistant_ca
         reasoning_config={"enabled": True, "effort": REASONING_EFFORT},
         max_tokens=400,
         run_budget_seconds=TURN_TIMEOUT_SECONDS,
-    )
+    ))
 
 
 def warm_up(most: float = 10.0) -> None:
