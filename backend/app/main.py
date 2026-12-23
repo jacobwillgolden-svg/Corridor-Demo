@@ -54,7 +54,7 @@ def _boot() -> None:
         ours.addHandler(logging.StreamHandler())
         ours.propagate = os.getenv("PYTEST_VERSION") is not None
     if not use_fake_model():
-        threading.Thread(target=warm_hermes, daemon=True).start()
+        warm_hermes()  # Before the threads below, which import as well.
         threading.Thread(target=warm_up, daemon=True).start()
 
 

@@ -318,12 +318,21 @@ def make_agent(session_id: str, stream_delta_callback=None, interim_assistant_ca
     )
 
 
-def warm_up() -> None:
-    """One turn with our own script, before anybody calls. Hermes loads much of itself in its first turn, and the first caller waited for that."""
-    try:
-        make_agent("warm-up").run_conversation("hello")
-    except Exception as exc:
-        log.warning("Hermes isn't warm: %s", type(exc).__name__)
+def warm_up(most: float = 10.0) -> None:
+    """One turn with our own script, before anybody calls. Hermes loads much of itself in its first turn, and the first caller waited for that.
+
+    The server waits for it: FastAPI is still importing then, and two threads that import at once can deadlock. It has a thread
+    of its own so that a turn that hangs costs the start `most` seconds and no more."""
+
+    def turn() -> None:
+        try:
+            make_agent("warm-up").run_conversation("hello")
+        except Exception as exc:
+            log.warning("Hermes isn't warm: %s", type(exc).__name__)
+
+    first = threading.Thread(target=turn, name="warm-up", daemon=True)
+    first.start()
+    first.join(most)
 
 
 def offered_tool_names(agent: Any) -> list[str]:

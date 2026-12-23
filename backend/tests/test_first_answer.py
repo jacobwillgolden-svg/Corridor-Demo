@@ -1,5 +1,8 @@
 """His first answer, before he knows who is calling. It took seven seconds, and then the script gave it in the model's place."""
 
+import threading
+import time
+
 import pytest
 
 from app import hermes_runtime, hearing
@@ -110,3 +113,12 @@ def test_hermes_is_warm_before_the_first_call(monkeypatch):
     monkeypatch.setattr(hermes_runtime, "make_agent", lambda name, *args, live=False: made.append(live) or Agent())
     hermes_runtime.warm_up()
     assert made == [False, "hello"]
+
+
+def test_a_warm_up_that_hangs_doesnt_keep_the_server_from_starting(monkeypatch):
+    hangs = threading.Event()
+    monkeypatch.setattr(hermes_runtime, "make_agent", lambda name: hangs.wait(20))
+    began = time.monotonic()
+    hermes_runtime.warm_up(most=0.2)
+    assert time.monotonic() - began < 5
+    hangs.set()
