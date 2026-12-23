@@ -67,7 +67,7 @@ background thread builds the trace, masks it and hands it to the Langfuse SDK. T
 for Langfuse that hangs, refuses (401, 403, 429, 500) or isn't there, and the calls still finish and send their transfer.
 The price of this design: a trace shows up after the call, not during it, and it's lost if the server crashes first.
 
-**Visitors are told.** The page says that calls are recorded before one can start. Before a trace leaves the server, code
+**Visitors are told.** Before a call can start, the page says that its text is stored with Langfuse, an outside service. Before a trace leaves the server, code
 masks what looks like a card number, phone number, e-mail address, IP address or key. The visitor's address isn't
 in the notes at all. Masking works on patterns: it can't recognise a real name, and it can miss an unusual spelling, which is why
 the page asks for made-up details.
