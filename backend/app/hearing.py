@@ -36,7 +36,7 @@ def clean(text: str) -> str:
 
 # As people type on a phone. Only in small letters: "Im" is a surname, and "U" a letter that's spelled out.
 _SHORT_FORMS = tuple((re.compile(rf"(?<![\w'’.-])(?:{short})(?![\w'’-])"), full) for short, full in (
-    (r"thx|thnx|tnx|thanx|tysm|Thx", "thanks"), (r"pls|plz|plse|Pls|Plz", "please"), (r"im", "I'm"), (r"ive", "I've"), (r"u(?!\.)", "you"), (r"ur", "your"), (r"youre", "you're"), (r"hes", "he's"), (r"shes", "she's"), (r"theyre", "they're"),
+    (r"thx|thnx|tnx|thanx|tysm|Thx", "thanks"), (r"pls|plz|plse|Pls|Plz", "please"), (r"im", "I'm"), (r"ive", "I've"), (r"u(?!\.|[ .-]s[ .-]d\b)", "you"), (r"ur", "your"), (r"youre", "you're"), (r"hes", "he's"), (r"shes", "she's"), (r"theyre", "they're"),
     (r"thats", "that's"), (r"whats", "what's"), (r"wheres", "where's"), (r"hows", "how's"), (r"whos", "who's"), (r"dont", "don't"), (r"cant", "can't"), (r"wont", "won't"), (r"didnt", "didn't"), (r"doesnt", "doesn't"), (r"isnt", "isn't"),
     (r"arent", "aren't"), (r"wasnt", "wasn't"), (r"havent", "haven't"), (r"hasnt", "hasn't"), (r"couldnt", "couldn't"), (r"wouldnt", "wouldn't"), (r"id(?= (?:like|love|rather)\b)", "I'd"), (r"ill(?= (?:send|call|do|take|be|have|pay|try|get|go)\b)", "I'll"),
     (r"wanna", "want to"), (r"gonna", "going to"), (r"gimme", "give me"), (r"lemme", "let me"), (r"nvm", "never mind"), (r"idk", "I don't know"), (r"tmrw|tmr|2moro|2morrow", "tomorrow"), (r"my cuz", "my cousin"), (r"b4", "before"),
@@ -192,8 +192,14 @@ def _in_one_number(text: str) -> str:
         share = {"half": 0.5, "three quarters": 0.75}.get((match[1] or "").lower(), 0.25) if match[1] else 0.5 + (int(match[2]) if match[2].isdigit() else _UNITS.index(match[2].lower()))
         return f"{_written(share * _SCALE[scale])}{' dollars' if scale == 'grand' else ''}"
 
+    def goes_on(match: re.Match[str]) -> bool:
+        """"Point one oh five bitcoin", from the "one"."""
+        return bool(re.search(rf"\b(?:point|oh|zero|{_DIGIT})[\s-]$", match.string[: match.start()], re.IGNORECASE))
+
     def read_out(match: re.Match[str]) -> str:
         first, *middle, last = re.split(r"[\s-]", match[0].lower())
+        if goes_on(match):
+            return match[0]
         if middle not in (["oh"], ["zero"]) or {first, last} & {"oh", "zero"}:
             return match[0]  # An ID, or a phone number.
         return str(int(_worth(first)) * 100 + int(_worth(last)))
@@ -205,7 +211,7 @@ def _in_one_number(text: str) -> str:
         )
 
     def in_digits(match: re.Match[str]) -> str:
-        return "".join("0" if digit in ("oh", "zero") else str(_UNITS.index(digit)) if digit in _UNITS else digit for digit in re.split(r"[\s-]", match[0].lower()))
+        return match[0] if goes_on(match) else "".join("0" if digit in ("oh", "zero") else str(_UNITS.index(digit)) if digit in _UNITS else digit for digit in re.split(r"[\s-]", match[0].lower()))
 
     def added(match: re.Match[str]) -> str:
         first, second = _worth(match[1]), _worth(match[3])

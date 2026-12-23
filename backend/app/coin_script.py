@@ -83,7 +83,7 @@ def hear(desk: Desk, text: str) -> None:
     if coins.ADDRESS.search(text):
         desk.coin_note = NO_ADDRESSES
     if said.two_coins:
-        desk.action, desk.from_coin = SWAP, said.coins[0]
+        desk.action, desk.from_coin = SWAP, said.give or said.coins[0]
         desk.coin = next(coin for coin in said.coins if coin != desk.from_coin)
         desk.name = ""
         _swap_amount(desk, text, said)
@@ -128,7 +128,7 @@ def hear(desk: Desk, text: str) -> None:
         desk.amount, desk.coin_amount, desk.bad_amount = None, None, True
     if desk.action in ("", SEND):
         _for_whom(desk, text, said)
-        if not desk.action and desk.coin and desk.name and (coins.contact(desk.name, desk.contacts) or re.search(rf"\b(?:to|for) {re.escape(desk.name.split()[0])}\b", text, re.IGNORECASE)):
+        if not desk.action and desk.coin and desk.name and (" " in desk.name or coins.contact(desk.name, desk.contacts) or re.search(rf"\b(?:to|for) {re.escape(desk.name.split()[0])}\b", text, re.IGNORECASE)):
             desk.action = SEND  # "Maria, fifty USDC." "Two bitcoin to Maria."
 
 
@@ -152,6 +152,9 @@ def _more_or_less(desk: Desk, text: str) -> bool:
 def _swap_amount(desk: Desk, text: str, said: coins.Said) -> None:
     """One coin for another: the amount may be of either, or in dollars."""
     amounts = {coin: amount for coin, amount, _, _ in coins.counted(coins.plain(text))}
+    if not amounts and said.usd is None and not said.share and (numbers := coins.extract_numbers(hearing.without_asides(said.rest))):  # "From USDC to bitcoin, 200."
+        coin = desk.from_coin if numbers[-1] < 1 or desk.from_coin in coins.DOLLAR_COINS else ""
+        amounts, said.usd = {coin: numbers[-1]} if coin else {}, None if coin else numbers[-1]
     desk.amount, desk.share = None if amounts else said.usd, said.share
     desk.from_amount, desk.coin_amount = amounts.get(desk.from_coin), amounts.get(desk.coin)
 
@@ -172,6 +175,9 @@ def _still_swapping(desk: Desk, text: str) -> bool:
         elif said.amount is not None or said.usd is not None or said.share:
             _swap_amount(desk, text, said)
     return True
+
+
+_GETS_THEM = re.compile(r"\b([A-ZÀ-Þ][\w'’.-]*(?:\s+[A-ZÀ-Þ][\w'’.-]*)+) (?i:needs?|wants?|gets?|should (?:get|have)|is (?:waiting|asking) for|asked (?:me |us )?for)\b")  # "Can Maria Gonzalez get 60 USDC from me?"
 
 
 def _for_whom(desk: Desk, text: str, said: coins.Said) -> None:
@@ -196,6 +202,8 @@ def _for_whom(desk: Desk, text: str, said: coins.Said) -> None:
     asked, desk.asked = desk.asked, ASK_NAME if desk.asked == ASK_CONTACT or before and ANOTHER_NAME.search(text) else desk.asked
     desk._to_whom(" ".join(unwanted.split()))
     desk.asked = asked
+    if not desk.name and (gets := _GETS_THEM.search(text)):
+        desk.name = gets[1]
     name = re.sub(r"['’]s\b", "", desk.name)
     known = coins.contact(name, desk.contacts) if name else None
     desk.name = known["name"] if known else name or before

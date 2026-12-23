@@ -49,6 +49,14 @@ def test_dollars_as_they_are_spoken(turns, spoken, amount):
     assert f"send ${amount} to Priya Shah" in said[-1] and not sent, said
 
 
+@pytest.mark.parametrize("spoken, coin", [
+    ("point zero two five", "0.025 bitcoin"), ("point one oh five", "0.105 bitcoin"), ("point one two five", "0.125 bitcoin"), ("zero point oh one five", "0.015 bitcoin"), ("one point two five", "1.25 bitcoin"), ("one oh five", "105 bitcoin"),
+])
+def test_digits_after_a_point(spoken, coin):
+    """"Two five BTC" out of "point zero two five BTC" was 25 of them."""
+    assert _said(f"I want to send {spoken} bitcoin to Priya Shah")[-1].startswith(f"Got it, {coin} to Priya Shah.")
+
+
 def test_a_coin_as_it_is_spoken():
     assert _said("I want to send one point two thousand USDC to Priya Shah")[-1].startswith("Got it, 1,200 USDC to Priya Shah.")
     assert _said("I want to send 1 point 5 bitcoin to Priya Shah")[-1].startswith("Got it, 1.5 bitcoin to Priya Shah.")

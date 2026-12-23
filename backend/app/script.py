@@ -593,6 +593,7 @@ _CALLED_BACK = re.compile(
     r"\b(?:final(?! answer)|reversible)\b", re.IGNORECASE
 )
 _ADDRESS_CHANGED = re.compile(
+    r"\b(?:to|use|at) (?:a |an |her |his |the )?(?:new|different|another|other) address\b|"
     r"\b(?:has|have|got|use|uses|with|is) (?:a |an |her |his |the )?(?:new|different|another|other) address\b|\baddress (?:has |is )?(?:changed|old|wrong|out of date)\b|\bnot (?:that|the same|her|his) address\b|"
     r"\b(?:changed|moved) (?:her|his|the) address\b", re.IGNORECASE
 )
@@ -1448,7 +1449,7 @@ class Desk:
             self._name(name)  # "Maria", when he asked where it goes. A town he doesn't know isn't one.
         elif whole and len(name) > 1 and (
             self.prepared and (name[0].lower() in FIRST_NAMES or all(part[0].isupper() or part in _PARTICLES for part in name))  # Not words he can't make out.
-            or (self.asked == WHAT_NEXT or not self.name and (self.country or self.amount is not None) or bool(self.name) and name[0].lower() == self.name.split()[0].lower())
+            or (self.asked == WHAT_NEXT or not self.name and (self.country or self.amount is not None or self.coin_amount is not None) or bool(self.name) and name[0].lower() == self.name.split()[0].lower())
             and (name[0].lower() in FIRST_NAMES or all(part[0].isupper() or part in _PARTICLES for part in name))
         ):
             self._name(name)

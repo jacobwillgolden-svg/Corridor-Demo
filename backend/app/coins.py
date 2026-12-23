@@ -85,7 +85,7 @@ _NUMBER = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twel
 _POINT = re.compile(rf"(?:\b((?:{_NUMBER}[\s-]+)*{_NUMBER}|\d+)[\s-]+)?\bpoint((?:[\s-]+{_DIGIT})+)\b", re.IGNORECASE)
 # "Two hundred of ether" is dollars: nobody has two hundred ether here.
 _MANY_OF = re.compile(rf"(?<![\w$.,])(\d[\d,]*|(?:{_NUMBER}[\s-]+)*{_NUMBER}) of (?=(?:{_WORDS['BTC']}|{_WORDS['ETH']})\b)", re.IGNORECASE)
-_ONE_OF = {"quarter": 0.25, "half": 0.5, "three quarters": 0.75, "tenths": 0.1, "hundredths": 0.01, "thousandths": 0.001}
+_ONE_OF = {"quarter": 0.25, "half": 0.5, "three quarters": 0.75, "tenth": 0.1, "fifth": 0.2, "third": 1 / 3, "tenths": 0.1, "hundredths": 0.01, "thousandths": 0.001}
 
 
 def _part(match: re.Match[str]) -> str:
@@ -96,16 +96,19 @@ def _part(match: re.Match[str]) -> str:
 
 _PARTS = (
     (rf"\b(?:an?|one) ({_ANY}) and a half\b", r"1.5 \1"),
-    (rf"\b(\d+|{_NUMBER}) and (?:a |one )?(three[ -]quarters|quarter) (?:of )?(?:an? |one )?(?={_ANY}\b)", _part),
+    (rf"\b(\d+|{_NUMBER}) and (?:a |one )?(three[ -]quarters|quarter|tenth|fifth|third) (?:of )?(?:an? |one )?(?={_ANY}\b)", _part),
     (rf"\b(\d+|{_NUMBER}) (tenths|hundredths|thousandths) (?:of )?(?:an? |one )?(?={_ANY}\b)", _part),
     (rf"\bthree[ -]quarters (?:of )?(?:an? |one )?(?={_ANY}\b)", "0.75 "),
     (rf"\b(?:a |one )?half (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.5 "),
     (rf"\b(?:a |one )?quarter (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.25 "),
     (rf"\b(?:a |one )?tenth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.1 "),
+    (rf"\b(?:a |one )?fifth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.2 "),
+    (rf"\b(?:a |one )?third (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.33333333 "),
     (rf"\b(?:a |one )?hundredth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.01 "),
     (rf"\b(?:a |one )?thousandth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.001 "),
     (rf"(?<=\d) of an? (?={_ANY}\b)", " "),
     (rf"\b(?:an?|one) (?:whole |full |single )(?={_ANY}\b)", "1 "),
+    (rf"\b((?:send|sell|buy|get|swap|convert|trade|exchange|transfer|want|need|have)(?: (?:me|him|her|them|us))?) an? (?={_ANY}\b)(?!(?:{_ANY}) (?:price|address|swap|transfer|payment|wallet|account|quote|question))", r"\1 1 "),  # "Sell an ether."
     (rf"(?:(?<![\w.] )|(?<=\bjust )|(?<=\bonly )|(?<=\bmake it ))\ban? (?={_ANY}\b)(?!(?:{_ANY}) (?:price|address|swap|transfer|payment|wallet))", "1 "),
 )
 _WORTH = r"(?:worth )?(?:of |in |into |to |for )?(?:my |some |the )?"
@@ -117,10 +120,23 @@ _SHARE = re.compile(  # "All my bitcoin", "everything I have in ether", "send ev
 _ONLY_A_SHARE = re.compile(  # When he has asked how much.
     rf"\W*(?:(?:just|only|about|well|um+|uh+|ok|okay|yes|yeah|no|let's do|let's say|i'd say)\W+)*{_THE_LOT}(?:(?: of)? (?:it|them|that|those|i have|i've got|that i have))?(?:\W+(?:please|then|now|instead))*\W*", re.IGNORECASE
 )
-_SELLS = re.compile(r"\b(?:sell\w*|sold|cash(?:ing)? (?:out|in|it)|liquidate|off-?load)\b", re.IGNORECASE)
+_PART_OF_MINE = re.compile(  # "A third of my ether", "ten percent of my USDC", "every bit of my bitcoin".
+    rf"\b(?:(?P<many>an?|one|two|three) )?(?P<part>quarter|third|fifth|tenth)s? of (?:my|the|all my) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b|(?<![\w.])(?P<percent>\d+(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) ?(?:%|percent) of (?:my|the|all my) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b|"
+    rf"\b(?:every (?:last |single )?(?:bit|one)|the (?:whole )?lot|the whole (?:amount|thing)) of (?:my|the) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b", re.IGNORECASE
+)
+_SELLS = re.compile(r"\b(?:sell\w*|sold|cash(?:ing)? (?:out|in|it)|liquidate|off-?load|get(?:ting)? rid of|dump(?:ing)?|unload)\b", re.IGNORECASE)
+_DOLLARS_FOR_MINE = re.compile(rf"(?:\$\s?\d[\d,.]*|\b(?:dollars?|bucks|cash))\b[^.?!]{{0,12}}\b(?:from|out of|for|off) (?:(?:some|a bit) of )?my (?:\w+ )?(?:{_ANY})\b", re.IGNORECASE)  # "300 dollars from my ether".
+_GETS_SOME = re.compile(  # "Get me 100 dollars of ether." "Put 300 dollars into bitcoin." "Two grand of bitcoin, please."
+    rf"\b(?:(?:get|grab|give) (?:me|us)|pick up|grab|i'll (?:take|have|get)|i(?:'d| would) (?:like|love|want)|i (?:want|need|wanna)|we (?:want|need)|can i (?:get|have))\b\W+(?:(?:about|some|another|like|around|just|only|to (?:get|have))\W+)*"
+    rf"(?:\$|\d|{_NUMBER}\b|{_ANY}\b)|\b(?:put|spend|place|stick|throw|park)\b[^.?!]*\b(?:in|into|on|to|towards?)\b|\bplease\b", re.IGNORECASE
+)
+_FOR_A_PERSON = re.compile(r"\b(?:to|for) (?:(?-i:[A-Z][a-z])|(?:my|our|his|her|him|them|somebody|someone)\b)", re.IGNORECASE)
 _BUYS = re.compile(r"\b(?:buy\w*|invest\w*|purchas\w*|stack)\b", re.IGNORECASE)
 _TURNS = re.compile(r"\b(?:swap\w*|convert\w*|exchang\w*|trad(?:e|ing)|change|turn|switch)\b(?! rate)", re.IGNORECASE)
-_SENDS = re.compile(r"\b(?:send\w*|transfer\w*|pay|wire|give|move)\b", re.IGNORECASE)
+_SENDS = re.compile(r"\b(?:send\w*|transfer\w*|pay|wire|give(?! (?:me|us)\b)|move)\b", re.IGNORECASE)
+_SMALL = rf"(?:over|it|in|exchange|some|my|the|buy|get|purchase|more|an?|half|all|of|and|then|worth|dollars?|\$?\d[\d,.]*|{_NUMBER})"
+_BETWEEN_TWO = re.compile(rf"\W*(?:{_SMALL}\W+)*(?P<how>into|to|for|with|using|out of|from|on)\W+(?:{_SMALL}\W+)*", re.IGNORECASE)
+_VERB = re.compile(r"\b(buy|get|grab|pick up|purchase|want|need|like|take|pay|use|using|spend|put|move|turn|swap|trade|sell|change|exchange|convert|send|transfer)\b", re.IGNORECASE)
 _FOR = re.compile(r"\b(?:into|to|for|in)\b", re.IGNORECASE)
 _AGREES = re.compile(r"\b(?:y(?:es+|eah|ep|up)|sure|absolutely|definitely|of course|go ahead|go for it|correct|right|agreed?|(?:i )?confirm(?:ed)?|proceed|please do|(?:do|swap|buy|sell|convert|exchange|trade) (?:it|that))\b", re.IGNORECASE)
 
@@ -279,9 +295,19 @@ def plain(text: str) -> str:
     )
     text = re.sub(r"(?<![\w.,])\.(\d+)", r"0.\1", text)
     text = re.sub(r"(?<![\w.,])0,(\d+)\b", r"0.\1", text)
+    text = _COIN_FIRST.sub(_amount_first, text)
     return re.sub(
         r"(\d[\d,]*)( ?k)? ?(?:sats?|satoshis?)\b", lambda m: f"{int(m.group(1).replace(',', '')) * (1000 if m.group(2) else 1) / 1e8:.8f}".rstrip("0").rstrip(".") + " bitcoin", text, flags=re.I
     )
+
+
+_COIN_FIRST = re.compile(rf"(?<![\d.,] )(?<!of )(?<!\bis )\b({_ANY}) (\d[\d,]*(?:\.\d+)?)\b(?![.:]\d)(?!\s*(?:{_ANY}|dollars?|bucks|usd|%|percent|million|thousand|hundred|minutes?|times?|and\b)\b)(?=\W*(?:$|\b(?:to|for|please|from|into|now)\b))", re.IGNORECASE)  # "Send BTC 0.01 to Maria."
+
+
+def _amount_first(match: re.Match[str]) -> str:
+    coin = which(match[1])[0]
+    many = coin not in DOLLAR_COINS and float(match[2].replace(",", "")) >= LEAST_COIN_USD
+    return f"{match[2]} dollars of {match[1]}" if many else f"{match[2]} {match[1]}"  # Nobody has a hundred bitcoin.
 
 
 _COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of )?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of )?({_ANY})\b", re.IGNORECASE)
@@ -310,6 +336,7 @@ class Said:
     usd: float | None = None
     share: float = 0.0  # "All my bitcoin" is 1, "half of it" is 0.5.
     two_coins: bool = False  # One coin for another.
+    give: str = ""  # Which of the two goes out, when it isn't the first one they named: "buy ether with 100 USDC".
     other: bool = False  # A coin we don't have.
     rest: str = ""  # The words without the amounts.
 
@@ -358,6 +385,8 @@ def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
     text = _mended(plain(text))
     said = Said(coins=which(text), other=bool(_OTHERS.search(text)))
     said.action, said.two_coins = _action(text, at_work)
+    if said.two_coins and (ways := _both_ways(text, at_work)):
+        said.give = ways[0]
     rest = text
     for coin, amount, start, end in reversed(counted(text)):
         said.amount = amount
@@ -367,7 +396,9 @@ def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
         said.usd = money[-1]
     if said.amount is None and said.usd is None:
         share = _SHARE.search(rest) or bare and _ONLY_A_SHARE.fullmatch(rest)
-        if share and (said.coins or at_work):
+        if part := _PART_OF_MINE.search(rest):
+            said.share = _how_large(part)
+        elif share and (said.coins or at_work):
             said.share = 0.5 if "half" in share[0].lower() else 1.0
         elif bare or at_work:
             numbers = extract_numbers(re.sub(r"\b(?:no|that|this|another|the|which|yes) one\b|\b(?:not|instead of|rather than) \$?\d[\d,]*(?:\.\d+)?", " ", hearing.without_asides(rest), flags=re.IGNORECASE))
@@ -377,7 +408,31 @@ def read(text: str, at_work: bool = False, bare: bool = False) -> Said:
     return said
 
 
+def _how_large(part: re.Match[str]) -> float:
+    if part["part"]:
+        return min(1.0, _ONE_OF[part["part"].lower()] * {"two": 2, "three": 3}.get((part["many"] or "").lower(), 1))
+    return min(1.0, (extract_numbers(part["percent"]) or [100.0])[0] / 100) if part["percent"] else 1.0
+
+
+def _both_ways(text: str, at_work: bool) -> tuple[str, str] | None:
+    """The coin that goes out and the one that comes in: "buy ether with 100 USDC", "move 200 USDC over to bitcoin"."""
+    first = COIN.search(text)
+    second = next((other for other in COIN.finditer(text, first.end()) if which(other[0]) != which(first[0])), None) if first else None
+    how = _BETWEEN_TWO.fullmatch(text[first.end() : second.start()]) if first and second else None
+    if not (first and second and how) or re.match(r"\W*(?:what|how|which|is|are|why|does|do)\b", text, re.IGNORECASE):
+        return None
+    verbs = [verb.lower() for verb in _VERB.findall(text[: first.start()])]
+    verb, word = verbs[-1] if verbs else "", how["how"].lower()
+    if at_work and verb not in ("buy", "sell", "swap", "trade", "use", "using", "convert", "exchange", "spend", "pay") or word == "on" and verb not in ("spend", "put", "use"):
+        return None
+    one, other = which(first[0])[0], which(second[0])[0]
+    turned = word in ("with", "using", "out of", "from") or word == "for" and verb in ("buy", "get", "grab", "pick up", "purchase", "want", "need", "like", "take")
+    return (other, one) if turned else (one, other)
+
+
 def _action(text: str, at_work: bool) -> tuple[str, bool]:
+    if _both_ways(text, at_work):
+        return "", True
     turned = _TURNS.search(text)
     if turned and not (at_work and turned.group(0).lower() in {"change", "turn", "switch"}):
         after = text[turned.end() :]
@@ -394,6 +449,11 @@ def _action(text: str, at_work: bool) -> tuple[str, bool]:
             return BUY, False
         if DOLLARS.search(right) and not DOLLARS.search(left):
             return SELL, False
+    named = not at_work and len(set(which(text))) == 1
+    if named and _DOLLARS_FOR_MINE.search(text) and not _SENDS.search(text):
+        return SELL, False  # "I need 300 dollars from my ether."
+    if named and _GETS_SOME.search(text) and not (_SENDS.search(text) or _SELLS.search(text) or _FOR_A_PERSON.search(text)) and (counted(text) or extract_money(text)):
+        return BUY, False
     if not at_work and which(text) and re.search(r"\b(?:for|with)\b[^.?!]*(?:\$|\b(?:dollars?|bucks|usd)\b)", text, re.IGNORECASE) and not (_SENDS.search(text) or _SELLS.search(text)):
         return BUY, False  # "Ether for 100 bucks."
     if _SELLS.search(text):
