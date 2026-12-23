@@ -81,7 +81,8 @@ _OF_MONEY = r"(?:dollars?|bucks|usd[tc]?|grand|bitcoins?|btc|ether|eth|ethereum|
 _COMMA_FOR_POINT = re.compile(rf"(?<![\d.,])(\d{{1,3}}),(\d{{1,2}})(?=\s*(?:k\b|{_SCALES}|{_OF_MONEY}))", re.IGNORECASE)  # "1,5 bitcoin".
 _POINT_FOR_COMMA = re.compile(r"(?<![\d.,])(\d{1,3})((?:\.\d{3})+)(?=\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE)  # "2.500 dollars". Nobody sends half a cent.
 _AFTER_A_COMMA = re.compile(rf"(?<![\d.,-])(?<!\d )(?:(\$\d), (\d{{3}})(?![\d.,]*\d)|(\d\d?), (\d{{3}})(?=\s*{_OF_MONEY}))", re.IGNORECASE)  # "2, 500 dollars".
-_TWICE = re.compile(rf"(?<![\w.,-])(?<!\d )(?:(\d{{3}}) (?=\1\s*{_OF_MONEY})|({'|'.join(_UNITS[1:10])}) (?=\2 hundred\b))(?!\s*dollar (?:payments?|transfers?|bills?|gifts?))", re.IGNORECASE)  # "Five... five hundred".
+_TWICE = re.compile(rf"(?<![\w.,-])(?<!\d )(\d{{3}}) (?=\1\s*{_OF_MONEY})(?!\d{{3}}\s*dollar (?:payments?|transfers?|bills?|gifts?))", re.IGNORECASE)  # "500 500 dollars".
+_HUNDRED_TWICE = re.compile(rf"(?<![\w-])({'|'.join(_UNITS[1:10])})[\s-]\1[\s-]hundred\b", re.IGNORECASE)  # "Two two hundred" is 200 or 2,200.
 _IN_GROUPS = re.compile(rf"(?<![\d.,-])(?<!\d )(\d{{1,3}})((?: \d{{3}})+)(?=\s*{_OF_MONEY})(?!\s*dollar (?:payments?|transfers?|bills?|gifts?))", re.IGNORECASE)  # "2 500 dollars".
 _PARTS_OF = re.compile(rf"\b(?:(three quarters|a quarter|quarter|half) (?:of )?(?:an? )?|(\d+|{'|'.join(_UNITS[1:13])}) and an? half )({_SCALES})\b", re.IGNORECASE)
 _FIGURE_SCALE = re.compile(rf"(?<![\d.,])(\d+(?:\.\d+)?)[\s-]?({_SCALES})\b", re.IGNORECASE)
@@ -141,7 +142,7 @@ def _worth(said: str) -> float:
 
 def _in_figures(match: re.Match[str]) -> str:
     """"One thousand, five hundred" was 500, and "three hundred, not two hundred" thirty thousand. What isn't a number any more stays as it is."""
-    if re.search(r"\b(?:thanks|thank you|one in) $", match.string[: match.start()], re.IGNORECASE):
+    if _HUNDRED_TWICE.match(match[0]) or re.search(r"\b(?:thanks|thank you|one in) $", match.string[: match.start()], re.IGNORECASE):
         return match[0]  # "Thanks a million."
     if re.search(r"\b(?:for|to) $", match.string[: match.start()], re.IGNORECASE) and re.match(r"hundred|thousand", match[0], re.IGNORECASE):
         return match[0]  # "Send for thousand five hundred." He asks: it may be four of them.
@@ -255,7 +256,7 @@ def _in_one_number(text: str) -> str:
     text = _FRACTION.sub(lambda match: f"{int(match[1] or 0) + int(match[2]) / int(match[3]):.4f}".rstrip("0"), text)
     text = _AND_THE_REST.sub(lambda match: _written(int(match[1]) * 1000 + int(match[2])), _PARTS_OF.sub(part, text))
     text = _FIGURE_TENS.sub(lambda match: f"{_UNITS[int(match[1])]} ", _FIGURE_SCALE.sub(scaled, text))
-    text = _HAS_A_SCALE.sub(_in_figures, _AND_A_FIGURE.sub(and_a_figure, _THOUSAND_FIRST.sub(r"\1 thousand \2 hundred", text)))
+    text = _HAS_A_SCALE.sub(_in_figures, _AND_A_FIGURE.sub(and_a_figure, _THOUSAND_FIRST.sub(lambda match: match[0] if match[1].lower() == match[2].lower() else f"{match[1]} thousand {match[2]} hundred", text)))
     text = _ONLY_CENTS.sub(lambda match: f"{_written(_worth(match[1]) / 100)} dollars", _WITH_CENTS.sub(with_cents, text))
     return _PLUS.sub(added, text)
 
@@ -265,7 +266,7 @@ ROUGHLY = re.compile(
     r"\b\d+(?:\.\d+)? mil\b|\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w|"
     r"\b(?:to|too|for|ate) (?:hundred|thousand)\b|"  # "Send for thousand": it may be four of them.
     r"(?<!from )(?<![\d/.,-])(?!50 ?/ ?50)\$?\d[\d,]{1,5}(?: dollars| bucks)?(?: ?[-–/] ?| to )\$?\d[\d,]{1,5}(?=\s*(?:dollars?|bucks|usd|to|for)\b|\W*$)|(?:\d|\b(?:hundred|thousand|dollars|bucks)) or so\b|"
-    rf"\b({_DIGIT}) \1 (?={_OF_MONEY})|\d(?: dollars| bucks)? and another \$?(?:\d|(?:{_SAID})\b)", re.IGNORECASE
+    rf"\b({_DIGIT}) \1 (?={_OF_MONEY}|hundred\b)|\d(?: dollars| bucks)? and another \$?(?:\d|(?:{_SAID})\b)", re.IGNORECASE
 )
 _TWO_DIGITS = rf"(?:{'|'.join(_UNITS[10:])}|(?:{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?|[1-9]\d)"
 IN_PAIRS = re.compile(rf"(?<![\w.,$-])(?<!hundred )(?<!thousand )(?<!point )({_TWO_DIGITS})[\s-]({_TWO_DIGITS}|(?:oh|zero)[\s-](?:{_DIGIT}))(?![\w-]){_NOTHING_COUNTED}", re.IGNORECASE)
@@ -278,7 +279,8 @@ def in_pairs(said: str) -> list[str]:
 
 def readings(said: str) -> list[float]:
     """"Is that $12.50, or $1,250?", he may ask."""
-    return [float(digits) / by for digits in in_pairs(said) for by in (1, 100)]
+    twice = [_UNITS.index(pair[1].lower()) for pair in _HUNDRED_TWICE.finditer(said)]
+    return [float(digits) / by for digits in in_pairs(said) for by in (1, 100)] + [value for digit in twice for value in (digit * 100.0, digit * 1100.0)]
 
 
 def only_exact(text: str, said: str) -> str:

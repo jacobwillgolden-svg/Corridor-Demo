@@ -128,7 +128,7 @@ def test_other_numbers_stay_as_they_are(line):
     ("a dollar and a half", "1.50 dollars"), ("two dollars and a quarter", "2.25 dollars"), ("two hundred cents", "2 dollars"), ("two hundred less fifty", "150"), ("send a dollar", "send 1 dollar"), ("how many rupees is a dollar?", "how many rupees is a dollar?"),
     ("for thousand five hundred", "for thousand five hundred"),
     ("2k", "2,000"), ("2,5k", "2,500"), ("zero point five k", "500"), ("two hundred n fifty dollars", "250 dollars"), ("four hunnid dollars", "400 dollars"), ("fourty dollars", "forty dollars"), ("a tenner", "10 dollars"),
-    ("one buck", "1 dollar"), ("half a dollar", "0.50 dollars"), ("ten thousand cents", "100 dollars"), ("one thousand and one", "1001"), ("five five hundred dollars", "500 dollars"), ("500 500 dollars", "500 dollars"), ("four two dollars", "42 dollars"),
+    ("one buck", "1 dollar"), ("half a dollar", "0.50 dollars"), ("ten thousand cents", "100 dollars"), ("one thousand and one", "1001"), ("500 500 dollars", "500 dollars"), ("four two dollars", "42 dollars"),
 ])
 def test_a_number_in_words_becomes_figures(said, written):
     assert clean(said) == written
@@ -302,7 +302,19 @@ def test_digits_said_again_are_still_digits():
         assert "send $200 to Priya Shah" in _said(*turns)[-1], turns
 
 
-@pytest.mark.parametrize("line", ["300 or 200", "twelve oh five", "nine nine dollars", "100 dollars and another 50", "double it and add 50", "send for thousand"])
+@pytest.mark.parametrize("amount, line", [("2,200", "two two hundred"), ("200", "two two hundred"), ("1,250", "twelve fifty"), ("350", "or three hundred fifty"), ("1,205", "twelve oh five"), ("12.50", "twelve fifty")])
+def test_said_once_more_in_the_short_way(amount, line):
+    """"Two two hundred", to 2,200, was 200."""
+    assert f"send ${amount} to Priya Shah" in _said(ID, f"send ${amount} to Priya Shah in India", line)[-1]
+
+
+def test_as_many_balboas_as_dollars():
+    """In Panama 350 dollars are 350 balboas, so he never took 350 for an answer again."""
+    said = _said(ID, "send 350 dollars to Elena Vargas in Panama", "a different amount", "350")
+    assert "send $350 to Elena Vargas" in said[-1], said
+
+
+@pytest.mark.parametrize("line", ["300 or 200", "five five hundred dollars", "twelve oh five", "nine nine dollars", "100 dollars and another 50", "double it and add 50", "send for thousand"])
 def test_two_ways_to_read_it(line):
     said = _said(ID, "send 200 dollars to Priya Shah in India", line)[-1]
     assert "exact amount" in said and "How much" in said, said

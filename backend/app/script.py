@@ -1325,6 +1325,8 @@ class Desk:
         if _OTHER_MONEY.search(text) and not extract_money(text) and (extract_numbers(text) or self.asked == ASK_AMOUNT):
             self.amount, self.other_money = None, True
             return
+        if self.amount and self.amount in hearing.readings(self.said):
+            return  # "Twelve fifty, yes", to 1,250.
         if hearing.ROUGHLY.search(text) or _ODD_AMOUNT.search(text):
             self.amount, self.rough = None, True
             return
@@ -1361,10 +1363,10 @@ class Desk:
         if money and not extract_numbers(hearing.only_exact(text, self.said)):
             self.amount, self.rough = None, True
             return
-        known = [self.quote.get(part) for part in ("fee_usd", "receive_amount")]
+        known = [self.quote.get(part) for part in ("fee_usd", "receive_amount")] if self.amount is not None else []  # In Panama they get as many balboas.
         money = [value for value in money if value == self.amount or value not in known]  # "Yes, with the 2.40 fee."
         if len(set(money)) > 1 and re.search(r"\bor\b", text, re.IGNORECASE) or money and self.amount and re.match(r"\W*or\b", text, re.I):
-            if self.amount not in money or not ("?" in self.said or _QUESTION.search(self.said)):  # "Is it ninety or ninety-nine?", and 99 is what he has.
+            if self.amount not in money or len(set(money)) > 1 and not ("?" in self.said or _QUESTION.search(self.said)):  # "Is it ninety or ninety-nine?", and 99 is what he has.
                 self.amount, self.rough = None, True  # "One hundred or one fifty."
         elif money and self._means_another_amount(text, money[-1]):
             self.amount = money[-1]
