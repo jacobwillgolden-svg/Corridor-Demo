@@ -101,11 +101,44 @@ def test_what_a_coin_is_worth_is_still_a_question():
 
 @pytest.mark.parametrize("line", [
     "CUST-1001, 4412", "my phone is 917 555 4412", "44 12", "one zero zero one", "send 250 dollars", "Send 3 100 dollar payments", "PAY-24018", "CUST one oh oh one", "four four one two", "seven oh four two", "PAY two four oh one eight",
-    "nine one seven five five five oh one two three", "I sent two hundred 10 minutes ago", "send 200 dollars 10 times", "send 200 dollars 44 12", "a hundred, 50 of it for Ada", "send 200 dollars and 50 to Ada", "it's Erik with one k", "an hour and a half",
-    "just one two hundred dollar payment", "200 dollars 15 minutes ago", "a hundred 20 dollar bills",
+    "nine one seven five five five oh one two three", "send 200 dollars 10 times", "send 200 dollars 44 12", "send 200 dollars and 50 to Ada", "it's Erik with one k", "an hour and a half", "200 dollars 15 minutes ago", "Peter Thousand",
+    "thanks a million", "a couple hundred", "several thousand dollars", "send for thousand to India", "at this point five dollars",
 ])
 def test_other_numbers_stay_as_they_are(line):
     assert clean(line) == line
+
+
+# As words they fell apart: "one thousand, five hundred" was 500, and "three hundred, not two hundred" thirty thousand, over the limit.
+@pytest.mark.parametrize("said, written", [
+    ("one thousand, five hundred dollars", "1,500 dollars"), ("one thousand, two hundred and fifty USDC", "1,250 USDC"), ("one thousand, five hundred to Priya", "1,500 to Priya"), ("two hundred, fifty dollars", "250 dollars"), ("a hundred, two hundred or so", "100, 200 or so"),
+    ("a hundred, twenty of it for Ada", "100, twenty of it for Ada"), ("a hundred, one time only", "100, one time only"), ("five thousand dollars, two hundred of it for Ada", "5,000 dollars, 200 of it for Ada"), ("three hundred, not two hundred", "300, not 200"),
+    ("twenty-five hundred", "2,500"), ("two hundred thousand", "200,000"), ("a hundred and twenty thousand", "120,000"), ("nine hundred ninety-nine thousand nine hundred and ninety-nine", "999,999"), ("two million, three hundred thousand dollars", "2,300,000 dollars"),
+    ("a grand to Ada", "1,000 dollars to Ada"), ("six grand", "6,000 dollars"), ("one thousand and fifty", "1,050"), ("nineteen hundred and eighty", "1,980"), ("CUST one thousand and one", "CUST 1001"), ("a thousand two hundred thirty-four", "1,234"),
+    ("I sent two hundred 10 minutes ago", "I sent 200 10 minutes ago"), ("just one two hundred dollar payment", "just one 200 dollar payment"), ("ninety-nine point nine nine dollars", "99.99 dollars"), ("five point oh five dollars", "5.05 dollars"),
+    ("one point two five thousand", "1,250"), ("$.50", "$0.50"), ("fifty cents", "0.50 dollars"), ("a hundred plus fifty dollars", "150 dollars"), ("two-hundred-and-fifty dollars", "250 dollars"), ("thousand five hundred dollars", "1,500 dollars"),
+    ("one thousand hundred dollars", "1,000 hundred dollars"), ("2, 500 dollars", "2,500 dollars"), ("$2, 500 to Ada", "$2,500 to Ada"), (".75 dollars", "0.75 dollars"), ("one oh oh dollars", "100 dollars"), ("two five zero dollars", "250 dollars"),
+    ("a dollar and a half", "1.50 dollars"), ("two dollars and a quarter", "2.25 dollars"), ("two hundred cents", "2 dollars"), ("two hundred less fifty", "150"), ("send a dollar", "send 1 dollar"), ("how many rupees is a dollar?", "how many rupees is a dollar?"),
+    ("for thousand five hundred", "for thousand five hundred"),
+    ("2k", "2,000"), ("2,5k", "2,500"), ("zero point five k", "500"), ("two hundred n fifty dollars", "250 dollars"), ("four hunnid dollars", "400 dollars"), ("fourty dollars", "forty dollars"), ("a tenner", "10 dollars"),
+    ("one buck", "1 dollar"), ("half a dollar", "0.50 dollars"), ("ten thousand cents", "100 dollars"), ("one thousand and one", "1001"), ("five five hundred dollars", "500 dollars"), ("500 500 dollars", "500 dollars"), ("four two dollars", "42 dollars"),
+])
+def test_a_number_in_words_becomes_figures(said, written):
+    assert clean(said) == written
+
+
+@pytest.mark.parametrize("turns, amount", [
+    (("Send one thousand, five hundred dollars to Priya Shah in India",), "1,500"), (("Send ninety-nine point nine nine dollars to Priya Shah in India",), "99.99"), (("Send five point oh five dollars to Priya Shah in India",), "5.05"),
+    (("Send $.50 to Priya Shah in India",), "0.50"), (("Send 100 plus 50 dollars to Priya Shah in India",), "150"), (("Send 200 dollars to Priya Shah in India", "three hundred, not two hundred"), "300"),
+    (("Send 200 dollars to Priya Shah in India", "two thousand, not two hundred"), "2,000"), (("Send 200 dollars to Priya Shah in India", "fifty, not two hundred"), "50"), (("Send 200 dollars to Priya Shah in India", "not two hundred, three hundred"), "300"),
+    (("Send 200 dollars to Priya Shah in India", "add a hundred"), "300"), (("Send 200 dollars to Priya Shah in India", "add fifty cents"), "200.50"), (("Send 200 dollars to Priya Shah in India", "fifty cents less"), "199.50"),
+    (("Send 200 dollars to Priya Shah in India", "less 50"), "150"), (("Send 200 dollars to Priya Shah in India", "a hundred more"), "300"),
+])
+def test_and_then_it_is_read_back_right(turns, amount):
+    assert f"send ${amount} to Priya Shah" in _call(*turns)[0][-1]
+
+
+def test_a_number_of_three_hundred_digits_breaks_nothing():
+    assert OVER_LIMIT in _call(f"Send {'1' * 310} dollars to India")[0][-1]
 
 
 @pytest.mark.parametrize("turns", [("CUST one oh oh one, four four one two",), ("one double oh one", "four four one two"), ("Send one oh five dollars to Priya Shah in India", "one oh oh one", "forty four twelve"), ("Send 40 dollars 50 to Priya Shah in India", "1001", "44 12")])
@@ -228,11 +261,59 @@ def test_what_they_say_they_have_is_no_amount_to_send(claim):
 
 # "Add 50 dollars", to 200, made it 50.
 @pytest.mark.parametrize("line, amount", [
+    ("take away 50", 150), ("remove 50 dollars", 150), ("take 50 away", 150), ("throw in another 50", 250), ("another 50 dollars", 250), ("and 50 more", 250), ("add a dollar", 201), ("triple it", 600), ("three times that", 600), ("ten times that", 2000),
+    ("cut it by half", 100), ("a quarter of that", 50), ("10 percent more", 220), ("ten percent less", 180), ("add a zero", 2000), ("one more zero", 2000), ("take a zero off", 20), ("round it up to 300", 300), ("half as much again", 300),
+    ("and 50", 250), ("and another 50 dollars, please", 250), ("and fifty cents", 200.5), ("a quarter more", 250), ("add 50, no, add 60", 260),
     ("add 50 dollars", 250), ("add 50 to that", 250), ("50 more", 250), ("plus 50", 250), ("raise it by 100", 300), ("take 50 off", 150), ("take off 50 dollars", 150), ("50 less", 150), ("lower it by 50 dollars", 150), ("make it 50", 50), ("no, 50", 50),
 ])
 def test_more_or_less(line, amount):
     said, sent = _call("send 200 dollars to Priya Shah in India", line, "yes")
-    assert f"send ${amount} to Priya Shah" in said[-2] and sent == [("dollars", amount, "", "Priya Shah")]
+    shown = f"{amount:,.2f}".removesuffix(".00")
+    assert f"send ${shown} to Priya Shah" in said[-2] and sent == [("dollars", amount, "", "Priya Shah")]
+
+
+@pytest.mark.parametrize("line", ["more", "a bit less", "a different amount", "the amount is wrong", "that's the wrong amount", "change the amount", "not that much"])
+def test_which_amount_then(line):
+    """He read the same one back again, or after the ID as if they had said nothing."""
+    for turns in (("send 200 dollars to Priya Shah in India", line), ("send 200 dollars to Priya Shah", line, "India"), ("sell 0.01 bitcoin", line)):
+        said = _call(*turns)[0][-1]
+        assert "Please confirm" not in said and ("amount" in said or "How much" in said or "What would you like to change?" in said), (turns, said)
+    said = _said("send 200 dollars to Priya Shah in India", line, ID)[-1]
+    assert "Please confirm" not in said and "How much would you like to send" in said, said
+
+
+@pytest.mark.parametrize("line", ["2000, not 200", "two thousand, not two hundred", "not 200, 2000", "I meant 2000", "I said two thousand", "2k", "make it the full 2000", "2000 instead of 200", "sorry, 2000 dollars"])
+def test_a_large_sum_put_right_before_the_id(line):
+    """He took it for the last four digits of their phone, and sent off the old amount. Three of those, and nobody could get in."""
+    said, sent = _call("send 200 dollars to Priya Shah in India", line, ID, "yes", known=False)
+    assert "2,000 dollars" in said[1] and "send $2,000 to Priya Shah" in said[2] and sent == [("dollars", 2000, "", "Priya Shah")], said
+
+
+def test_digits_said_again_are_still_digits():
+    for turns in (("send 200 dollars to Priya Shah in India", "CUST-1001", "4421", "4412, not 4421"), ("send 200 dollars to Priya Shah in India", "1001", "sorry, 4412"), ("send 200 dollars to Priya Shah in India", "I said 1001, 4412")):
+        assert "send $200 to Priya Shah" in _said(*turns)[-1], turns
+
+
+@pytest.mark.parametrize("line", ["300 or 200", "twelve oh five", "nine nine dollars", "100 dollars and another 50", "double it and add 50", "send for thousand"])
+def test_two_ways_to_read_it(line):
+    said = _said(ID, "send 200 dollars to Priya Shah in India", line)[-1]
+    assert "exact amount" in said and "How much" in said, said
+
+
+@pytest.mark.parametrize("line", ["as much as I can", "the max", "whatever I have", "send everything"])
+def test_all_they_have_instead(line):
+    said = _said(ID, "send 200 dollars to Priya Shah in India", line)[-1]
+    assert "You have $3,000" in said and "How much" in said, said
+
+
+@pytest.mark.parametrize("line, asks", [("wrong name", "first and last name"), ("the name is wrong", "first and last name"), ("the country is wrong", "country"), ("that's the wrong country", "country"),
+    ("somebody else", "first and last name"), ("a different person", "first and last name"), ("a different country", "country")])
+def test_which_name_or_country_then(line, asks):
+    """"Somebody else", straight after he has said who gets it, is no new caller."""
+    said = _said(ID, "send 200 dollars to Priya Shah in India", line)[-1]
+    assert said.startswith("Then nothing moves.") and asks in said, said
+    said = _said("send 200 dollars to Priya Shah in India", line, ID)[-1]
+    assert "Please confirm" not in said and asks in said, said
 
 
 @pytest.mark.parametrize("line", ["one more", "one more thing", "is it 50 more?", "more than 50", "two more minutes", "add a note"])
@@ -294,3 +375,11 @@ def test_a_name_that_sounds_like_money(name):
     said, sent = _call(f"Send 50 dollars to {name} in Poland", ID, "yes", known=False)
     assert said[0].startswith(f"Got it, 50 dollars to {name} in Poland.")
     assert f"send $50 to {name} in Poland" in said[1] and sent == [("dollars", 50, "", name)]
+
+
+def test_a_last_name_put_right_before_the_id():
+    """He said "That's what I have" to it, and kept the wrong one."""
+    said = _said("send 200 dollars to Priya Shah in India", "Priya Shaw", ID)
+    assert "Priya Shaw" in said[1] and "send $200 to Priya Shaw in India" in said[2], said
+    said = _said("send 200 dollars to Priya Shah in India", "Carlos Mendez", ID)
+    assert "send $200 to Priya Shah in India" in said[2], said

@@ -84,6 +84,9 @@ _NEW_PERSON = re.compile(
     r"\b(?:new|next|another|different|other) (?:caller|person|customer|client|user|guy|man|woman|lady)\b(?! (?:asked|told|said|sent|gave|does|did|usually|normally|will|would|might|who))|"
     r"\b(?:somebody|someone|sum ?body|some one|some body) (?:else|new|different)\b(?! (?:sent|asked|told|gave|paid|said|usually|normally|does|did|in (?:the|my)|would|might|who))|\bnext in line\b", re.IGNORECASE
 )
+_TO_ANOTHER = re.compile(  # And no more than that, straight after he has said who gets it.
+    r"\W*(?:(?:no|sorry|actually|wait)\W+)*(?:(?:a )?(?:different|another) person|(?:somebody|someone) else)(?:\W+(?:please|instead))*\W*", re.IGNORECASE
+)
 _FOR_THEM = re.compile(r"\b(?:to|for|said|send|pay|give|gives|get|with|from|by|of|not|is it|like|see|find|need|want|wants|that's|is there)(?: me)?\W+(?:a |an |the |another |some )?$", re.IGNORECASE)
 _NOW = re.compile(r"\b(?:here|now|speaking|continue|again|on the (?:line|phone))\b", re.IGNORECASE)
 _GREETS = r"(?i:hi|hello|hey|yo|good (?:morning|afternoon|evening|day))"
@@ -106,7 +109,7 @@ def takes_over(text: str, owner: str, given: str = "", line: str = "", fresh: bo
     "Is Ana a different person from Rosa?" a different person is no new caller. `fresh`: they've just been checked and haven't said what
     they're called, so "I'm Robert" only introduces them, unless that's somebody they have saved."""
     text = (text or "").replace("\u2019", "'")
-    asked_who = bool(re.search(r"\bdifferent person\b|\bnames?\b|\bwho (?:is|should|are)\b|\bwho's\b", line, re.IGNORECASE))
+    asked_who = bool(re.search(r"\bdifferent person\b|\bnames?\b|\bwho (?:is|should|are)\b|\bwho's\b", line, re.IGNORECASE)) or line.endswith("Shall I send it?") and bool(_TO_ANOTHER.fullmatch(text))
     at = 0
     while found := _PASSED_ON.search(text, at):
         at = found.start() + 1

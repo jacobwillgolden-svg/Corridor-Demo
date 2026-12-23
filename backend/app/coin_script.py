@@ -69,6 +69,10 @@ def hear(desk: Desk, text: str) -> None:
     said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
     if desk.quote and desk.says_yes() or desk.coin_on and _more_or_less(desk, text):
         return
+    if desk.coin_on and not desk.prepared and hearing.ANOTHER_AMOUNT.search(text) and "?" not in text and said.amount is None and said.usd is None:
+        desk.amount = desk.coin_amount = desk.from_amount = None  # "A different amount." He asks which.
+        desk.share = 0.0
+        return
     first = not desk.coin_on
     if first:
         meant = said.action == SEND or not said.action and bool(desk.name)  # Only a send has somebody to go to.

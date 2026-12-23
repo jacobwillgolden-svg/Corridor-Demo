@@ -43,9 +43,16 @@ _SHORT_FORMS = tuple((re.compile(rf"(?<![\w'’.-])(?:{short})(?![\w'’-])"), f
 ))  # fmt: skip
 
 
+_AMOUNTS_TOO = tuple((re.compile(rf"\b(?:{said})\b", re.IGNORECASE), full) for said, full in (  # "Four hunnid dollars" was four.
+    (r"hunnid|hundert|hundered|hunderd|hundret", "hundred"), (r"thousend|tousand|thousant|thousnd|thosand", "thousand"), (r"fourty|fourthy", "forty"), (r"ninty", "ninety"), (r"fivety", "fifty"), (r"fiveteen", "fifteen"),
+    (r"(?:a |one )?tenner", "10 dollars"), (r"(?:a |one )?fiver", "5 dollars"), (r"one buck", "1 dollar"), (r"half an? (?:dollar|buck)", "0.50 dollars"),
+    (r"(?<=\bhundred) (?:n|'n'?)(?= [a-z])|(?<=\bthousand) (?:n|'n'?)(?= [a-z])", " and"),
+))  # fmt: skip
+
+
 def _in_full(text: str) -> str:
     """"nah im good thx": he didn't follow that, twice."""
-    for short, full in _SHORT_FORMS:
+    for short, full in (*_SHORT_FORMS, *_AMOUNTS_TOO):
         text = short.sub(full, text)
     return text
 
@@ -55,7 +62,7 @@ _FORGET_THE_COIN = re.compile(  # "Never mind the bitcoin, send 100 dollars to P
 )
 _FORGET_ALL = re.compile(r"\b(?:forget(?: about)?|skip|drop|scrap) (?:the |that |my )(?:bitcoins?|btc|ether|eth|ethereum|usd[tc]|coins?|crypto|swap|transfer|payment)\b(?=\W*$)", re.IGNORECASE)
 _CORRECT_IT_TO = re.compile(  # "Correct it" alone asks him to change it, and "up to 300" would be a limit.
-    r"\bcorrect (?:it|that|this) to\b|\b(?:bump|raise|push|take|move|bring|put|increase|turn) (?:it|that|this|the amount)(?: back)? (?:up|down) to\b", re.IGNORECASE
+    r"\bcorrect (?:it|that|this) to\b|\b(?:bump|raise|push|take|move|bring|put|increase|turn|round) (?:it|that|this|the amount)(?: back)? (?:up|down|off) to\b", re.IGNORECASE
 )
 _SCALE = {"hundred": 100, "thousand": 1000, "grand": 1000, "million": 1_000_000, "billion": 1_000_000_000}
 _SCALES = "|".join(_SCALE)
@@ -64,6 +71,8 @@ _TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
 _OF_MONEY = r"(?:dollars?|bucks|usd[tc]?|grand|bitcoins?|btc|ether|eth|ethereum|tether)\b"
 _COMMA_FOR_POINT = re.compile(rf"(?<![\d.,])(\d{{1,3}}),(\d{{1,2}})(?=\s*(?:k\b|{_SCALES}|{_OF_MONEY}))", re.IGNORECASE)  # "1,5 bitcoin".
 _POINT_FOR_COMMA = re.compile(r"(?<![\d.,])(\d{1,3})((?:\.\d{3})+)(?=\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE)  # "2.500 dollars". Nobody sends half a cent.
+_AFTER_A_COMMA = re.compile(rf"(?<![\d.,-])(?<!\d )(?:(\$\d), (\d{{3}})(?![\d.,]*\d)|(\d\d?), (\d{{3}})(?=\s*{_OF_MONEY}))", re.IGNORECASE)  # "2, 500 dollars".
+_TWICE = re.compile(rf"(?<![\w.,-])(?<!\d )(?:(\d{{3}}) (?=\1\s*{_OF_MONEY})|({'|'.join(_UNITS[1:10])}) (?=\2 hundred\b))(?!\s*dollar (?:payments?|transfers?|bills?|gifts?))", re.IGNORECASE)  # "Five... five hundred".
 _IN_GROUPS = re.compile(rf"(?<![\d.,-])(?<!\d )(\d{{1,3}})((?: \d{{3}})+)(?=\s*{_OF_MONEY})(?!\s*dollar (?:payments?|transfers?|bills?|gifts?))", re.IGNORECASE)  # "2 500 dollars".
 _PARTS_OF = re.compile(rf"\b(?:(three quarters|a quarter|quarter|half) (?:of )?(?:an? )?|(\d+|{'|'.join(_UNITS[1:13])}) and an? half )({_SCALES})\b", re.IGNORECASE)
 _FIGURE_SCALE = re.compile(rf"(?<![\d.,])(\d+(?:\.\d+)?)[\s-]?({_SCALES})\b", re.IGNORECASE)
@@ -80,8 +89,20 @@ _SAID_K = re.compile(rf"(?<!with )(?<![\w-])({_WORDS}|half)[\s-]k\b(?=\s*(?:{_OF
 _FIGURE_K = re.compile(r"(?<![\w.,-])(\$?)(\d[\d,]*(?:\.\d+)?) ?k\b", re.IGNORECASE)  # "2k", of bitcoin, was two of them.
 _PENSION = re.compile(r"\b401 ?(?:k\b|\(k\))", re.IGNORECASE)
 _FIGURE_POINT = re.compile(r"(?<![\w.,-])(\d+) point (\d+)\b", re.IGNORECASE)
-_SAID_POINT = re.compile(rf"(?<![\w-])({_WORDS})[\s-]point[\s-]({_WORDS})(?=[\s-](?:{_SCALES})\b)", re.IGNORECASE)  # "One point two thousand".
+_AFTER_POINT = rf"(?:oh|zero|{'|'.join(_UNITS[1:])}|{'|'.join(_TENS)})"
+_SAID_POINT = re.compile(rf"(?<![\w-])(zero|{_WORDS})[\s-]point[\s-]({_AFTER_POINT}(?:[\s-]{_AFTER_POINT})*)\b", re.IGNORECASE)  # "One point two thousand", "ninety-nine point nine nine".
+_ONLY_CENTS = re.compile(rf"(?<!dollars )(?<!dollar )(?:(?<!and )|(?<=^and ))(?<![\w.,$-])(\d[\d,]{{0,6}}|{_WORDS}) cents?\b", re.IGNORECASE)
+_PLUS = re.compile(rf"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(?: dollars?| bucks)? (plus|minus|less) \$?(\d[\d,]*(?:\.\d+)?|{_WORDS})\b(?! ?%| percent)", re.IGNORECASE)  # "100 plus 50 dollars".
+_HAS_A_SCALE = re.compile(rf"(?<![\w-])(?:an?|{_SAID})[\s-](?:(?:{_SAID})[\s-])?(?:hundred|thousand|million|grand)\b(?:(?:,? and |-and-|[\s-]|, )(?:{_SAID}|million|grand)\b)*", re.IGNORECASE)
 _READ_OUT = re.compile(rf"(?<![\w.,-])(?:oh|zero|{_DIGIT}|\d)(?:[\s-](?:oh|zero|{_DIGIT}|\d)\b)+(?!\s*(?:hundred|thousand)\b)", re.IGNORECASE)  # "One oh five", and longer ones, which are left alone.
+_IN_DIGITS = re.compile(  # "One oh oh dollars", "two five zero dollars".
+    rf"(?<![\w.,-])(?<!hundred )(?<!thousand )(?<!\d )({_DIGIT}|[1-9])(?![\s-]\1\s*{_OF_MONEY})(?:[\s-](?:oh|zero|{_DIGIT}|\d)){{1,5}}(?=\s*{_OF_MONEY})", re.IGNORECASE
+)
+_AND_A_PART = re.compile(rf"(?<![\w.,$-])(an?|\d+|{_WORDS}) (?:dollars?|bucks?) and (a half|a quarter|three quarters)\b(?! (?:million|thousand|hundred|of|bitcoins?|btc|ether|eth)\b)", re.IGNORECASE)
+_A_DOLLAR = re.compile(
+    r"\b((?:send|sending|transfer|pay|wire|give|add|take off|take away|minus|plus|make it|only|just)(?: (?:him|her|them|only|just))?) (?:an?|another|one more) (?=(?:dollar|buck)\b\W*(?:$|[.,!?;]|(?:to|for|more|please|and|in|"
+    r"from|now|then|off|only)\b))", re.IGNORECASE
+)
 _AND_A_HALF = re.compile(rf"(?<![\w.,-])(?:(?:an?|one|1) (thousand|grand|million) and a half\b|({_WORDS}|\d+) and a half(?= (?:dollars?|bucks?|to)\b|\W*$))", re.IGNORECASE)
 _THOUSAND_FIRST = re.compile(rf"(?<![\w-])(?<!hundred )(?<!thousand )({_DIGIT})[\s-]({_DIGIT})[\s-]hundred\b{_IN_BILLS}", re.IGNORECASE)  # "Two five hundred".
 _AND_A_FIGURE = re.compile(rf"(?<![\w-])((?:(?:an?|{_SAID})(?:[\s-]| and )){{1,6}}?(hundred|thousand))(?: and)?[\s-](\d{{1,3}}){_NOTHING_COUNTED}", re.IGNORECASE)  # "Two hundred and 50".
@@ -89,6 +110,11 @@ _WITH_CENTS = re.compile(
     rf"(?<![\w.,-])\$?((?:an? )?(?:\d[\d,]*|{_WORDS})|an?) (?:dollars?|bucks?)(?:,?(?: and)? (\d\d?|{_WORDS}) cents?\b"  # "Forty dollars fifty cents".
     rf"| (\d\d|(?:{'|'.join(_UNITS[10:])}|{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?){_NOTHING_COUNTED}(?!\s*(?:dollar|buck)))", re.IGNORECASE,  # "40 dollars 50".
 )
+
+
+def _written(number: float) -> str:
+    """2,000 for two thousand: with its comma, nobody takes it for the last four digits of a phone. "One thousand and one" may be their ID."""
+    return (f"{number:.2f}" if 1000 < number < 1010 else f"{number:,.2f}").removesuffix(".00")
 
 
 def _spoken(number: int) -> str:
@@ -104,6 +130,52 @@ def _worth(said: str) -> float:
     return (extract_numbers(said.replace("-", " ")) or [1.0])[0]
 
 
+def _in_figures(match: re.Match[str]) -> str:
+    """"One thousand, five hundred" was 500, and "three hundred, not two hundred" thirty thousand. What isn't a number any more stays as it is."""
+    if re.search(r"\b(?:thanks|thank you|one in) $", match.string[: match.start()], re.IGNORECASE):
+        return match[0]  # "Thanks a million."
+    if re.search(r"\b(?:for|to) $", match.string[: match.start()], re.IGNORECASE) and re.match(r"hundred|thousand", match[0], re.IGNORECASE):
+        return match[0]  # "Send for thousand five hundred." He asks: it may be four of them.
+    whole, part, before, end = 0, 0, "", 0
+    good = comma = (0, 0)  # The number up to the last hundred or thousand, or up to a comma, and where it ends.
+    for word in re.finditer(r"[A-Za-z]+", match[0]):
+        said = word[0].lower()
+        if said == "and":
+            continue
+        if "," in match[0][end : word.start()]:
+            comma = (whole + part, end)
+        if said in ("hundred", "thousand") and not before:
+            part, before = 1, "one"  # "Thousand five hundred."
+        if said in ("a", "an") and not before:
+            part, before = 1, "one"
+        elif said in _TENS or said in _UNITS[10:]:
+            if before not in ("", "scale"):
+                break
+            part += 10 * (_TENS.index(said) + 2) if said in _TENS else _UNITS.index(said)
+            before = "tens" if said in _TENS else "teens"
+        elif said in _UNITS:
+            if before not in ("", "scale", "tens"):
+                break
+            part, before = part + _UNITS.index(said), "one"
+        elif said == "hundred" and before and before != "scale" and part < 100 or said in _SCALE and said != "hundred" and part and not 0 < whole < _SCALE[said] * 1000:
+            if said == "hundred":
+                part *= 100
+            else:
+                whole, part = whole + part * _SCALE[said], 0
+            before, good = "scale", (whole + part, word.end())
+        else:  # "A hundred, two hundred": the two belongs to the next one.
+            (whole, end), part = good, 0
+            break
+        end = word.end()
+    if not good[1]:  # "One two hundred dollar payment."
+        return match[0][:end] + _HAS_A_SCALE.sub(_in_figures, match[0][end:])
+    number, money = whole + part, re.compile(rf"\s*{_OF_MONEY}", re.IGNORECASE)
+    if comma[1] and number > comma[0] and not (money.match(match[0][end:] + match.string[match.end() :]) or comma[0] % 1000 == 0 and number - comma[0] >= 100):
+        number, end = comma  # "A hundred, twenty of it for Ada."
+    unit = " dollars" if match[0][:end].lower().endswith("grand") and not money.match(match[0][end:] + match.string[match.end() :]) else ""
+    return f"{_written(number)}{unit}{_HAS_A_SCALE.sub(_in_figures, match[0][end:])}"
+
+
 def _in_one_number(text: str) -> str:
     """"6 thousand dollars" was a thousand, "1,5 bitcoin" fifteen and "forty dollars fifty cents" half a dollar. How an amount is written depends on
     who types it, or on what heard it."""
@@ -112,13 +184,13 @@ def _in_one_number(text: str) -> str:
         number, scale = match[1], match[2].lower()
         unit = " dollars" if scale == "grand" else ""
         if "." in number or unit:
-            return f"{round(float(number) * _SCALE[scale], 2):.2f}".removesuffix(".00") + unit
+            return _written(float(number) * _SCALE[scale]) + unit
         return f"{_spoken(int(number))} {scale}" if 0 < int(number) < 1000 else match[0]
 
     def part(match: re.Match[str]) -> str:
         scale = match[3].lower()
         share = {"half": 0.5, "three quarters": 0.75}.get((match[1] or "").lower(), 0.25) if match[1] else 0.5 + (int(match[2]) if match[2].isdigit() else _UNITS.index(match[2].lower()))
-        return f"{round(share * _SCALE[scale])}{' dollars' if scale == 'grand' else ''}"
+        return f"{_written(share * _SCALE[scale])}{' dollars' if scale == 'grand' else ''}"
 
     def read_out(match: re.Match[str]) -> str:
         first, *middle, last = re.split(r"[\s-]", match[0].lower())
@@ -126,43 +198,65 @@ def _in_one_number(text: str) -> str:
             return match[0]  # An ID, or a phone number.
         return str(int(_worth(first)) * 100 + int(_worth(last)))
 
+    def after_point(said: str) -> str:
+        words = re.split(r"[\s-]", said.lower())
+        return "".join(
+            "0" if word in ("oh", "zero") else str(_UNITS.index(word)) if word in _UNITS else str(_TENS.index(word) + 2) + ("" if after in _UNITS[1:10] else "0") for word, after in zip(words, [*words[1:], ""])
+        )
+
+    def in_digits(match: re.Match[str]) -> str:
+        return "".join("0" if digit in ("oh", "zero") else str(_UNITS.index(digit)) if digit in _UNITS else digit for digit in re.split(r"[\s-]", match[0].lower()))
+
+    def added(match: re.Match[str]) -> str:
+        first, second = _worth(match[1]), _worth(match[3])
+        total = first + second if match[2].lower() == "plus" else first - second
+        return _written(total) if total > 0 else match[0]
+
     def and_a_half(match: re.Match[str]) -> str:
         if not match[1]:
             return f"{_worth(match[2]) + 0.5}"
-        return f"{_SCALE[match[1].lower()] * 3 // 2}{' dollars' if match[1].lower() == 'grand' else ''}"
+        return f"{_written(_SCALE[match[1].lower()] * 1.5)}{' dollars' if match[1].lower() == 'grand' else ''}"
 
     def and_a_figure(match: re.Match[str]) -> str:
-        return str(int(_worth(match[1])) + int(match[3])) if int(match[3]) < _SCALE[match[2].lower()] else match[0]
+        return _written(_worth(match[1]) + int(match[3])) if int(match[3]) < _SCALE[match[2].lower()] else match[0]
 
     def with_cents(match: re.Match[str]) -> str:
         cents = _worth(match[2] or match[3])
-        return f"{_worth(match[1]) + cents / 100:.2f} dollars" if cents < 100 else match[0]
+        return f"{_worth(match[1]) + cents / 100:,.2f} dollars" if cents < 100 else match[0]
 
+    text = re.sub(r"(?<![\w.])(\$?)\.(?=\d)", r"\g<1>0.", re.sub(r"\d{16,}", lambda match: match[0][:15], text))
+    text = _TWICE.sub("", _AFTER_A_COMMA.sub(lambda match: f"{match[1] or match[3]},{match[2] or match[4]}", text))
+    if not re.search(r"\bhow (?:many|much)\b|\brate\b", text, re.IGNORECASE):  # "How many rupees if I send a dollar?"
+        text = _A_DOLLAR.sub(r"\1 1 ", text)
     text = _APOSTROPHES.sub(lambda match: re.sub("['’]", ",", match[0]), _PENSION.sub("pension", text))
-    text = _FIGURE_K.sub(lambda match: match[1] + f"{float(match[2].replace(',', '')) * 1000:.2f}".removesuffix(".00"), text)
+    text = _FIGURE_K.sub(lambda match: match[1] + _written(float(match[2].replace(",", "")) * 1000), _COMMA_FOR_POINT.sub(r"\1.\2", text))
     text = _FIGURE_POINT.sub(r"\1.\2", _SAID_K.sub(r"\1 thousand", text))
-    text = _SAID_POINT.sub(lambda match: f"{_worth(f'{match[1]} point {match[2]}'):g}", text)
+    text = _SAID_POINT.sub(lambda match: f"{_worth(match[1]):.0f}.{after_point(match[2])}", text)
+    text = _AND_A_PART.sub(lambda match: f"{_worth(match[1]) + {'a half': 0.5, 'a quarter': 0.25}.get(match[2].lower(), 0.75):.2f} dollars", _IN_DIGITS.sub(in_digits, text))
     text = _AND_A_HALF.sub(and_a_half, _READ_OUT.sub(read_out, text))
-    text = _COMMA_FOR_POINT.sub(r"\1.\2", text)
     text = _POINT_FOR_COMMA.sub(lambda match: match[1] + match[2].replace(".", ","), text)
     text = _IN_GROUPS.sub(lambda match: match[1] + match[2].replace(" ", ","), text)
     text = _FRACTION.sub(lambda match: f"{int(match[1] or 0) + int(match[2]) / int(match[3]):.4f}".rstrip("0"), text)
-    text = _AND_THE_REST.sub(lambda match: str(int(match[1]) * 1000 + int(match[2])), _PARTS_OF.sub(part, text))
+    text = _AND_THE_REST.sub(lambda match: _written(int(match[1]) * 1000 + int(match[2])), _PARTS_OF.sub(part, text))
     text = _FIGURE_TENS.sub(lambda match: f"{_UNITS[int(match[1])]} ", _FIGURE_SCALE.sub(scaled, text))
-    return _WITH_CENTS.sub(with_cents, _AND_A_FIGURE.sub(and_a_figure, _THOUSAND_FIRST.sub(r"\1 thousand \2 hundred", text)))
+    text = _HAS_A_SCALE.sub(_in_figures, _AND_A_FIGURE.sub(and_a_figure, _THOUSAND_FIRST.sub(r"\1 thousand \2 hundred", text)))
+    text = _ONLY_CENTS.sub(lambda match: f"{_written(_worth(match[1]) / 100)} dollars", _WITH_CENTS.sub(with_cents, text))
+    return _PLUS.sub(added, text)
 
 
 # No exact amount, so he asks. "A couple hundred", or "twelve fifty": is that $12.50 or $1,250? He had added it up, to $62.
 ROUGHLY = re.compile(
-    r"\b\d+(?:\.\d+)? mil\b|\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w", re.IGNORECASE
+    r"\b\d+(?:\.\d+)? mil\b|\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w|"
+    r"\b(?:to|too|for|ate) (?:hundred|thousand)\b|"  # "Send for thousand": it may be four of them.
+    rf"\b({_DIGIT}) \1 (?={_OF_MONEY})|\d(?: dollars| bucks)? and another \$?(?:\d|(?:{_SAID})\b)", re.IGNORECASE
 )
 _TWO_DIGITS = rf"(?:{'|'.join(_UNITS[10:])}|(?:{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?|[1-9]\d)"
-IN_PAIRS = re.compile(rf"(?<![\w.,$-])(?<!hundred )(?<!thousand )(?<!point )({_TWO_DIGITS})[\s-]({_TWO_DIGITS})(?![\w-]){_NOTHING_COUNTED}", re.IGNORECASE)
+IN_PAIRS = re.compile(rf"(?<![\w.,$-])(?<!hundred )(?<!thousand )(?<!point )({_TWO_DIGITS})[\s-]({_TWO_DIGITS}|(?:oh|zero)[\s-](?:{_DIGIT}))(?![\w-]){_NOTHING_COUNTED}", re.IGNORECASE)
 
 
 def in_pairs(said: str) -> list[str]:
     """"Forty-four twelve" as the four digits it may stand for."""
-    return [f"{_worth(pair[1]):.0f}{_worth(pair[2]):.0f}" for pair in IN_PAIRS.finditer(said)]
+    return [f"{_worth(pair[1]):.0f}{sum(extract_numbers(pair[2].replace('-', ' '))):02.0f}" for pair in IN_PAIRS.finditer(said)]
 
 
 def readings(said: str) -> list[float]:
@@ -242,32 +336,75 @@ def without_idioms(text: str) -> str:
 
 
 _BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 100."
-    rf"(?P<up>\b(?:add|plus)\s+(?:another\s+|an extra\s+)?|\b(?:raise|increase|up|bump) (?:it|that|this|the amount)(?: up)? by\s+)(?P<more>\$?{_NUM})\b|"
-    rf"(?P<down>\b(?:take off|knock off|minus|subtract|deduct)\s+|\b(?:lower|reduce|cut|drop|decrease|bring) (?:it|that|this|the amount)(?: down)? by\s+)(?P<less>\$?{_NUM})\b|"
-    rf"(?<![\w$.,])(?P<extra>\$?{_NUM})(?P<unit>\s*(?:dollars?|bucks|usd))? (?P<which>more|extra|on top|less|off)\b(?! than)", re.IGNORECASE
+    rf"(?P<up>\b(?:add|plus|throw in|chuck in|put in)\s+(?:another\s+|an extra\s+)?|^\W*(?:(?:yes|ok|okay|actually|maybe)\W+)*(?:and|(?:and |make it )?another)\s+(?=\$?{_NUM}(?:\s*(?:dollars?|bucks|usd))?(?:\W+(?:on top|please|then|too|as well))*\W*$)|\b(?:raise|increase|up|bump) (?:it|that|this|the amount)(?: up)? by\s+)(?P<more>\$?{_NUM})\b|"
+    rf"(?P<down>\b(?:take off|take away|take out|knock off|remove|minus|subtract|deduct|less(?! than))\s+|\b(?:lower|reduce|cut|drop|decrease|bring) (?:it|that|this|the amount)(?: down)? by\s+)(?P<less>\$?{_NUM})\b|"
+    rf"(?<![\w$.,])(?P<extra>\$?{_NUM})(?P<unit>\s*(?:dollars?|bucks|usd))? (?P<which>more|extra|on top|less|off|away)\b(?! than)", re.IGNORECASE
 )
 HALF_OF_IT = re.compile(  # Of the amount they are talking about. Not "I only heard half of that", and not half an hour.
-    r"(?<!heard )(?<!missed )(?<!caught )(?<!catch )(?<!got )(?<!get )(?<!understood )(?<!understand )\bhalf (?:of )?(?:that|it|(?:the|that) amount|the coins|as much|as many)\b|\bhalf now\b|\bcut (?:it|that) in half\b|\bhalve (?:it|that)\b|"
+    r"(?<!heard )(?<!missed )(?<!caught )(?<!catch )(?<!got )(?<!get )(?<!understood )(?<!understand )\bhalf (?:of )?(?:that|it|(?:the|that) amount|the coins|as much|as many)\b|\bhalf now\b|\bcut (?:it|that) (?:in|by) half\b|\bhalve (?:it|that)\b|"
     r"^\W*(?:(?:no|yes|but|just|only|make it|make that|actually|wait|ok|okay|well|send|sell|buy|swap|do|let's do|let's say)\W+)*half(?: then| instead| please| is (?:enough|fine|okay|plenty)| (?:would|will) (?:do|be (?:enough|fine|okay|plenty)))?\W*$", re.IGNORECASE
 )
-DOUBLE = re.compile(r"\b(?:double|twice|two times|2 times|2x) (?:that|it|the amount|as much)\b|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*double(?: please| instead)?\W*$", re.IGNORECASE)
+DOUBLE = re.compile(r"\b(?:double|twice|2x) (?:that|it|the amount|as much)\b|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*double(?: please| instead)?\W*$", re.IGNORECASE)
+
+
+_OF_WHAT = r"(?:that|it|the amount)\b"
+_THEN = r"(?=\W*(?:$|[.,!?;]|(?:please|then|now|instead|to|for)\b))"  # "I've told you three times that I want 200."
+_PART_NAMES = {"quarter": 0.25, "third": 1 / 3, "fifth": 0.2, "tenth": 0.1}
+_TIMES_IT = re.compile(
+    rf"\b(?P<triple>triple|treble) {_OF_WHAT}|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*(?P<only>triple)(?: please| instead)?\W*$|\b(?P<times>{_NUM}) times (?:that|it|the amount|as much|more)\b{_THEN}|"
+    rf"(?<!heard )(?<!caught )(?<!got )\b(?:(?P<many>an?|one|two|three) )(?P<part>{'|'.join(_PART_NAMES)})s? (?:(?:of )?{_OF_WHAT}|(?P<on_top>more)\b)|(?P<again>\bhalf (?:as (?:much|many) )?again\b)|"
+    r"(?P<longer>\b(?:add|one more|another|an extra)\s+(?:a |another |one more |an extra )?zero\b(?! too many)|\b(?:missed|missing|forgot|left (?:out|off)) (?:a|one) zero\b)|"
+    r"(?P<shorter>\b(?:take|knock|drop|remove|delete|lose)(?: off| away)? (?:a|one|the|the last|that|the extra) (?:last )?zero\b|\b(?:one|a) zero (?:too many|less|fewer)\b|\bone too many zeros?\b)", re.IGNORECASE
+)
+_PERCENT = re.compile(
+    rf"(?:\b(?P<up>add|plus|throw in|raise|increase|up|bump)|\b(?P<down>take off|take away|knock off|minus|subtract|deduct|less|lower|reduce|cut|drop|decrease))(?: (?:it|that|this|the amount))?(?: up| down)?(?: by)?(?: another)? "
+    rf"(?P<by>{_NUM}) ?(?:%|percent)|\b(?P<much>{_NUM}) ?(?:%|percent) (?P<which>more|extra|on top|higher|less|off|lower|of {_OF_WHAT})", re.IGNORECASE
+)
+_ABOUT_A_PERCENT = re.compile(r"\b(?:fees?|charges?|rates?|tax\w*|interest|discount|cheaper|market|price|limit)\b", re.IGNORECASE)
 
 
 def by_what(text: str) -> float:
-    """"Half of that", "double it": what the amount before is multiplied by, or nothing."""
-    return 0.5 if HALF_OF_IT.search(text) and not extract_numbers(text) else 2.0 if DOUBLE.search(text) else 0.0
+    """"Half of that", "double it", "ten percent more": what the amount before is multiplied by, or nothing."""
+    if HALF_OF_IT.search(text) and not re.search(r"\bagain\b", text, re.IGNORECASE) and not extract_numbers(text):
+        return 0.5
+    if DOUBLE.search(text):
+        return 2.0
+    if (said := _PERCENT.search(text)) and not ("?" in text or _ABOUT_A_PERCENT.search(text)):
+        share = _worth(said["by"] or said["much"]) / 100
+        which = (said["which"] or "").lower()
+        return share if which.startswith("of") else max(0.0, 1 - share) if said["down"] or which in ("less", "off", "lower") else 1 + share
+    said = _TIMES_IT.search(text)
+    if not said or re.search(r"\$|\d{2}", text[: said.start()] + text[said.end() :]):
+        return 0.0  # "Triple that, 600": the number they say counts.
+    if said["times"]:
+        return _worth(said["times"])
+    if said["part"]:
+        return bool(said["on_top"]) + _PART_NAMES[said["part"].lower()] * {"two": 2, "three": 3}.get(said["many"].lower(), 1)
+    return 3.0 if said["triple"] or said["only"] else 1.5 if said["again"] else 10.0 if said["longer"] else 0.1
+
+
+# They only say that it's to be another amount, so he asks which. He had read the same one back again.
+ANOTHER_AMOUNT = re.compile(
+    r"\b(?:a )?(?:different|another|other|new|smaller|bigger|larger|lower|higher) (?:amount|sum|figure)\b|\bwrong (?:amount|sum|figure)\b|\b(?:amount|sum|figure)(?:'s| is| was) (?:wrong|not right|incorrect|off)\b|"
+    r"\b(?:change|correct|fix) the (?:amount|sum|figure)\b|\bnot (?:that|so|as|this) (?:much|many|little)\b|"
+    r"^\W*(?:(?:no|yes|but|just|only|make it|make that|actually|wait|ok|okay|well|send|sell|buy|maybe|can we do|let's do|let's say|i want|i said)\W+)*(?:a (?:bit|little|lot)|slightly|some|even|much)?\s*(?:more|less)(?: please| then| than that)?\W*$|"
+    r"\b(?:raise|lower|increase|reduce|round) (?:it|that|the amount)(?: up| down| a (?:bit|little))*\W*$", re.IGNORECASE
+)
 
 
 def by_how_much(text: str) -> float:
     """How much more or less they say, or nothing: "add 50 dollars", to 200, made it 50."""
-    said = _BY_HOW_MUCH.search(without_asides(text))
-    if not said or "?" in text and not re.search(r"\b(?:can|could|would) (?:you|we|i)\b", text, re.IGNORECASE):
+    if "?" in text and not re.search(r"\b(?:can|could|would) (?:you|we|i)\b", text, re.IGNORECASE):
         return 0.0
-    numbers = extract_numbers(said["more"] or said["less"] or said["extra"])
-    if not numbers or said["extra"] and numbers[-1] == 1 and not said["unit"]:
-        return 0.0  # "One more" is another transfer.
-    less = said["less"] or (said["which"] or "").lower() in ("less", "off")
-    return -numbers[-1] if less else numbers[-1]
+    all_said = []
+    for said in _BY_HOW_MUCH.finditer(without_asides(text)):
+        numbers = extract_numbers(said["more"] or said["less"] or said["extra"])
+        if not numbers or said["extra"] and numbers[-1] == 1 and not said["unit"]:
+            continue  # "One more" is another transfer.
+        less = said["less"] or (said["which"] or "").lower() in ("less", "off", "away")
+        all_said.append(-numbers[-1] if less else numbers[-1])
+    corrected = re.search(r"\b(?:no|wait|sorry|actually|i mean|i meant)\b", text, re.IGNORECASE)
+    return (all_said[-1] if corrected else sum(all_said)) if all_said else 0.0  # "Add 50, no, add 60."
 
 
 # About money that has gone out, or come in, before.

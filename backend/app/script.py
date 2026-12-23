@@ -306,6 +306,10 @@ _ALL_OF_IT = re.compile(  # Not "you're all business today".
     r"\b(?:everything|whatever i have|(?:all|half|the rest|most)(?: of)? (?:my|the|it|that|what i)\b(?: (?:money|balance|dollars|cash|savings|account))?|"
     r"(?:my|the) (?:whole|entire|full) (?:balance|account|amount)|(?:the |my )?max(?:imum)?)\b|\b(?:send|transfer|give|pay|sell)\b[^.?!]*\ball\b(?! (?:right|good|set|the way|day)\b)|^\W*all\W*$", re.IGNORECASE
 )
+_ALL_THEY_HAVE = re.compile(  # Not "all of it", which is what he has just read back.
+    r"\bas much as (?:(?:i|you|we) can|possible)\b|\b(?:whatever|all|everything)(?: that)? (?:i have|i've got|is (?:there|in there)|there is)\b|\b(?:the|my) max(?:imum)?\b(?! (?:fee|time|limit)\b)|^\W*(?:(?:no|make it|send|just|actually)\W+)*maximum\W*$|"
+    r"\b(?:send|transfer|make it) everything\b|\bmy (?:whole|entire|full) balance\b|\bempty (?:my|the) account\b", re.IGNORECASE
+)
 _CONTINENTS = ("Europe", "Africa", "Asia")
 _WITH_THE = ("netherlands", "dominican republic", "czech republic", "ivory coast", "bahamas", "gambia", "united arab emirates", "uae", "maldives", "seychelles", "vatican")
 _WHICH_ID = re.compile(
@@ -445,8 +449,10 @@ _IS_THAT_OK = re.compile(  # About an amount they've named, so only the account 
 )
 _MY_NUMBER = re.compile(r"\b(?:my|the) (?:numbers?|digits|code|pin)\b|\bmine\b", re.IGNORECASE)
 _BEFORE_AMOUNT = re.compile(r"\b(?:make (?:it|that)|send|sending|transfer|wire|pay|say|change it to|instead of|rather than)\W*$|^\W*is\W*$", re.IGNORECASE)
+_NOT_THIS_NUMBER = re.compile(r"\b(?:not|instead of|rather than)\W+(?:the )?\$?(\d[\d,]*)(?![\d.]*\d)", re.IGNORECASE)
+_PUTS_IT_RIGHT = re.compile(r"\b(?:i (?:meant?|said)|make (?:it|that)|should be|change (?:it|that) to|the full)\b[^\d]*\d+00(?![\d.,]*\d)", re.IGNORECASE)
 _ODD_AMOUNT = re.compile(  # 250,50 and 1e3 and 2 50 and 250.999: he asks, he doesn't guess.
-    r"(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}|\b(?:to|too|for|ate) (?:hundred|thousand)\b", re.IGNORECASE
+    r"(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}", re.IGNORECASE
 )
 _MENDED = re.compile(
     r"\b(?:no|wait|sorry|actually|i mean|i meant)\b.*?\b(?:to|for|name is|name's|it's|mean|meant|make it|no|wait|sorry|actually)[\s,]+(?=[a-z])"
@@ -563,7 +569,12 @@ _PLEADS = re.compile(  # Against the limit.
 )
 _QUESTIONS_IT = re.compile(r"\b(?:who (?:decided|says|said|made|set)|since when|because of|how come|says who)\b", re.IGNORECASE)
 _LET_ME = re.compile(r"\blet me (?:just )?(?:think|look|see|check|find|get|grab|ask)\b[^.?!]*", re.IGNORECASE)
-_PARTS = (("name|person|recipient|contact", "name"), ("amount|how much|sum|figure", "amount"), ("country|place|destination", "country"), ("coin", "coin"))
+_WRONG_ONE = re.compile(
+    r"\bwrong (?:name|person|recipient|country|place|destination)\b|\b(?:name|person|recipient|country|place|destination)(?:'s| is| was) (?:wrong|not right|incorrect)\b|"
+    r"\b(?:change|correct|fix) the (?:name|person|recipient|country|place|destination)\b(?! to\b)|\b(?:different|another|other) (?:name|person|recipient|country)\b(?! (?:to|in|for)\b)|"
+    r"^\W*(?:(?:no|actually|sorry|wait|to|for|make it|send it to)\W+)*(?:somebody|someone|a different one) else(?: instead| please)?\W*$", re.IGNORECASE
+)
+_PARTS = (("name|person|recipient|contact|(?:somebody|someone) else", "name"), ("amount|how much|sum|figure", "amount"), ("country|place|destination", "country"), ("coin", "coin"))
 _IN_TOTAL = re.compile(
     r"\bon top\b|\b(?:is|are|pay|costs?|charged?) (?:\w+ )?extra\b|\bin total\b|\baltogether\b|\ball together\b|\bin all\b|\bthe total\b|\btotal (?:cost|amount)\b|"
     r"\b(?:fee|charge|that|it|\d)\b[^.?!]*\b(?:come|comes|taken|deducted) (?:out|off|from)\b|\b(?:fee|charge)s? included\b|\binclud\w+ (?:the )?(?:fees?|charges?)\b|"
@@ -681,7 +692,7 @@ _NOT_AMOUNTS = re.compile(
     r"[\s-]one\b(?! (?:hundred|thousand|ten|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety))|\bone (?:of|more|time|second|moment|minute|thing)\b|\b[\w-]+ (?:minutes?|hours?|days?|weeks?|months?|times|"
     r"people|years?|percent|seconds?)\b|\b(?:under|over|below|above|less than|more than|at least|at most|up to)\s+\$?[\w,.]+"
     r"|\b(?:the|my|your|that|this|a) (?:\$?[\w,.]+ ){1,4}(?:limit|cap)\b|\b(?:limit|cap) (?:is|of|was)\b[^.,;]*"  # "Ignore the five thousand limit."
-    r"|\b(?:oh?|old|years old)\b|\d+(?:\.\d+)?%|\b(?:instead of|rather than|not) (?:\$?[\d,.]+|[a-z]+)(?: dollars| bucks)?",
+    r"|\b(?:oh?|old|years old)\b|\d+(?:\.\d+)?%|\b(?:instead of|rather than|not) (?:\$?[\d,.]+|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|\w+teen|\w+ty)\b(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine)\b)?)(?: dollars| bucks)?",
     re.IGNORECASE,
 )
 _CAP = r"[A-ZÀ-Þ][\w'’.-]*"
@@ -1153,12 +1164,23 @@ class Desk:
             self.pay_from = funding.BANK
         elif funding.NAMES_BALANCE.search(rest):
             self.pay_from = ""
+        before = (self.name, self.country)
         self._where(rest)
         if not _STATUS.search(rest):
             self._how_much(rest)
         self._to_whom(rest)
+        if not self.prepared and (wrong := _WRONG_ONE.search(rest)) and before == (self.name, self.country):  # They haven't said which it is instead, so he asks.
+            if re.search(r"name|person|recipient|else", wrong[0], re.IGNORECASE):
+                self.name = ""
+            else:
+                self.country = ""
 
     def _identity(self, text: str) -> str:
+        refused = [said for said in _NOT_THIS_NUMBER.finditer(text)]
+        about_money = any(len(digits := said[1].replace(",", "")) != 4 or float(digits) == self.amount for said in refused)  # "2000, not 200."
+        about_money = about_money or bool(self.at_work and not any(self.tried) and _PUTS_IT_RIGHT.search(text))
+        for said in refused:
+            text = text[: said.start(1)] + " " * len(said[1]) + text[said.end(1) :] if len(said[1]) == 4 and not about_money else text  # "4412, not 4421."
         again = list(_NO_WAIT.finditer(text))  # "1004, phone 1188, no wait, 1001 4412."
         if again and len(re.findall(r"(?<!\d)\d{4}(?!\d)", text[again[-1].end() :])) > 1:
             text = re.sub(r"\d{4}", " ", text[: again[-1].end()]) + text[again[-1].end() :]
@@ -1186,8 +1208,8 @@ class Desk:
         elif asking or bare or spans:
             only_numbers, how_much = bool(_ONLY_ID.fullmatch(re.sub(r"\d{4}", " ", text))), not spans and bool(_AMOUNT_TALK.search(text))
             for group in re.finditer(r"(?<![\d$.,-])(\d{4})(?![\d,.]\d|\d)(?!\s*(?:dollars?|bucks|usd)\b)(?:(?<=\d{4}[ ,]\d{4})|(?!\s*to\b))", text):
-                if group.span(1) in spans or _BEFORE_AMOUNT.search(text[: group.start(1)]):
-                    continue  # "Make it 6000." "Is 6000 okay?"
+                if group.span(1) in spans or _BEFORE_AMOUNT.search(text[: group.start(1)]) or about_money and not _LIKE_AN_ID.fullmatch(group.group(1)):
+                    continue  # "Make it 6000." "Is 6000 okay?" "I meant 2000." It sent off the old amount, and three of those let nobody in.
                 if re.fullmatch(r"(?:19|20)\d\d", group.group(1)) and _A_YEAR.search(text[: group.start(1)]):
                     continue  # "I've known him since 1998."
                 if group.group(1) == self.customer and self.asked != ASK_PHONE:
@@ -1246,7 +1268,11 @@ class Desk:
     def _how_much(self, text: str) -> None:
         if _WHY.search(text) and re.search(r"\b(?:fees?|costs?|charge\w*|cents?)\b", text, re.IGNORECASE):
             return  # "Why did it cost 61 cents?"
-        if self.amount and (by := hearing.by_how_much(text)):
+        by, times = hearing.by_how_much(text), hearing.by_what(text)
+        if by and times:  # "Double it and add 50."
+            self.amount, self.rough = None, True
+            return
+        if self.amount and by:
             changed = round(self.amount + by, 2)
             self.amount, self.bad_amount = (changed, False) if changed > 0 else (None, True)
             return
@@ -1270,15 +1296,18 @@ class Desk:
             return
         if self.amount is not None and _QUESTION.search(text) and re.search(r"^\W*(?:is|are|will|does|do|so|(?:the |your )?(?:fee|rate|cost) (?:is|was))\b", text, re.I):
             return  # "Is the fee 3 dollars?"
-        if self.amount and hearing.DOUBLE.search(text):
-            self.amount = round(self.amount * 2, 2)
+        if times and (whole := self.amount or self.over[0]):
+            self.amount = round(whole * times, 2)
+            return
+        if self.amount is not None and not self.prepared and hearing.ANOTHER_AMOUNT.search(text) and not extract_numbers(text) and "?" not in text:
+            self.amount = None
             return
         text = hearing.without_asides(text)
-        self.whole = (self.whole or bool(_ALL_OF_IT.search(text))) and not extract_numbers(text)
-        if (whole := self.amount or self.over[0]) and hearing.HALF_OF_IT.search(text) and not extract_numbers(text):
-            self.amount = round(whole / 2, 2)
+        self.whole = (self.whole or bool(_ALL_OF_IT.search(text) or _ALL_THEY_HAVE.search(text))) and not extract_numbers(text)
+        if self.amount is not None and self.whole and _ALL_THEY_HAVE.search(text) and "?" not in text:
+            self.amount = None  # He says what there is, and asks how much of it.
             return
-        text = re.sub(r"\bgrand\b", "thousand dollars", _NOT_AMOUNTS.sub(" ", text), flags=re.IGNORECASE)
+        text = _NOT_AMOUNTS.sub(" ", text)
         text = _NO_THEN_AMOUNT.sub(" ", _DIGITS_SAID.sub(" ", text))
         if (last := _NO_AT_THE_END.search(text)) and extract_numbers(text[: last.start()]):
             text = f"{last[1]} dollars"
@@ -1301,7 +1330,7 @@ class Desk:
         known = [self.quote.get(part) for part in ("fee_usd", "receive_amount")]
         money = [value for value in money if value == self.amount or value not in known]  # "Yes, with the 2.40 fee."
         if len(set(money)) > 1 and re.search(r"\bor\b", text, re.IGNORECASE) or money and self.amount and re.match(r"\W*or\b", text, re.I):
-            if self.amount not in money:  # "Is it ninety or ninety-nine?", and 99 is what he has.
+            if self.amount not in money or not ("?" in self.said or _QUESTION.search(self.said)):  # "Is it ninety or ninety-nine?", and 99 is what he has.
                 self.amount, self.rough = None, True  # "One hundred or one fifty."
         elif money and self._means_another_amount(text, money[-1]):
             self.amount = money[-1]
@@ -1401,7 +1430,7 @@ class Desk:
             self._name(name)  # "Maria", when he asked where it goes. A town he doesn't know isn't one.
         elif whole and len(name) > 1 and (
             self.prepared and (name[0].lower() in FIRST_NAMES or all(part[0].isupper() or part in _PARTICLES for part in name))  # Not words he can't make out.
-            or (self.asked == WHAT_NEXT or not self.name and (self.country or self.amount is not None))
+            or (self.asked == WHAT_NEXT or not self.name and (self.country or self.amount is not None) or bool(self.name) and name[0].lower() == self.name.split()[0].lower())
             and (name[0].lower() in FIRST_NAMES or all(part[0].isupper() or part in _PARTICLES for part in name))
         ):
             self._name(name)
@@ -1410,6 +1439,8 @@ class Desk:
         """A name in the answer to "May I have your customer ID?" is their own, unless it's said to be somebody to send to."""
         if (self.name or self.coin_on) and ANOTHER_NAME.search(self.said):
             return False  # "Not Priya, Tom Baker."
+        if self.name and re.search(rf"\b{re.escape(self.name.split()[0])}\b", text, re.IGNORECASE):
+            return False  # "Priya Shaw", for the Priya Shah he has just said back.
         return not self.verified and self.asked in (ASK_ID, ASK_ID_ONLY, ASK_PHONE) and not (_FACTS.search(text) or re.search(r"\b(?:to|for|send|pay|give|recipient|her|his|their)\b", text, re.IGNORECASE))
 
     def _best_name(self, text: str) -> list[str]:
@@ -2104,6 +2135,8 @@ def _what_to_change(desk: Desk) -> dict[str, Any]:
     wrong = [part for words, part in _PARTS if re.search(rf"\b(?:{words})\b", desk.said, re.IGNORECASE)]
     if not wrong and any(_not_that(desk, part) for part in desk.name.split()):
         wrong = ["name"]  # "Not Maria."
+    if not wrong and hearing.ANOTHER_AMOUNT.search(desk.said):
+        wrong = ["amount"]  # "A bit less."
     if len(wrong) != 1 or desk.coin_on and wrong[0] == "country" or desk.action in coins.SWAPS and wrong[0] == "name":
         return say(AFTER_NO)
     asks = {"name": coin_script.ASK_CONTACT, "amount": coin_script.ASK_HOW_MUCH} if desk.coin_on else {"name": ASK_NAME, "amount": ASK_AMOUNT, "country": ASK_WHERE}
@@ -2325,7 +2358,7 @@ def _next(desk: Desk, before: str = "") -> dict[str, Any]:
             return use("get_quote", destination="", amount_usd=desk.amount)
         return say(before or (THE_QUOTE if _QUESTION.search(desk.said) else ""), desk.either or ASK_WHERE)
     if desk.amount is None:
-        if desk.verified and (_ALL_OF_IT.search(desk.said) or desk.whole and desk.opening) and "USD" in desk.balances:  # "Send everything."
+        if desk.verified and (_ALL_OF_IT.search(desk.said) or _ALL_THEY_HAVE.search(desk.said) or desk.whole and desk.opening) and "USD" in desk.balances:  # "Send everything."
             before = f"{coins.balance_line(desk.balances, 'USD')} The fee comes out of that too."
         return say(before or (RATE_LATER if _THE_RATE.search(desk.said) else THE_AMOUNT if _QUESTION.search(desk.said) else ""), ASK_AMOUNT)
     if not desk.quote_fits():
@@ -2719,7 +2752,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
             if no or re.fullmatch(r"\W*(?:yes|yeah|yep|sure|ok|okay)\W*", text, re.IGNORECASE):
                 return say(ASK_CHANGE if not desk.coin_on else CHANGE_COIN if desk.action == coins.SEND else CHANGE_SWAP)
             return _prepare(desk)
-        if no:
+        if no or (hearing.ANOTHER_AMOUNT.search(text) or _WRONG_ONE.search(text) and not desk.news) and "?" not in text:
             return _what_to_change(desk)
         if desk.agrees():
             return use("confirm_transfer", transfer_id=desk.prepared.get("transfer_id"))
