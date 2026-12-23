@@ -278,6 +278,7 @@ class PolicyEngine:
         self.scam_asked_at = self.cleared_at = 0
         self.sent_at_turn = 0  # What was said before the last transfer was about that one.
         self.relatives: dict[str, str] = {}  # A reason to double-check, never evidence of a name.
+        self.off_at = 0
         self.wanted: dict[str, Any] = {}  # The send a swap is for, so he can go back to it.
         self.network_heard_at = 0  # A network refused for the address isn't asked for again by a later "yes".
         self.network_kept = ("", "", "")  # Asked for before a swap, for the send the swap is for: the coin, who to, the network.
@@ -326,6 +327,8 @@ class PolicyEngine:
         off = _CALLED_OFF.search(text) and not _LATER_ON.search(text) and "?" not in text
         if objects or off or heard.afresh or who.says_an_amount(text):
             self.asked_for = {}
+        if off or re.fullmatch(r"\W*(?:(?:no|please|ok|okay|actually|just|sorry)\W+)*cancel(?:\W+(?:please|thanks))*\W*", text, re.IGNORECASE):
+            self.off_at = len(self.caller_turns)  # What comes after it is another transfer.
         if waiting and (
             self.domestic or objects or off or going & heard.denied or self.about == "dollars" and quote.get("kind")
         ):
@@ -643,7 +646,8 @@ class PolicyEngine:
         turns = self.caller_turns
         if self.prepared and self.prepared.recipient_name == name and not _TO_RELATIVE.search(turns[-1]):
             return True
-        since = max((at for at in range(self.sent_at_turn, len(turns)) if _TO_RELATIVE.search(turns[at])), default=0)
+        # "It's for my sister", after they've named her, says who she is, and names nobody else.
+        since = max((at for at in range(self.sent_at_turn, len(turns)) if _TO_RELATIVE.search(turns[at]) and not (at > self.sent_at_turn and _SAYS_WHO.fullmatch(turns[at]))), default=0)
         heard_turns = [self._meant(at) for at in range(since, len(turns))]
         if name.strip().lower() in countries.PAYOUT_NAMES:
             # A country in the destination slot is not evidence of a recipient.
@@ -908,10 +912,10 @@ class PolicyEngine:
             return PolicyResult(False, "somebody told the caller to send it", stage=self.stage)
         return PolicyResult(False, "sounds like a scam; prepare it again once they say whose idea it is", stage=self.stage)
 
-    def country_said(self) -> str:
+    def country_said(self, since: int = 0) -> str:
         """The last country they gave for this transfer. Only their own words count: "in" is a tool's word for India."""
         denied: set[str] = set()
-        for heard in reversed(self.places[self.sent_at_turn :]):
+        for heard in reversed(self.places[max(since, self.sent_at_turn) :]):
             if heard.unsure:
                 return ""
             if heard.country and heard.country not in denied:
@@ -949,7 +953,7 @@ class PolicyEngine:
         who = str(self.customer["customer_id"])
         place = quote["destination_name"]
         if quote.get("kind") == coins.SEND:
-            place = self.country_said()
+            place = self.country_said(self.off_at)
         found = slips.find(
             recipient, place, float(quote["amount_usd"]), quote.get("coin") or "USD",
             self.crm.contacts(who), self.crm.sent_today(who),
@@ -1649,6 +1653,11 @@ _TO_RELATIVE = re.compile(
     r"auntie|uncle|cousin|nephew|niece|family|relatives?|grandma|grandpa|grandmother|grandfather|boss|landlord|neighbou?r)\b"
     r"(?(intro)|\W*$)",  # Standalone "My sister.", not "My wife and I decided it."
     re.IGNORECASE,
+)
+
+
+_SAYS_WHO = re.compile(
+    r"\W*(?:(?:yes|yeah|oh|well|and|because)\W+)*(?:it's|it is|that's|that is|this is|she's|he's|she is|he is) (?:for )?(?:my|our) (?:[a-z]+ ){0,3}[a-z]+(?:,? (?:thanks|please|you know|by the way))*\W*", re.IGNORECASE
 )
 
 

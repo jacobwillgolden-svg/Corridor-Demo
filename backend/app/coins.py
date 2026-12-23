@@ -55,7 +55,10 @@ BALANCE = re.compile(
     rf"\btell me what i(?:'ve| have)(?: got)?\b(?! to\b)|\bam i broke\b|\b(?:how much (?:is|are)|what(?:'s| is| are)) my (?:\w+ )?(?:{_ANY}|coins?|crypto) (?:\w+ )?worth\b|"
     # "The account has 3,000 dollars in it, yes?" No amount to send, and not his to say yes to before he knows whose it is.
     r"\b(?:my|the|this|that) (?:account|wallet)\b[^.?!]*\b(?:has|have|had|holds?|shows?|says?|is at)\b[^.?!]*\d|"
-    r"\bi(?:'ve| have)(?: got)? (?:about |around |over )?\$?\d[\d,.]*(?: dollars| bucks)? (?:in (?:my|the|this) (?:account|wallet)|saved|left|with you|on (?:my|the) account)\b",
+    r"\bi(?:'ve| have)(?: got)? (?:about |around |over )?\$?\d[\d,.]*(?: dollars| bucks)? (?:in (?:my|the|this) (?:account|wallet)|in (?:there|it)|saved|left|with you|on (?:my|the) account)\b|"
+    # "Is it true that I have 3,000 dollars?" But "do I have 200 dollars to send to Priya" is a request too.
+    r"\bis it (?:true|right|correct) (?:that )?i (?:still )?have\b|\bdo i (?:still |really |actually |only )*have (?:about |around |over )?\$?\d(?![^.?!]*\b(?:to|for) )|"
+    r"\b(?:is|are) there (?:still |really )?\$?\d[^.?!]*\bin (?:my|the) (?:account|wallet)\b|\bi have (?:about |around |over )?\$?\d[\d,.]*(?: dollars| bucks)?,? (?:right|correct|don't i)\b",
     re.IGNORECASE,
 )
 CONTACTS = re.compile(

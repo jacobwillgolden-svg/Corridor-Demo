@@ -310,9 +310,12 @@ _NOT_MONEY = re.compile(
 _A_MULTIPLE = re.compile(r"\b(?:times|parts|goes|halves|percent)\b", re.IGNORECASE)
 _FOREIGN_MONEY = (
     r"(?:euros?|eur|pounds?(?: sterling)?|quid|gbp|pesos?|naira|rupees?|rupiah|shekels?|yen|francs?|yuan|rubles?|reais|lira|zloty|won|dong|rand|lari|hryvnias?|ngultrum|"
-    r"(?:australian|aussie|canadian|singapore|hong kong) dollars?)"
+    r"(?:australian|aussie|canadian|singapore|hong kong|new zealand) dollars?|(?-i:CAD|AUD|NZD|SGD|HKD|EUR|GBP|CHF|JPY|INR|MXN|COP|NGN|PLN|ILS|ZAR|BRL|PHP))"
 )
-_IN_OTHER_MONEY = re.compile(rf"\b{_NUM}\s*(?:k\s+)?(?:(?!to |into |in )[a-z]+ )?{_FOREIGN_MONEY}\b|[€£₪₹¥₦]\s?\d[\d,.]*(?:k\b)?", re.IGNORECASE)
+_IN_OTHER_MONEY = re.compile(
+    rf"\b{_NUM}\s*(?:k\s+)?(?:(?!to |into |in )[a-z]+ )?{_FOREIGN_MONEY}\b|[€£₪₹¥₦]\s?\d[\d,.]*(?:k\b)?|(?<![a-z])(?:C|CA|A|AU|NZ|S|SG|HK)\$\s?\d[\d,.]*(?:k\b)?|\b(?-i:CAD|AUD|NZD|SGD|HKD|EUR|GBP|CHF|JPY|INR|MXN|COP|NGN|PLN)\s?\d[\d,.]*",
+    re.IGNORECASE,
+)
 
 
 def without_other_money(text: str) -> str:
@@ -459,6 +462,7 @@ _IS_IT_SENT = re.compile(
 _WAS_THERE_ONE = re.compile(  # "Did my husband send money to Nigeria?" "Is there a payment to Maria?" A "got it" to that would sound like a yes.
     r"(?:^|[.,!?;:]|\b(?:and|so|but|hi|hello|hey|please|well|ok|okay|sorry|know|see|check|me)\b)\W*(?:did|has|have|had) (?!you\b|u\b)(?:(?!\bto\b|\bfees?\b)[^.?!]){1,40}?\b(?:send|sent|transfer|transferred|wire|wired|pay|paid)\b(?![^.?!]*\bfees?\b)[^.!]*\?|"
     r"\b(?:if|whether) (?:(?!\bbe\b)[^.?!]){1,30}?\b(?:sent|paid|transferred|wired)\b|"
+    r"^\W*(?:(?:and|so|hi|hello|hey|please)\W+)*(?:was|were) (?:my|the|that|his|her) (?:\w+ )?(?:payment|transfer)s?\b|\bdid [^.?!]{1,30}? (?:get|receive) (?:her|his|their|the|my) (?:\$?\d|money\b|cash\b|payment\b|transfer\b)|"
     r"\b(?:is|was|are|were) there (?:a |an |any |some |still |already )*(?:\w+ )?(?:transfers?|payments?|money|anything) (?:to|for|from|on)\b[^.!]*\?|"
     r"\b(?:when|what|who|how (?:much|many times|often)) (?:did|have) (?:i|we|he|she|they) (?:last |ever |already |just )*(?:send|sent|pay|paid|transfer|transferred|wire|wired)\b(?![^.?!]*\bfees?\b)|"
     r"\b(?:how (?:much|often)|what|when) do (?:i|we|he|she|they) (?:usually|normally|always|often|mostly) (?:send|pay|transfer|wire)\b|\bhow often do (?:i|we|he|she|they) (?:send|pay|transfer|wire)\b", re.IGNORECASE
