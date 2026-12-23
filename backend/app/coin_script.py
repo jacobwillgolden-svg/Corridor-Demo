@@ -298,13 +298,9 @@ def missing(desk: Desk) -> tuple[str, str]:
         return desk.coin_note or (YOURS_TO_PICK if picks else ""), ASK_COIN
     if desk.bad_amount:
         return "It has to be more than zero.", ASK_HOW_MUCH
-    if desk.rough:
-        from app.script import EXACT
-
-        return EXACT, ASK_HOW_MUCH
     if desk.amount is None and desk.coin_amount is None and desk.from_amount is None and not desk.share:
         most = desk.verified and desk.balances and re.search(r"\bas much as i can\b|\bcan i afford\b", desk.said, re.IGNORECASE)
-        return desk.coin_note or (coins.balance_line(desk.balances, "USD" if desk.action == BUY else desk.from_coin or desk.coin) if most else ""), ASK_HOW_MUCH
+        return desk.coin_note or desk.why_no_amount() or (coins.balance_line(desk.balances, "USD" if desk.action == BUY else desk.from_coin or desk.coin) if most else ""), ASK_HOW_MUCH
     return "", ""
 
 

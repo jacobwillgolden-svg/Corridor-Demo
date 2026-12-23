@@ -811,6 +811,7 @@ class Desk:
     other_money: bool = False
     sent: bool = False
     rough: bool = False  # "A couple hundred."
+    no_amount: str = ""  # Why he took none, before he knew who they are.
     either: str = ""  # "Panama or Colombia?"
     not_owner: bool = False  # It isn't their account.
     ran_out: bool = False  # The quote, before they said yes.
@@ -1027,6 +1028,7 @@ class Desk:
         return "payment" if (_STATUS.search(text) or self.past in ("out", "back")) and not self.payment else ""
 
     def _hear(self, text: str) -> None:
+        self.no_amount = self._not_taken() or self.no_amount
         self.said, self.last, self.opening, self.too_much = text, None, "", ""
         self.taken = self.turned_down = False
         self.told_id = self.bad_amount = self.other_money = self.two = self.somebody_else = False
@@ -1578,7 +1580,16 @@ class Desk:
         self.whole = self.declined = self.one_name = self.coin_on = self.to_send = False
         self.asked_last_name = 0
         self.action, self.coin, self.coin_amount, self.share, self.coin_note = "", "", None, 0.0, ""
-        self.from_coin, self.from_amount, self.pay_from = "", None, ""
+        self.from_coin, self.from_amount, self.pay_from, self.no_amount = "", None, "", ""
+
+    def _not_taken(self) -> str:
+        if self.other_money or self.coin_note == coin_script.DOLLARS_ONLY:
+            return DOLLARS
+        return EXACT if self.rough else "It has to be more than zero." if self.bad_amount else ""
+
+    def why_no_amount(self) -> str:
+        """What was wrong with the amount they named, now or before the ID. "15,000 rupees" isn't forgotten, only no dollars."""
+        return self._not_taken() or (self.no_amount if self.opening and self.amount is None else "")
 
     def learn(self, name: str, result: dict[str, Any]) -> None:
         self.last = (name, result)
@@ -2286,8 +2297,8 @@ def _next(desk: Desk, before: str = "") -> dict[str, Any]:
     if desk.coin_on:
         asks_id = f"To go ahead, I need to know who you are. {ASK_ID}" if _missing_id(desk) == ASK_ID else _missing_id(desk)
         return coin_script.next_step(desk, before, asks_id)
-    if desk.bad_amount or desk.other_money or desk.rough:
-        return say(before, DOLLARS if desk.other_money else EXACT if desk.rough else "It has to be more than zero.", ASK_AMOUNT)
+    if why := desk.why_no_amount():
+        return say(before, why, ASK_AMOUNT)
     before = before or (_we_do(desk) or _on_the_way(desk) if desk.verified and not desk.quote else "")
     if not (desk.country or desk.either) and desk.amount is None and not desk.name and not desk.to_send and not desk.pricing:
         return say(before, ASK_PAYMENT if desk.asked == ASK_PAYMENT else ANYTHING_ELSE if desk.sent and chat.answers(desk.said) else WHAT_NEXT)

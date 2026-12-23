@@ -6,7 +6,7 @@ from app.calls import register_call
 from app.config import OVER_LIMIT
 from app.hearing import by_how_much, clean
 from app.numbers import extract_numbers
-from app.script import BOTH_AGAIN, EXACT, NOT_TOO_MUCH
+from app.script import BOTH_AGAIN, DOLLARS, EXACT, NOT_TOO_MUCH
 from tests.test_corrections import _call
 
 ID = "CUST-1001, 4412"
@@ -81,6 +81,23 @@ def test_he_asks_when_an_amount_is_unclear(turns, unclear):
 @pytest.mark.parametrize("line", ["sell twelve fifty USDC", "send ten fifty USDT to Ada Obi", "sell a couple hundred USDC"])
 def test_and_when_an_amount_of_a_coin_is(line):
     assert EXACT in _call(line)[0][-1]
+
+
+@pytest.mark.parametrize("line, why", [
+    ("send a couple hundred dollars to Priya Shah in India", EXACT), ("Send twelve fifty to Priya Shah in India", EXACT), ("sell twelve fifty USDC", EXACT), ("send 15,000 rupees to Priya Shah in India", DOLLARS), ("I want to send 200 euros to Germany", DOLLARS),
+    ("buy 500 euros of bitcoin", DOLLARS), ("send minus 50 dollars to Priya Shah in India", "It has to be more than zero."),
+])
+def test_after_the_id_he_says_why_he_has_no_amount(line, why):
+    """He asked how much, as if they hadn't said."""
+    for numbers in ((ID,), ("CUST-1001", "4412")):
+        said = _said(line, *numbers)
+        assert said[0].startswith("Got it, ") and said[-1].startswith(f"Thank you. {why} How much"), said
+
+
+@pytest.mark.parametrize("turns", [("send a couple hundred dollars to Priya Shah in India", "make it 200", ID), ("send 15,000 rupees to Priya Shah in India", "200 dollars then", ID), ("send 15,000 rupees to Priya Shah in India", ID, "200")])
+def test_and_not_once_he_has_one(turns):
+    said = _said(*turns)[-1]
+    assert "send $200 to Priya Shah" in said and EXACT not in said and DOLLARS not in said
 
 
 @pytest.mark.parametrize("line, fine", [("Is that $12.50, or $1,250?", True), ("Is that 1,250 dollars?", True), ("Is that 900 dollars?", False)])
