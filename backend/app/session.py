@@ -237,10 +237,7 @@ class CallSession:
             self.ears.close()
             self._count_talking()
             drop_call(self.state)
-            self.trace.end(why, stage=self.policy.stage, moved=[
-                {key: item.get(key) for key in ("kind", "amount_usd", "coin", "coin_amount", "recipient_name", "status") if item.get(key) is not None}
-                for item in self.state.transfers()
-            ])
+            self.trace.end(why, stage=self.policy.stage, moved=self.state.transfers)
             self.log.end_call(self.call_id)
             self.log.close()
             await self.transport.send_event({"type": "ended", "why": why})

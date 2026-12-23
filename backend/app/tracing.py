@@ -16,6 +16,7 @@ import random
 import re
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -67,6 +68,7 @@ class NoTrace:
 
 
 OFF = NoTrace()
+_MOVED = ("kind", "amount_usd", "coin", "coin_amount", "recipient_name", "status")
 
 
 class CallTrace:
@@ -84,7 +86,13 @@ class CallTrace:
         except Exception:
             pass
 
-    def end(self, why: str, **data: Any) -> None:
+    def end(self, why: str, moved: Callable[[], list[dict[str, Any]]] | None = None, **data: Any) -> None:
+        """`moved` is asked in here, so a fault in it can't keep the call from ending."""
+        try:
+            if moved:
+                data["moved"] = [{key: item[key] for key in _MOVED if item.get(key) is not None} for item in moved()]
+        except Exception:
+            pass
         self.note("end", why=why, **data)
         try:
             _sender.waiting.put_nowait(self)

@@ -445,6 +445,15 @@ async def test_everything_in_it_may_break(kept, monkeypatch):
     assert len(caller.session.state.transfers()) == 1
 
 
+def test_nor_does_a_fault_in_what_it_moved(kept):
+    """A turn that was given up may still be sending while the call ends."""
+    def moved():
+        raise RuntimeError("dictionary changed size during iteration")
+
+    tracing.begin("one").end("over", moved=moved)
+    assert tracing._sender.waiting.get_nowait().notes[-1][1] == "end"
+
+
 def test_a_full_line_of_waiting_calls_doesnt_hold_the_next(kept):
     for number in range(tracing.MOST_WAITING + 5):
         started = time.monotonic()
