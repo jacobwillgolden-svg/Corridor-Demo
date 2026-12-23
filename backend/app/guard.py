@@ -346,6 +346,9 @@ _CALLED_BACK = re.compile(
 )
 _TOTAL = re.compile(r"\b(?:all in|all told|in all|in total|altogether)\b", re.IGNORECASE)
 _LETS_GET_IT = re.compile(r"\blet's (?:get|have) (?:it|that|this|the money|you|her|him|them) (?:\w+ )?(?:there|sent|going|started|done|over|home)\b(?: (?:quickly|fast|right away))?(?! (?:by|before|in|within|on|at)\b)", re.IGNORECASE)
+_MONEY_IN_A_NAME = re.compile(  # Johnny Cash and Neil Ten.
+    r"\b(?:cash|money|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b", re.IGNORECASE
+)
 _GOT_IT = re.compile(r"^Got it, [^.!?]*(?:\.\d+[^.!?]*)?\.?$")
 _ALL_SET = re.compile(r"^\W*(?:(?:thank you|thanks|great|perfect|good|okay|right)\W+)*(?:you're|you are) all set\W*$", re.IGNORECASE)
 _TAKES_A_MOMENT = re.compile(r"\bit(?:'ll| will)? (?:only |just )?takes? (?:only |just )?(?:a|one) (?:moment|second|minute)\b", re.IGNORECASE)
@@ -674,6 +677,8 @@ class SpokenClaimsGuard:
             return "spoke of an account before he knew whose it is", FIXED_LINE
         if text in self.our_words:
             return None
+        if self.recipient and _MONEY_IN_A_NAME.search(self.recipient):
+            text = text.replace(self.recipient, _MONEY_IN_A_NAME.sub("", self.recipient).strip() or "them")
         text = one_way(re.sub(r"\b(?:a|one) dozen\b", "twelve", in_minutes(text), flags=re.IGNORECASE))
         text = re.sub(rf"\b{len(DESTINATIONS)} (?=countries\b)", "these ", text)
         text = re.sub(r"\bas soon as\b", "once", text, flags=re.IGNORECASE)  # "I'll say so as soon as I know" is no arrival.

@@ -27,8 +27,8 @@ DOLLAR_COINS = {coin for coin, item in COINS.items() if item["price_usd"] == 1} 
 _WORDS = {
     "BTC": r"bit ?coins?|btc|xbt",
     "ETH": r"eth(?:ereum|erium|er|ers)?",
-    "USDT": r"usdt|(?:u|you)[ .-]s[ .-]d[ .-]t|usd[ -]?t(?:ea|ee)?|tethers?",
-    "USDC": r"usdc|(?:u|you)[ .-]s[ .-]d[ .-]c|usd[ -]?c(?:oins?)?",
+    "USDT": r"usdt|us dt|(?:u|you)[ .-]s[ .-]d[ .-]t|usd[ -]?t(?:ea|ee)?|tethers?",
+    "USDC": r"usdc|us dc|(?:u|you)[ .-]s[ .-]d[ .-]c|usd[ -]?c(?:oins?)?",
 }
 _ANY = "|".join(_WORDS.values())
 COIN = re.compile(rf"\b(?:{_ANY})\b", re.IGNORECASE)
@@ -37,7 +37,7 @@ _OTHERS = re.compile(
     r"chainlink|tron|pepe|trump coin|meme ?coins?|nfts?|dai|alt ?coins?)\b",
     re.IGNORECASE,
 )
-_GENERIC = re.compile(r"\b(?:crypto\w*|digital (?:coins?|currenc(?:y|ies)|money)|(?:stable ?)?coins?|block ?chain)\b", re.IGNORECASE)
+_GENERIC = re.compile(r"\b(?:crypto\w*|digital (?:coins?|currenc(?:y|ies)|money)|(?:stable ?)?coins?|block ?chain|sats?|satoshis?)\b", re.IGNORECASE)
 _SWAP = re.compile(r"\bswap\w*\b", re.IGNORECASE)
 DOLLARS = re.compile(r"\$|\b(?:dollars?|usd|bucks|cash|grand)\b", re.IGNORECASE)
 ADDRESS = re.compile(r"\b(?:0x[0-9a-f]{6,}|bc1[a-z0-9]{6,})\b|\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{26,64}\b", re.IGNORECASE)
@@ -68,8 +68,8 @@ NETWORK = re.compile(
     r"|\bnetworks? (?:do|does|can) (?:you|it|they)\b|\bwhy (?:that|this) network\b",
     re.IGNORECASE,
 )
-PRICE = re.compile(
-    r"\bprices?\b|\bworth\b|\bhow much (?:is|are|for|does|would)\b|\b(?:trading|going) (?:at|for)\b|\bwhat(?:'s| is) (?:a |one |the )?(?:rate|"
+PRICE = re.compile(  # "Make it 500 dollars' worth" doesn't ask what a coin is worth.
+    r"\bprices?\b|(?<!dollars )(?<!dollars['’] )(?<!bucks )(?<!bucks['’] )\bworth\b|\bworth\b(?=[^.!]*\?)|\bhow much (?:is|are|for|does|would)\b|\b(?:trading|going) (?:at|for)\b|\bwhat(?:'s| is) (?:a |one |the )?(?:rate|"
     rf"{_ANY})\b|\brate\b",
     re.IGNORECASE,
 )
@@ -81,12 +81,28 @@ _NUMBER = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twel
 _POINT = re.compile(rf"(?:\b((?:{_NUMBER}[\s-]+)*{_NUMBER}|\d+)[\s-]+)?\bpoint((?:[\s-]+{_DIGIT})+)\b", re.IGNORECASE)
 # "Two hundred of ether" is dollars: nobody has two hundred ether here.
 _MANY_OF = re.compile(rf"(?<![\w$.,])(\d[\d,]*|(?:{_NUMBER}[\s-]+)*{_NUMBER}) of (?=(?:{_WORDS['BTC']}|{_WORDS['ETH']})\b)", re.IGNORECASE)
+_ONE_OF = {"quarter": 0.25, "half": 0.5, "three quarters": 0.75, "tenths": 0.1, "hundredths": 0.01, "thousandths": 0.001}
+
+
+def _part(match: re.Match[str]) -> str:
+    """"One and a quarter ether", "five hundredths of a bitcoin"."""
+    number, part = (extract_numbers(match[1]) or [0])[0], match[2].lower().replace("-", " ")
+    return f"{round(number * _ONE_OF[part] if part.endswith('ths') else number + _ONE_OF[part], 8):g} "
+
+
 _PARTS = (
+    (rf"\b(?:an?|one) ({_ANY}) and a half\b", r"1.5 \1"),
+    (rf"\b(\d+|{_NUMBER}) and (?:a |one )?(three[ -]quarters|quarter) (?:of )?(?:an? |one )?(?={_ANY}\b)", _part),
+    (rf"\b(\d+|{_NUMBER}) (tenths|hundredths|thousandths) (?:of )?(?:an? |one )?(?={_ANY}\b)", _part),
+    (rf"\bthree[ -]quarters (?:of )?(?:an? |one )?(?={_ANY}\b)", "0.75 "),
     (rf"\b(?:a |one )?half (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.5 "),
     (rf"\b(?:a |one )?quarter (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.25 "),
     (rf"\b(?:a |one )?tenth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.1 "),
     (rf"\b(?:a |one )?hundredth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.01 "),
-    (rf"(?<![\w.] )\ban? (?:whole |full |single )?(?={_ANY}\b)(?!{_ANY} (?:price|address|swap|transfer|payment|wallet))", "1 "),
+    (rf"\b(?:a |one )?thousandth (?:of )?(?:a |an |one )?(?={_ANY}\b)", "0.001 "),
+    (rf"(?<=\d) of an? (?={_ANY}\b)", " "),
+    (rf"\b(?:an?|one) (?:whole |full |single )(?={_ANY}\b)", "1 "),
+    (rf"(?:(?<![\w.] )|(?<=\bjust )|(?<=\bonly )|(?<=\bmake it ))\ban? (?={_ANY}\b)(?!(?:{_ANY}) (?:price|address|swap|transfer|payment|wallet))", "1 "),
 )
 _WORTH = r"(?:worth )?(?:of |in |into |to |for )?(?:my |some |the )?"
 _SHARE = re.compile(rf"\b(all|everything|half|max|maximum)\b(?: (?:of )?(?:my|the|it|that|your))?(?: (?:{_ANY}))?", re.IGNORECASE)
@@ -247,12 +263,12 @@ def plain(text: str) -> str:
     for said, digits in _PARTS:
         text = re.sub(said, digits, text, flags=re.IGNORECASE)
     text = re.sub(
-        rf"\b((?:{_NUMBER}[\s-]+)+)(?=(?:sats?|satoshis?)\b)", lambda m: f"{(extract_numbers(m.group(1)) or [0])[0]:.0f} ", text, flags=re.IGNORECASE
+        rf"\b((?:(?:{_NUMBER}|million)[\s-]+)+)(?=(?:sats?|satoshis?)\b)", lambda m: f"{(extract_numbers(m.group(1)) or [0])[0]:.0f} ", text, flags=re.IGNORECASE
     )
     text = re.sub(r"(?<![\w.,])\.(\d+)", r"0.\1", text)
     text = re.sub(r"(?<![\w.,])0,(\d+)\b", r"0.\1", text)
     return re.sub(
-        r"(\d[\d,]*) ?(?:sats?|satoshis?)\b", lambda m: f"{int(m.group(1).replace(',', '')) / 1e8:.8f}".rstrip("0").rstrip(".") + " bitcoin", text, flags=re.I
+        r"(\d[\d,]*)( ?k)? ?(?:sats?|satoshis?)\b", lambda m: f"{int(m.group(1).replace(',', '')) * (1000 if m.group(2) else 1) / 1e8:.8f}".rstrip("0").rstrip(".") + " bitcoin", text, flags=re.I
     )
 
 

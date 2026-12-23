@@ -54,6 +54,32 @@ def test_a_coin_as_it_is_spoken():
     assert _said("I want to send 1 point 5 bitcoin to Priya Shah")[-1].startswith("Got it, 1.5 bitcoin to Priya Shah.")
 
 
+# "A quarter of a bitcoin" was no amount to the money rules, so he couldn't do it, and "one and a quarter ether" was 0.25.
+@pytest.mark.parametrize("spoken, coin", [
+    ("a quarter of a bitcoin", "0.25 bitcoin"), ("a quarter bitcoin", "0.25 bitcoin"), ("three quarters of a bitcoin", "0.75 bitcoin"), ("a tenth of a bitcoin", "0.1 bitcoin"), ("a hundredth of a bitcoin", "0.01 bitcoin"),
+    ("a thousandth of a bitcoin", "0.001 bitcoin"), ("two hundredths of a bitcoin", "0.02 bitcoin"), ("zero point oh two of a bitcoin", "0.02 bitcoin"), ("a hundred thousand sats", "0.001 bitcoin"), ("100k sats", "0.001 bitcoin"), ("a million sats", "0.01 bitcoin"), ("one and a quarter ether", "1.25 ether"),
+    ("an ether and a half", "1.5 ether"), ("a single ether", "1 ether"), ("one whole ether", "1 ether"), ("250 US DC", "250 USDC"), ("250 USD coin", "250 USDC"),
+])
+def test_a_part_of_a_coin(spoken, coin):
+    assert _said(f"I'd like to sell {spoken}")[-1].startswith(f"Got it, selling {coin}.")
+    said = _call(f"sell {spoken}")[0][-1]
+    assert any(right in said for right in (f"swap {coin} for", "over the limit on this account", "There isn't enough for that.")), said
+
+
+@pytest.mark.parametrize("turns, readback", [
+    (("Sell 300 USDC", "No, make it 250 dollars worth of USDC"), "swap 250 USDC for $250"), (("Sell 300 USDC", "I want 250 dollars worth instead"), "swap 250 USDC for $250"), (("Sell 0.01 bitcoin", "no, 500 dollars' worth"), "swap 0.005 bitcoin for $500"),
+    (("buy 100 dollars of bitcoin", "make it fifty dollars worth"), "swap $50 for"), (("I want to sell some ether", "an ether"), "swap 1 ether for"), (("sell 0.3 ether", "no, make it an ether"), "swap 1 ether for"),
+])
+def test_another_amount_of_a_coin(turns, readback):
+    """"Worth" was heard as a question about the price, and the amount passed over."""
+    assert readback in _call(*turns)[0][-1]
+
+
+def test_what_a_coin_is_worth_is_still_a_question():
+    for asks in ("what's a bitcoin worth?", "how much is bitcoin worth right now?", "what is 500 dollars worth in bitcoin?"):
+        assert "Bitcoin is about $" in _call(asks)[0][-1]
+
+
 @pytest.mark.parametrize("line", [
     "CUST-1001, 4412", "my phone is 917 555 4412", "44 12", "one zero zero one", "send 250 dollars", "Send 3 100 dollar payments", "PAY-24018", "CUST one oh oh one", "four four one two", "seven oh four two", "PAY two four oh one eight",
     "nine one seven five five five oh one two three", "I sent two hundred 10 minutes ago", "send 200 dollars 10 times", "send 200 dollars 44 12", "a hundred, 50 of it for Ada", "send 200 dollars and 50 to Ada", "it's Erik with one k", "an hour and a half",
@@ -224,3 +250,10 @@ def test_or_a_smaller_amount():
     """He had offered that himself, and then didn't take one."""
     said = _call("send 500 USDT to Priya Shah", "two hundred and fifty", "a hundred")[0]
     assert "swap 130 USDC for 130 USDT" in said[-2] and "send 100 USDT" in said[-1]
+
+
+@pytest.mark.parametrize("name", ["Johnny Cash", "Grant Money", "Neil Ten", "Trey Seven"])
+def test_a_name_that_sounds_like_money(name):
+    """The guard stopped the read-back: "Let me stick to what I can check.\""""
+    said, sent = _call(f"Send 50 dollars to {name} in Poland", "yes")
+    assert f"send $50 to {name} in Poland" in said[-2] and sent == [("dollars", 50, "", name)]

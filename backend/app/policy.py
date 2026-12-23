@@ -618,7 +618,7 @@ class PolicyEngine:
 
     def said_an_amount(self) -> bool:
         """Any number but the ID and the phone digits. "Juan in Colombia" once got a quote for $100."""
-        said = hearing.without_other_money(" ".join(self.caller_turns[self.known_since :]))
+        said = hearing.without_other_money(" ".join(coins.plain(turn) for turn in self.caller_turns[self.known_since :]))  # "A quarter of a bitcoin."
         ours = {_digits_of(str(self.customer["customer_id"])), str(self.customer["phone_last4"])} if self.customer else set()
         return bool(_AMOUNT_WORD.search(said) or extract_money(said)) or any(f"{number:g}" not in ours for number in extract_numbers(said))
 
