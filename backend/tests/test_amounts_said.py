@@ -416,3 +416,17 @@ def test_a_last_name_put_right_before_the_id():
     assert "Priya Shaw" in said[1] and "send $200 to Priya Shaw in India" in said[2], said
     said = _said("send 200 dollars to Priya Shah in India", "Carlos Mendez", ID)
     assert "send $200 to Priya Shah in India" in said[2], said
+
+
+def test_a_line_full_of_numbers_costs_nothing():
+    """He reads the whole call again at each turn, and sixty lines of "one one one..." took him seven seconds."""
+    from time import perf_counter
+
+    from app.script import read_call
+
+    for word in ("one ", "and ", "oh ", "two hundred and "):
+        line = (word * 500)[:500]
+        messages = [{"role": role, "content": text} for _ in range(60) for role, text in (("assistant", "How much?"), ("user", line))]
+        started = perf_counter()
+        read_call(messages)
+        assert perf_counter() - started < 5, word

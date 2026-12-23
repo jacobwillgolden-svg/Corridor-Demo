@@ -15,6 +15,12 @@ _SPELLED = re.compile(r"(?:,\s*)?(?<![\w'’.-])((?:[A-Za-z](?:\s+|\s*-\s*)){2,}
 _DOTTED = re.compile(r"(?<![\w'’.-])((?:[A-Za-z]\.\s?){3,}[A-Za-z])\.?(?![\w'’-])")
 
 
+_MOST_WORDS = 24  # No number has more. "One one one..." over and over kept him reading for seconds.
+_NUMBERS_ON_END = re.compile(
+    rf"\b(?:(?:and|oh|zero|point|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w{{3,5}}teen|\w{{3,4}}ty|hundred|thousand|million|\d{{1,3}}),?[\s-]+){{{_MOST_WORDS},}}", re.IGNORECASE
+)
+
+
 def clean(text: str) -> str:
     """Without a stutter, and with a name spelled out put together: the U and the K in "L U K A S" are no country."""
 
@@ -27,7 +33,8 @@ def clean(text: str) -> str:
             return " "  # They had said it, or say it after this.
         return f" {word.upper() if word.upper() in _LETTERS else word.capitalize()} "
 
-    text = _in_one_number(_in_full(_without_fillers(_STUTTER.sub("", text or ""))))
+    text = _NUMBERS_ON_END.sub(lambda said: " ".join(said[0].split()[:_MOST_WORDS]) + " ", text or "")
+    text = _in_one_number(_in_full(_without_fillers(_STUTTER.sub("", text))))
     text = _FORGET_THE_COIN.sub(r"not the \1", _FORGET_ALL.sub("never mind", _CORRECT_IT_TO.sub("make it", text)))
     if _SPELLED.search(text) or _DOTTED.search(text):
         text = " ".join(_DOTTED.sub(together, _SPELLED.sub(together, text)).split())
