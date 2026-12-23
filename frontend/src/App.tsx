@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { NAME } from "./brand";
+import { NAME, RECORDED } from "./brand";
 import { CallerCard } from "./call/CallerCard";
 import { LastDecision } from "./call/LastDecision";
 import { QuoteCard, type QuoteState } from "./call/QuoteCard";
@@ -479,8 +479,9 @@ export default function App() {
               Dollars abroad, or crypto to people you know. Tell the clerk what you want: he picks the most reliable way and
               catches slips. Code lets nothing move without your clear yes.
             </p>
+            <p className="recorded" id="recorded">{RECORDED}</p>
             <div className="start-row">
-              <button type="button" className="primary" ref={startRef} onClick={() => beginCall()}>
+              <button type="button" className="primary" ref={startRef} aria-describedby="recorded" onClick={() => beginCall()}>
                 Start a call
               </button>
               <a className="to-record" href="#record">
