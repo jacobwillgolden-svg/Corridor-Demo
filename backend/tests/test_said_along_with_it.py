@@ -100,3 +100,54 @@ def test_more_that_people_say_with_it(line):
 @pytest.mark.parametrize("line", ["um", "uh, okay, so, um", "umm... hold on", "er, let me see"])
 def test_and_when_they_only_hesitate(line):
     assert "Please confirm" not in _said(ID, line)[-1] and "Got it" not in _said(line)[-1]
+
+
+# Any short line with a number in it was taken for a new amount: "press 1" for 1 dollar, "a thousand thanks" for 1,000.
+@pytest.mark.parametrize("line", [
+    "I need it there by 5", "it's for 2 tickets", "I'm at number 12", "flat 3", "my brother sent 100", "on 3/4", "version 2", "press 1", "press 1 for English", "agent 47", "route 66", "24/7", "twenty four seven", "the second one", "one by one",
+    "two is fine", "two of us", "the two of them", "half past five", "a quarter to six", "a thousand thanks", "ten out of ten", "five stars", "high five", "it's 50/50", "is it 83 rupees to the dollar?", "we're 5 at home", "page 3", "it's my 2nd try",
+    "I live at 12 Elm Street", "she's in room 4", "I'll be 60 in May", "it's 20 degrees here", "channel 5", "the 3 of us", "1 of them is mine", "I read it on page 12", "we close at 6", "that's 2 for 2",
+])
+def test_a_small_number_in_a_remark(line):
+    for turns in ((ID, ASKED, line), (ASKED, line, ID), (ID, "send 200 dollars to India", line, "Priya Shah")):
+        assert "send $200 to Priya Shah in India" in _said(*turns)[-1], turns
+
+
+@pytest.mark.parametrize("line, amount", [
+    ("5", "$5"), ("no, 5", "$5"), ("make it 5", "$5"), ("only 5", "$5"), ("just 5", "$5"), ("5 dollars", "$5"), ("5 instead", "$5"), ("let's do 20", "$20"), ("I said 20", "$20"), ("20 then", "$20"), ("20, please", "$20"), ("actually 20", "$20"),
+    ("300 to her", "$300"), ("300 then", "$300"), ("call it 300", "$300"), ("300 would be better", "$300"), ("300 is enough", "$300"), ("I think 300", "$300"), ("300 will do", "$300"), ("how about 20?", "$20"), ("20 is enough", "$20"), ("send 20", "$20"),
+    ("send her 20", "$20"), ("I want 20", "$20"), ("20 not 200", "$20"), ("it's 20", "$20"),
+])
+def test_and_a_small_number_that_is_the_amount(line, amount):
+    for turns in ((ID, ASKED, line), (ID, "send 200 dollars to India", line, "Priya Shah")):
+        assert f"send {amount} to Priya Shah in India" in _said(*turns)[-1], turns
+
+
+def test_another_one_is_another_transfer():
+    for asked, readback in ((ASKED, "$200"), ("send 50 USDC to Maria Gonzalez", "50 USDC"), ("buy 100 dollars of bitcoin", "$100")):
+        said = _said(ID, asked, "another one")[-1]
+        assert readback in said, said
+
+
+def test_a_question_during_a_swap():
+    said = _said("swap 100 USDC to bitcoin", "which countries do you send to?", ID)[-1]
+    assert "swap 100 USDC for 0.001 bitcoin" in said, said
+
+
+def test_so_much_in_their_money():
+    """She gets 16,680 rupees, so 16,000 is no amount in dollars."""
+    said = _said(ID, ASKED, "she should get 16000")[-1]
+    assert "over the limit" not in said and "I work in US dollars" in said, said
+
+
+@pytest.mark.parametrize("line", ["my payment number is PAY-24018", "track payment number PAY-24018", "the transfer number is PAY-24018, where is it", "the number is 24,018"])
+def test_the_number_of_a_payment(line):
+    said = _said(ID, "look up a payment", line)[-1] if "24,018" in line else _said(ID, line)[-1]
+    assert "PAY-24018 is in transit" in said, said
+
+
+def test_what_they_have_just_sent():
+    said = _said(ID, ASKED, "yes", "was that 200 or 300?")[-1]
+    assert "200 dollars to Priya Shah" in said, said
+    said = _said(ID, ASKED, "yes", "what's its number?")[-1]
+    assert "didn't quite follow" not in said, said

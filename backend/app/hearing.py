@@ -299,6 +299,7 @@ _IDIOM = re.compile(
 )
 _ONE = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
 _NUM = rf"(?:\d[\d,]*(?:\.\d+)?|{_ONE}(?:[\s-]{_ONE})*)"
+NUMBER = _NUM
 _NO_MONEY = r"(?![\s-]*(?:dollars?|bucks|usd|\$|hundred|thousand|k\b|grand|bitcoins?|btc|ether|eth|usd[tc]))"
 _HOUR = r"(?:1[0-2]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::[0-5]\d)?(?: (?:thirty|fifteen|forty[- ]five))?"
 _NOT_MONEY = re.compile(
@@ -313,12 +314,15 @@ _NOT_MONEY = re.compile(
     rf"\b{_NUM}[\s-]+(?:business |working |calendar |more |other |different |whole |full |last |of (?:the|those|these|my|your) )*(?:ways?|options?|routes?|times?|days?|weeks?|months?|years?|hours?|minutes?|"
     rf"mins?|seconds?|secs?|moments?|"
     r"people|persons?|accounts?|cards?|phones?|jobs?|banks?|apps?|dogs|cats|cars|transfers?|payments?|kids|children|questions?|numbers?|steps?|things?|friends|sisters|brothers|sons|daughters|grandchildren|goes|parts|halves|installments?|instalments?|chunks|percent|"
-    r"digits|letters|words|countries|coins in|o'clock|am|pm|a\.m\.|p\.m\.)\b|"
-    rf"\b(?:first|last|next|other|only|all) (?:two|three|four|five|ten|[2-9])\b{_NO_MONEY}|\b\d+(?:st|nd|rd|th)\b|\b(?:in|since|from|until|till|back in|around) (?:19|20)\d\d\b{_NO_MONEY}|"
+    r"digits|letters|words|countries|coins in|o'clock|am|pm|a\.m\.|p\.m\.|tickets?|stars?|degrees|boxes|bags|books|rooms|nights?|meals?|seats?|copies|pieces|items|guests|miles|km|kilomet\w+|kilos|points|thanks|apologies|reasons|at home)\b|"
+    rf"\b(?:the |both |all )?{_NUM} (?:out )?of (?:us|them|you|{_NUM})\b|\bhigh five\b|\b(?:one by one|two by two|twenty[- ]four[- ]seven)\b|"
+    rf"\b(?:half past|(?:a )?quarter (?:to|past|after)|(?:five|ten|twenty) (?:to|past)) {_HOUR}\b|\b(?:there|here|home|back|done|arrives?|(?:need|want|get) it) by {_HOUR}(?: (?:am|pm))?\b{_NO_MONEY}|"
+    rf"(?<![\d.,/])\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?(?![\d/]){_NO_MONEY}|\b(?:live|lives|living|stay|staying) (?:at|on|in) (?:number )?{_NUM}\b{_NO_MONEY}|\b(?:at|to) \d+ (?-i:[A-Z][a-z]+) (?:street|st|road|rd|avenue|ave|lane|drive|way|court|place)\b|"
+    rf"\b(?:first|last|next|other|all|only(?! \w+\W*$)) (?:two|three|four|five|ten|[2-9])\b{_NO_MONEY}|\b\d+(?:st|nd|rd|th)\b|\b(?:in|since|from|until|till|back in|around) (?:19|20)\d\d\b{_NO_MONEY}|"
     # What it was another time: "last time it was 200 dollars".
     rf"\blast (?:time|month|week|year),? (?:it was|that was|i (?:sent|paid|gave)(?: (?:him|her|them))?|we (?:sent|paid)) (?:about |around |only |just )?\$?{_NUM}\b(?:\s*(?:dollars?|bucks|usd))?|"
     # What they'd write on it.
-    r"\b(?:invoice|reference|ref|order|case|ticket|flight|room|apartment|apt|account|iban|routing|zip|extension|ext|gate|chapter|page|bus|unit|suite|house)\b(?: (?:number|no\.?|is|code|the)|:|#)*\s*#?[a-z]{0,3}-?\d[\w-]*"
+    r"\b(?:invoice|reference|ref|order|case|ticket|flight|room|apartment|apt|account|iban|routing|zip|extension|ext|gate|chapter|page|bus|unit|suite|house|agent|route|version|press|flat|channel|level|grade|floor|exit|seat|table|platform|door|option|step|part|terminal|highway|interstate|building|block|lane|number(?! is\b))\b(?: (?:number|no\.?|is|code|the)|:|#)*\s*#?[a-z]{0,3}-?\d[\w-]*"
     rf"(?![\w-]){_NO_MONEY}",
     re.IGNORECASE,
 )
@@ -366,6 +370,7 @@ _A_REMARK = re.compile(
     rf"(?:my|his|her|their|our|the) (?:[\w'-]+ ){{0,2}}?{_THINGS}(?:'s| is| was| are| were| costs?| comes? to| went up to)(?: [\w'-]+){{0,2}}? \$?{_NUM}\b|"
     rf"(?:[\w'.-]+ ){{1,3}}?(?:cost|costs|charged?|charges|owes|earns|(?:gave|lent|paid|sent) (?:me|us))\b(?: (?:me|us|him|her|them|about|around|only|just|like|over|almost))* \$?{_NUM}\b|"
     rf"(?:my|the|your|another) (?:\w+ )?(?:bank|place)s? (?:wants?|wanted|asks?|asked|takes?|took)\b[^\d]{{0,20}}\$?{_NUM}\b|there(?:'s| is| are) (?:only |just |about )?{_NUM} of (?:us|them)\b|"
+    rf"(?:my|his|her|our) (?:\w+ )?\w+ (?:sent|paid|gave|earns|got|has|had)\b[^\d]{{0,20}}\$?{_NUM}\b|"
     rf"(?:last (?:time|week|month|year|night)|yesterday|the other day|the first time|another time)\b.*?\$?{_NUM}\b)", re.IGNORECASE
 )
 _THEY_WANT = re.compile(rf"\W*(?:(?:well|oh|and|but|so|because|since)\W+)*(?:[\w'.-]+ ){{1,3}}?(?:wants?|wanted|asks? for|asked (?:me )?for|needs?|needed)\b[^\d]{{0,20}}\$?{_NUM}\b", re.IGNORECASE)
@@ -385,6 +390,7 @@ def without_remarks(text: str, at_hand: bool = False) -> str:
     return kept if kept == text or at_hand or extract_numbers(kept) else text
 
 
+_STREET = re.compile(r"\b\d+[a-z]? (?:(?-i:[A-Z])[\w'-]+ ){1,3}(?:street|st|road|rd|avenue|ave|lane|ln|drive|way|court|place|boulevard|blvd|square|terrace|crescent)\b", re.IGNORECASE)  # "I live at 12 Elm Street."
 _ACCOUNT_NUMBER = re.compile(  # "IBAN GB29 NWBK 6016 1331 9268 19", "his account is 1331 9268". Not "the account is 1001 4412", which may be theirs.
     r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b|\biban\b(?:[^,.;?!]*\d)?|"
     r"\b(?:his|her|their|the|recipient's|bank) (?:bank )?(?:account|acct|routing|card)(?: (?:number|no\.?))?(?:'s| is|:)?\s*(?!10\d\d\b)(?=(?:[ -]?\d){7})[\d -]+\d", re.IGNORECASE
@@ -392,7 +398,7 @@ _ACCOUNT_NUMBER = re.compile(  # "IBAN GB29 NWBK 6016 1331 9268 19", "his accoun
 
 
 def without_account_numbers(text: str) -> str:
-    return _ACCOUNT_NUMBER.sub(lambda said: " " * len(said[0]), text)
+    return _STREET.sub(lambda said: " " * len(said[0]), _ACCOUNT_NUMBER.sub(lambda said: " " * len(said[0]), text))
 
 
 _BY_HOW_MUCH = re.compile(  # "Add 50." "50 more." "Take 20 off." "Raise it by 100."
@@ -459,8 +465,8 @@ def by_how_much(text: str) -> float:
     all_said = []
     for said in _BY_HOW_MUCH.finditer(without_asides(text)):
         numbers = extract_numbers(said["more"] or said["less"] or said["extra"])
-        if not numbers or said["extra"] and numbers[-1] == 1 and not said["unit"]:
-            continue  # "One more" is another transfer.
+        if not numbers or numbers[-1] == 1 and (said["extra"] and not said["unit"] or (said["more"] or "").lower() == "one"):
+            continue  # "One more" is another transfer, and so is "another one".
         less = said["less"] or (said["which"] or "").lower() in ("less", "off", "away")
         all_said.append(-numbers[-1] if less else numbers[-1])
     corrected = re.search(r"\b(?:no|wait|sorry|actually|i mean|i meant)\b", text, re.IGNORECASE)

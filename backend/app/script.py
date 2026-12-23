@@ -434,12 +434,18 @@ _SAFE = re.compile(
     rf"{_REAL.pattern}|\b(?:is|isn't) (?:this|it) (?:not )?(?:a |some kind of )?(?:scam|fraud|trick|con)\b|\b(?:hope|sure) (?:this|it) (?:isn't|is not|is no|'s not)[^.?!]*\b(?:scam|fraud|trick|con)\b|\b(?:fake|not real|for real)\b|"
     rf"\b(?:safe|secure|legit|real money|steal|rob me|trust (?:you|this)|(?:it|this|you|that|money) actually (?:send|move)s?)\b", re.IGNORECASE
 )
+_ITS_NUMBER = re.compile(r"\b(?:what(?:'s| is)|give me|tell me|have) (?:its|the|that|a) (?:\w+ )?number\b", re.IGNORECASE)
 _RECEIPT = re.compile(r"\b(?:receipt|proof|(?:payment|transfer|reference|tracking|order|confirmation) (?:number|no\.?|code|email)|email me|text me)\b", re.IGNORECASE)
 _OTHER_HALF = re.compile(r"\b(?:the |my )?other half\b", re.IGNORECASE)
 _HALF_OF_THAT = re.compile(r"\bhalf (?:of )?(?:it|that)\b", re.IGNORECASE)
 _ANOTHER_AMOUNT = re.compile(
     r"\b(?:make (?:it|that)|change|instead|actually|rather|only|just|send|transfer|wire|give|pay|want|need|raise|lower|increase|reduce|more|less|let'?s (?:say|do|make|go)|i (?:said|meant|mean)|should be|"
     r"(?:what|how) about|try|no|not|sorry|wait|(?:up|down) to|round(?: it)?(?: up| down)?|for)\b|\$\s?\d|\d\s?(?:dollars?|bucks|usd|k)\b|\b(?:hundred|thousand|ty|teen) (?:dollars?|bucks)\b", re.IGNORECASE
+)
+_SO_MUCH_INSTEAD = re.compile(
+    r"\b(?:make (?:it|that)|only|just|send(?:ing)?|say|said|meant?|no|try|rather|actually|sorry|wait|want|need|do|it's|its|it is|amount is|pay|give|transfer|be|call it|think|maybe|more like|about|to)\W+"
+    rf"(?:(?:her|him|them|me|about|it|like|only|just|maybe|the|for|that|to|yes|well|send|make)\W+)*\$?{hearing.NUMBER}\b(?=\W*(?:$|[.,!?;]|\b(?:then|please|instead|is|will|would|to|for (?:her|him|them|now)|not|now|today|max|tops|thanks?)\b))|"
+    rf"^\W*(?:(?:ok|okay|yes|yeah|well|and|then|so|oh)\W+)*\$?{hearing.NUMBER}\W*$|^\W*\$?{hearing.NUMBER} (?:then|instead|please|not|to (?:her|him|them))\b|^\W*\$?\d\d (?:is|will|would|should)\b", re.IGNORECASE
 )
 _FOR_SO_MUCH = re.compile(
     r"\bwhat (?:would|does|will) \$?[\d,.]+(?: dollars| bucks)? cost\b|\b(?:fees?|cost|charges?) (?:for|on|of sending|to send) \$?\d|\bif i (?:send|sent|did|do|make it|made it) \$?\d", re.IGNORECASE
@@ -551,7 +557,8 @@ _YOU_HAVE_IT = re.compile(
     r"\bthe number (?:you have|on file)\b", re.IGNORECASE
 )
 _ONLY_MY_NAME = re.compile(r"\b(?:just|only|can i|could i|instead)\b[^.?!]*\bmy name\b|\bname (?:is|be) (?:enough|ok|okay|fine)\b|\bisn't my name\b", re.IGNORECASE)
-_THE_RATE = re.compile(r"\brate\b|\bhow (?:many|much)\b[^.?!]*\b(?:a|one|1|the|per) dollar\b", re.IGNORECASE)
+_THEY_GET = re.compile(r"\b(?:she|he|they) (?:should |must |will |has to |have to |needs? to )?(?:gets?|receives?|end up with)\b", re.IGNORECASE)
+_THE_RATE = re.compile(r"\brate\b|\b(?:to|for|per|against) (?:the|a|one) dollar\b|\bhow (?:many|much)\b[^.?!]*\b(?:a|one|1|the|per) dollar\b", re.IGNORECASE)
 _NOT_ALOUD = re.compile(
     r"\btype (?:it|them|that|in)\b|\bcan i type\b|\b(?:someone|somebody|people|everyone|everybody)(?:'s| is| are| can)? (?:\w+ )?(?:listening|around|here|hear)\b|\b(?:say|read|give) (?:it|them|that|those) out loud\b|"
     r"\bin public\b|\bon (?:the|a) (?:train|bus)\b", re.IGNORECASE
@@ -1144,7 +1151,7 @@ class Desk:
                     rest = rest[:start] + "    " + rest[again.end(1) :]
             if self.phone in hearing.in_pairs(text):
                 rest = hearing.IN_PAIRS.sub(" ", rest.replace(self.phone, " "))  # "44 12, I said" made it $12.
-        payment = _PAYMENT.search(rest) or self.asked == ASK_PAYMENT and re.search(r"(?<![\d$.,])(\d{5})(?![\d.,]*\d)", re.sub(r"(?<=\d)[ -](?=\d)", "", rest))
+        payment = _PAYMENT.search(rest) or self.asked == ASK_PAYMENT and re.search(r"(?<![\d$.,])(\d{5})(?![\d.,]*\d)", re.sub(r"(?<=\d)[ ,-](?=\d)", "", rest))
         payment = payment or re.search(r"\bpay\b(?!\W*(?:her|him|them|my|the|for)\b)[^$]{1,30}?(?<![\d$.,])(\d{5})(?![\d.,]*\d|\s*(?:dollars?|bucks|usd)\b)", rest, re.IGNORECASE)  # "PAY something. I think 24018."
         if payment:
             self.payment = f"PAY-{payment.group(1)}"
@@ -1297,6 +1304,9 @@ class Desk:
         if re.search(r"(?<![\w-])-\s?\$?\d|\b(?:minus|negative)\s+\$?[\w]", text, re.IGNORECASE):
             self.amount, self.bad_amount = None, True
             return
+        if self.quote.get("receive_currency", "USD") != "USD" and _THEY_GET.search(text) and extract_numbers(text) and not extract_money(text):
+            self.amount, self.other_money = None, True  # "She should get 16,000", of rupees.
+            return
         if _THE_RATE.search(text) and not extract_money(hearing.without_other_money(text)):
             return  # "How many rupees is a dollar?"
         ours = hearing.without_other_money(text)  # "15,000 rupees" isn't 15,000 dollars.
@@ -1362,6 +1372,8 @@ class Desk:
             return False  # With their ID. He'd rather ask for the digits again.
         if self.amount is None or amount == self.amount or self.heard.given or self.asked in {ASK_AMOUNT, ASK_CHANGE, AFTER_NO, "send less?"} or "how much" in self.last_line.lower():
             return True
+        if not money and amount < 32 and not _SO_MUCH_INSTEAD.search(self.said):
+            return False  # "Press 1." "I need it there by 5." "Two of us."
         if _FOR_SO_MUCH.search(text) and round(amount, 2) not in (self.quote.get("fee_usd"), round(self.amount + float(self.quote.get("fee_usd") or 0), 2)):
             return True  # "What's the fee for 300?" He told them the one for 200.
         if "?" in text and re.search(r"\b(?:altogether|in total|in all|total|fees?|charges?|extra|left|leaves?|cheapest)\b", text, re.IGNORECASE):
@@ -2607,6 +2619,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if desk.found and f"Payment {desk.found.get('payment_id')} is" in desk.last_line and _UNDO.search(text):
         return say(CANT_CALL_BACK_NOW, ANYTHING_ELSE)
     gone = re.search(r"\bgone\b", text, re.IGNORECASE)  # "So the 75 are gone?"
+    if desk.sent and not desk.at_work and re.search(r"^\W*(?:so\W+)?(?:was|is) (?:that|it) (?:for )?\$?\d", text, re.IGNORECASE):
+        return say(_it_is_sent(desk), ANYTHING_ELSE)  # "Was that 200 or 300?"
     if desk.sent and (gone or not desk.at_work) and not (desk.was_at_work and gone) and _WHAT_WENT.search(text) and (gone or not extract_numbers(text)):
         return say(_it_is_sent(desk), ANYTHING_ELSE)
     if desk.asked == ASK_PAYMENT and not desk.payment:
@@ -2686,7 +2700,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(THE_NEXT_ONE)  # "The same as yesterday."
     if _RULES.search(text) and not _MY_LIMIT.search(text):
         return say(THE_RULES, _then(desk, ""))
-    if _RECEIPT.search(text) and not extract_numbers(text):
+    if (_RECEIPT.search(text) or desk.sent and _ITS_NUMBER.search(text)) and not (extract_numbers(text) or desk.payment):
         return say(NO_RECEIPT, ANYTHING_ELSE if desk.sent else _then(desk, ""))
     leaves = signs_off(text, desk.last_line) or _BYE.search(text) or (_DONE.search(text) and not waiting and desk.asked not in (*OPEN_QUESTIONS, *_YES_OR_NO))
     more = desk.told_id or desk.amount_at == len(desk.turns) and any((desk.amount, desk.coin_amount, desk.from_amount, desk.share))

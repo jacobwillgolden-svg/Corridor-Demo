@@ -167,6 +167,8 @@ def _still_swapping(desk: Desk, text: str) -> bool:
         desk.coin_amount = coins.rounded(desk.coin, desk.coin_amount * times) if desk.coin_amount else None
         return True
     said = coins.read(text, at_work=True, bare=desk.asked == ASK_HOW_MUCH or desk.declined)
+    if "?" in text and not (said.coins or said.two_coins or said.amount or said.usd or said.share):
+        return True  # "Which countries do you send to?"
     if said.two_coins or said.action not in ("", SWAP) and (said.coins or said.action == SEND) or not set(said.coins) <= {desk.from_coin, desk.coin}:
         return False
     if said.coins or said.usd is not None or said.share or said.amount is not None:
