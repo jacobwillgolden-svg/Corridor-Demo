@@ -69,7 +69,6 @@ def google(monkeypatch):
     start_fake().reset()
     monkeypatch.setattr("app.gemini._spoken", OrderedDict())
     monkeypatch.setattr("app.gemini._resting", {})
-    monkeypatch.setattr("app.gemini._worked_at", float("-inf"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Google)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"

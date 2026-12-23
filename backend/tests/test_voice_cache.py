@@ -16,7 +16,6 @@ from tests.test_session import MemoryTransport
 def desk(monkeypatch):
     backup.reset_for_tests()
     monkeypatch.setattr(gemini, "use_fake_for", lambda live: False)
-    monkeypatch.setattr(gemini, "_worked_at", float("-inf"))
     monkeypatch.setattr(gemini, "_spoken", OrderedDict())
     monkeypatch.setattr(gemini, "_resting", {})
     monkeypatch.setattr(gemini, "_post", lambda *args: pytest.fail("unexpected HTTP request"))
@@ -36,7 +35,7 @@ async def test_new_greeting_or_probe_cannot_use_an_active_calls_last_slot(desk, 
     if cached:
         gemini._spoken[HELLO] = b"cached"
     await desk._choose_voice()
-    assert not desk.google_voice
+    assert desk.google_voice is cached, "a greeting made before takes no slot"
     assert limits.tts.take(TTS_MODEL) and limits.tts.take(TTS_MODEL)
     assert not limits.tts.take(TTS_MODEL)
 

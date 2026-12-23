@@ -167,6 +167,8 @@ class CallSession:
         self.hears = False  # Whether what the microphone takes is written down: on live calls, and on free ones while there is some left today.
         self.unpaid = 0  # Bytes of a free caller's talking that aren't counted yet.
         self.google_voice = False
+        self._may_ask = False  # Google for a new line. Without it, only lines that were made before are heard.
+        self._no_voice: str | None = None  # What the page was told: when the voice is back, or "" if it's only for a moment.
         self._text_only = False
         self._greeting = b""
         self._tools_sent = 0
@@ -492,8 +494,19 @@ class CallSession:
             if backup.gemini_out():
                 await self._go_to_backup()
             return
-        if pcm and limits.tts.admit(TTS_MODEL, self.call_id):
+        if pcm:
             self.google_voice, self._greeting = True, pcm
+            self._may_ask = limits.tts.admit(TTS_MODEL, self.call_id)
+            if not self._may_ask and limits.tts.back_at(TTS_MODEL, new_call=True):
+                await self._tell_no_voice()  # Before he starts, or only his first words are heard and nobody knows why.
+
+    async def _tell_no_voice(self) -> None:
+        """His answers go on in writing, and the page says so in one line. It only went quiet before, and looked broken."""
+        back = limits.tts.back_at(TTS_MODEL, new_call=not self._may_ask)
+        if self._no_voice is None or back and not self._no_voice:
+            self._no_voice = back
+            log.info("turn %s: no voice, %s", self.turn_index, f"back at {back}" if back else "for a moment")
+            await self.transport.send_event({"type": "no_voice", "back": back})
 
     async def _greet(self) -> None:
         async with self.turn_lock:
@@ -833,6 +846,8 @@ class CallSession:
         if self.google_voice and self.live and await self._speak_live(sentence):
             return
         if not self.muted:
+            if self.live:
+                await self._tell_no_voice()
             self._text_only = True
             self.speaking = True
             await self._report_latency()
@@ -847,7 +862,8 @@ class CallSession:
             if greeting and sentence == HELLO:
                 pieces = iter([greeting])
             else:
-                pieces = speak_stream(sentence, True)
+                self._may_ask = self._may_ask or limits.tts.admit(TTS_MODEL, self.call_id)
+                pieces = speak_stream(sentence, True, kept_only=not self._may_ask)
             while not self.muted:
                 async with asyncio.timeout(VOICE_TIMEOUT_SECONDS):
                     pcm = await asyncio.to_thread(next, pieces, None)

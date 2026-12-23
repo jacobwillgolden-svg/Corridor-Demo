@@ -139,6 +139,18 @@ class VoiceBudget:
         with self.store._lock:
             return self._room(model, self._entry(model), new_call)
 
+    def back_at(self, model: str, *, new_call: bool = False) -> str:
+        """When Google counts anew, if today's requests are used up. Empty: they aren't, and only this minute is full."""
+        with self.store._lock:
+            entry = self._entry(model)
+            if not entry["spent"] and entry["total"] + (self.HEADROOM if new_call else 1) <= self.DAILY:
+                return ""
+            now = self.clock()
+            today, hour = pacific_day(now), int(now // 3600) + 1
+            while pacific_day(hour * 3600) == today:
+                hour += 1
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(hour * 3600))
+
     def admit(self, model: str, call: str) -> bool:
         with self.store._lock:
             if not self._room(model, self._entry(model), True):

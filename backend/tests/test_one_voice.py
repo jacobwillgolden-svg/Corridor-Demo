@@ -51,17 +51,66 @@ async def test_a_failed_line_is_text_and_the_next_keeps_the_same_voice(google, v
     assert len(good) == 2 and caller.seen("voice")
 
 
-def test_the_voice_is_tried_before_the_call(google, monkeypatch):  # noqa: F811
-    from app import gemini
+def test_a_kept_greeting_costs_no_request(google, monkeypatch):  # noqa: F811
+    """Google was asked for a "Hello." first, about once a call, to know whether it could still speak. The page says so now if it can't."""
+    from app import gemini, limits
 
-    monkeypatch.setattr(gemini, "_worked_at", float("-inf"))
-    assert gemini.voice_ready() and google.hits == 1
-    assert gemini.voice_ready() and google.hits == 1, "it just worked"
-    monkeypatch.setattr(gemini, "_worked_at", float("-inf"))
-    google.fail = (429, "this model has had its requests for the day, retry in 900")
-    assert not gemini.voice_ready() and not gemini.voice_available()
-    hits = google.hits
-    assert not gemini.voice_ready() and google.hits == hits, "they rest until the time Google gave"
+    monkeypatch.setitem(gemini._spoken, HELLO, b"\1\0")
+    assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [b"\1\0"]
+    limits.tts.exhaust(gemini.TTS_MODEL)
+    assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [b"\1\0"] and google.hits == 0
+
+
+async def _a_call_without_new_lines(monkeypatch, *says):
+    from app import gemini, limits
+
+    monkeypatch.setitem(gemini._spoken, HELLO, b"\1\0" * 2400)
+    limits.tts.exhaust(gemini.TTS_MODEL)
+    caller = Caller()
+    await caller.turn()
+    for line in says:
+        await caller.says(line)
+    await caller.hang_up()
+    return caller
+
+
+async def test_the_page_says_once_that_his_voice_is_used_up(google, monkeypatch):  # noqa: F811
+    from app import gemini, limits
+
+    caller = await _a_call_without_new_lines(monkeypatch, ID, "Send 250 dollars to Panama for Maria Gonzalez.")
+    told = caller.seen("no_voice")
+    assert [one["back"] for one in told] == [limits.tts.back_at(gemini.TTS_MODEL)] and told[0]["back"].endswith(":00:00Z")
+    kinds = [event["type"] for event in caller.transport.events if isinstance(event, dict)]
+    assert kinds.index("no_voice") < kinds.index("agent"), "before he starts"
+    assert caller.transport.audio, "the greeting was made before"
+    assert len(caller.seen("voice")) == 2, "the rest is written"
+
+
+async def test_what_was_made_before_is_still_heard(google, monkeypatch):  # noqa: F811
+    from app import gemini
+    from app.config import AFTER_NO
+
+    monkeypatch.setitem(gemini._spoken, AFTER_NO, b"\2\0" * 2400)
+    caller = await _a_call_without_new_lines(monkeypatch, ID, "Send 250 dollars to Panama for Maria Gonzalez.", "No.")
+    assert caller.seen("agent")[-1]["text"] == AFTER_NO and len(caller.seen("voice")) == 2
+
+
+async def test_a_line_that_fails_once_is_only_for_a_moment(google, voices, monkeypatch):  # noqa: F811
+    caller = Caller()
+    await caller.turn()
+    monkeypatch.setattr("app.session.speak_stream", lambda *args, **kwargs: 1 / 0)
+    await caller.says(ID)
+    await caller.hang_up()
+    assert [one["back"] for one in caller.seen("no_voice")] == [""]
+
+
+async def test_nothing_of_it_when_he_can_speak_or_the_script_answers(google, voices):  # noqa: F811
+    for live in (True, False):
+        caller = Caller(live=live)
+        await caller.turn()
+        await caller.says(ID)
+        await caller.hang_up()
+        assert not caller.seen("no_voice")
 
 
 def test_stock_voice():
@@ -74,9 +123,9 @@ def test_stock_voice():
 def test_a_voice_that_is_gone_doesnt_take_the_model_with_it(google, monkeypatch):  # noqa: F811
     from app import backup, gemini
 
-    monkeypatch.setattr(gemini, "_worked_at", float("-inf"))
     google.fail = (404, "The voice was not found or the caller does not have permission to access it.")
-    assert not gemini.voice_ready()
+    with pytest.raises(RuntimeError):
+        list(gemini.speak_stream("Hello.", True))
     assert not backup.gemini_out()
 
 

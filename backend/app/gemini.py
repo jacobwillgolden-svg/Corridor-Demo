@@ -224,35 +224,6 @@ def warm_up() -> None:
         log.warning("the greeting isn't ready: %s", type(exc).__name__)
 
 
-_worked_at = float("-inf")
-READY_SECONDS = 30 * 60
-
-
-def _worked() -> None:
-    global _worked_at
-    with _VOICES:
-        _worked_at = time.monotonic()
-
-
-def voice_ready() -> bool:
-    """Before playing a cached greeting, check whether Google can still speak."""
-    if use_fake_for(True) or backup.gemini_out() or not voice_available(new_call=True):
-        return False
-    with _VOICES:
-        if time.monotonic() - _worked_at < READY_SECONDS:
-            return True
-    if not limits.tts.take(TTS_MODEL, new_call=True):
-        return False
-    try:
-        if not b"".join(_stream_pcm("Hello.", True, TTS_MODEL)):
-            return False
-    except Exception as exc:
-        _refused(TTS_MODEL, exc)
-        return False
-    _worked()
-    return True
-
-
 def _cached(line: str) -> bytes | None:
     with _VOICES:
         kept = _spoken.get(line)
@@ -261,8 +232,8 @@ def _cached(line: str) -> bytes | None:
     return kept or said_before.find(line)
 
 
-def speak_stream(text: str, live: bool = False, *, greeting: bool = False) -> Iterator[bytes]:
-    """Serialize identical requests and cache only complete lines."""
+def speak_stream(text: str, live: bool = False, *, greeting: bool = False, kept_only: bool = False) -> Iterator[bytes]:
+    """Serialize identical requests and cache only complete lines. A line made before costs no request, so it's still heard once the day's are used up."""
     line = " ".join((text or "").split())
     if not line:
         return
@@ -275,9 +246,11 @@ def speak_stream(text: str, live: bool = False, *, greeting: bool = False) -> It
     try:
         kept = _cached(line)
         if not kept:
+            if kept_only:
+                raise RuntimeError("voice unavailable")
             yield from _synthesize(line, greeting)
             return
-        if greeting and not voice_ready():
+        if greeting and backup.gemini_out():
             raise RuntimeError("voice unavailable")
     finally:
         lock.release()
@@ -301,7 +274,6 @@ def _synthesize(line: str, greeting: bool) -> Iterator[bytes]:
         # Same model, one non-streaming request if the stream never started.
         pieces.append(speak(line, True, new_call=greeting))
         yield pieces[0]
-    _worked()
     audio = b"".join(pieces)
     said_before.keep(line, audio)
     with _VOICES:

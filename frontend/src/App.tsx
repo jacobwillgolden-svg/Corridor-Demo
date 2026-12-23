@@ -130,6 +130,12 @@ function closedNotice(why: Closed, opens: string): Notice {
   return { text: "He can't listen just now.", next: "Type your lines, or tap one. He answers out loud." };
 }
 
+/** Google's voice has only so many lines a day. The call itself goes on. */
+function noVoiceNotice(back: string): Notice {
+  if (back) return { text: "He has talked so much today that his voice is resting.", next: `It's back at ${clock(back)}. Until then, read his answers here: the call works just the same.` };
+  return { text: "His voice dropped out for a moment.", next: "If you can't hear him, read his answers here. The call goes on." };
+}
+
 type Notice = { text: string; next: string; micAgain?: boolean };
 type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
@@ -283,6 +289,7 @@ export default function App() {
             setMode(next);
             setNotice({ text: "A script is answering now. You can read the replies here.", next: "Type your lines, or tap one. The rules are the same." });
           },
+          noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
           kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
           you: (text) => {
             setOffered(false);

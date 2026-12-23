@@ -22,6 +22,8 @@ export type CallEvents = {
   /** He can't listen any more on this call, which goes on. */
   closed: (why: Closed, opens: string) => void;
   mode: (mode: Mode) => void;
+  /** Some answers are only written from here on. `back`: when Google's voice has its next day, or empty if it's only for a moment. */
+  noVoice: (back: string) => void;
   /** A yes typed while he speaks is kept until he has finished, or it wouldn't count. */
   kept: (on: boolean) => void;
   you: (text: string) => void;
@@ -254,6 +256,9 @@ export function startCall(events: CallEvents, talk = true): Call {
           stopMic();
           events.mic("off");
         }
+        break;
+      case "no_voice":
+        events.noVoice(String(said.back ?? ""));
         break;
       case "mic":
         stopMic();
