@@ -112,12 +112,12 @@ def hear(desk: Desk, text: str) -> None:
         desk.coin_amount, desk.amount, desk.share = said.amount, None, 0.0
     elif said.usd is not None:
         desk.coin_amount, desk.amount, desk.share = None, said.usd, 0.0
-    elif said.share == 0.5 and (desk.quote.get("kind") or any(desk.over)) and re.search(r"\bhalf (?:of )?(?:that|it)\b|\bhalf(?: then| instead)?\W*$", text, re.IGNORECASE):
+    elif (times := hearing.by_what(text) or (0.5 if re.search(r"\bhalf(?: then| instead)?\W*$", text, re.IGNORECASE) else 0.0)) and desk.coin and any((desk.quote.get("kind"), desk.amount, desk.coin_amount, *desk.over)):
         usd, amount = desk.amount or desk.over[0], desk.coin_amount or desk.over[1]
-        if amount is not None:  # Of what he has just quoted, and not of all they own.
-            desk.coin_amount, desk.amount, desk.share = coins.rounded(desk.coin, amount / 2), None, 0.0
+        if amount is not None:  # Of the amount they are talking about, and not of all they own.
+            desk.coin_amount, desk.amount, desk.share = coins.rounded(desk.coin, amount * times), None, 0.0
         elif usd is not None:
-            desk.coin_amount, desk.amount, desk.share = None, round(usd / 2, 2), 0.0
+            desk.coin_amount, desk.amount, desk.share = None, round(usd * times, 2), 0.0
     elif said.share:
         desk.coin_amount, desk.amount, desk.share = None, None, said.share
     if desk.amount == 0 or desk.coin_amount == 0 or re.search(r"(?<![\w-])-\s?\$?\d|\b(?:minus|negative) ", text):

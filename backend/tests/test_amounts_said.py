@@ -230,20 +230,31 @@ def test_the_same_number_is_an_amount_where_it_can_be_one():
 # Coins too, in coins or in dollars.
 @pytest.mark.parametrize("turns, readback", [
     (("sell 0.5 ether", "add 0.1"), "swap 0.6 ether for $1,500"), (("sell 0.5 ether", "0.1 ether less"), "swap 0.4 ether for $1,000"), (("buy 100 dollars of bitcoin", "50 more"), "swap $150 for"), (("buy 100 dollars of bitcoin", "take 20 off"), "swap $80 for"),
-    (("sell 0.5 ether", "50 dollars more"), "swap 0.52 ether for $1,300"),
+    (("sell 0.5 ether", "50 dollars more"), "swap 0.52 ether for $1,300"), (("sell 0.5 ether", "half of that"), "swap 0.25 ether for"), (("sell 100 USDC", "double that"), "swap 200 USDC for"), (("buy 100 dollars of bitcoin", "no, half"), "swap $50 for"),
 ])
 def test_more_or_less_of_a_coin(turns, readback):
+    """"Half of that", to 100 USDC, was half of all they had, unless he had just quoted it."""
     assert readback in _call(*turns)[0][-1]
 
 
 @pytest.mark.parametrize("turns, now", [
     (("send 500 USDT to Priya Shah", "50 less"), "450 USDT to Priya Shah"), (("sell 1,500 USDC", "50 less"), "selling 1,450 USDC"), (("send 200 dollars to Priya Shah in India", "add 50"), "250 dollars to Priya Shah in India"),
-    (("send 2 bitcoin to Maria Gonzalez", "raise it by 100"), "bitcoin to Maria Gonzalez"),
+    (("send 2 bitcoin to Maria Gonzalez", "raise it by 100"), "bitcoin to Maria Gonzalez"), (("sell 1,500 USDC", "actually, half of that"), "selling 750 USDC"), (("send 200 dollars to Priya Shah in India", "half of that"), "100 dollars to Priya Shah in India"),
+    (("send 200 dollars to Priya Shah in India", "double that"), "400 dollars to Priya Shah in India"), (("how long does it take to sell 1500 USDC?", "sell half of it"), "selling 750 USDC"),
+    (("sell a tenth of an ether", "double that"), "selling 0.2 ether"), (("half a bitcoin", "sell half of it"), "selling 0.25 bitcoin"), (("sell 100 USDC", "half of that"), "selling 50 USDC"), (("buy 100 dollars of bitcoin", "double that"), "buying 200 dollars of bitcoin"),
 ])
 def test_more_or_less_before_the_id(turns, now):
     """The guard stopped his "Got it, 450 USDT": nobody had said 450."""
     said = _said(*turns)[-1]
     assert said.startswith(f"Got it, {now}."), said
+
+
+def test_a_long_haggle_costs_nothing():
+    """Every "add 5" and "double that" doubled the amounts that were kept: a call of sixty turns would have filled the memory."""
+    call = register_call("haggling")
+    for turn in range(60):
+        call.record_caller("send 3 dollars to India" if not turn else f"add {2**turn + 1}" if turn % 2 else "double that")
+    assert len(call.guard.claims.caller_said) < 10_000
 
 
 def test_or_a_smaller_amount():
@@ -255,5 +266,6 @@ def test_or_a_smaller_amount():
 @pytest.mark.parametrize("name", ["Johnny Cash", "Grant Money", "Neil Ten", "Trey Seven"])
 def test_a_name_that_sounds_like_money(name):
     """The guard stopped the read-back: "Let me stick to what I can check.\""""
-    said, sent = _call(f"Send 50 dollars to {name} in Poland", "yes")
-    assert f"send $50 to {name} in Poland" in said[-2] and sent == [("dollars", 50, "", name)]
+    said, sent = _call(f"Send 50 dollars to {name} in Poland", ID, "yes", known=False)
+    assert said[0].startswith(f"Got it, 50 dollars to {name} in Poland.")
+    assert f"send $50 to {name} in Poland" in said[1] and sent == [("dollars", 50, "", name)]

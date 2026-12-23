@@ -149,6 +149,36 @@ def test_what_is_left_today_is_only_said_to_a_verified_caller(desk):
 # ---- Somebody else on the line, halfway through.
 
 
+@pytest.mark.parametrize("asks, wanted", [
+    ("How much is it to send 1.5 ether to Ada Obi?", "1.5 ether to Ada Obi"), ("What does it cost to send 2 bitcoin to Maria Gonzalez?", "2 bitcoin to Maria Gonzalez"), ("What would it cost to sell half a bitcoin?", "selling 0.5 bitcoin"),
+    ("What's the fee to buy 50,000 dollars of bitcoin?", "buying 50,000 dollars of bitcoin"), ("What's the fee to swap 0.5 bitcoin into ether?", "swapping 0.5 bitcoin for ether"), ("What does it cost to send 25,000 dollars to India?", "25,000 dollars to India"),
+])
+def test_too_much_for_somebody_who_asked_the_price(desk, asks, wanted):
+    """The guard stopped it for coins: he had quoted that amount, given the quote up again, and then nobody had said it."""
+    desk.says(asks)
+    line = desk.says(LIMITED)
+    assert wanted in line and (OVER_LIMIT in line or OVER_LIMIT_SWAP in line), line
+
+
+@pytest.mark.parametrize("turns, wanted", [
+    (("What would it cost to sell half a bitcoin?", "double that"), "selling 1 bitcoin"), (("What would it cost to sell half a bitcoin?", "take 50 off"), "selling 49,950 dollars of bitcoin"), (("sell 0.5 bitcoin", "half of that"), "selling 0.25 bitcoin"),
+])
+def test_too_much_after_they_changed_it(desk, turns, wanted):
+    for turn in turns:
+        desk.says(turn)
+    line = desk.says(LIMITED)
+    assert f"You asked about {wanted}." in line, line
+
+
+def test_what_he_repeats_is_only_their_request(desk):
+    """The guard lets him repeat an amount they gave or that he has quoted, and none beside it."""
+    desk.says("How much is it to send 1.5 ether to Ada Obi?")
+    desk.says(LIMITED)
+    guard = desk.state.guard.claims
+    assert not guard.problem("You asked about 1.5 ether to Ada Obi.")
+    assert guard.problem("You asked about 3 ether to Ada Obi.") and guard.problem("Please confirm: send 1.5 ether to Ada Obi.")
+
+
 @pytest.mark.parametrize("claims", [
     "actually I'm customer 1004",
     "wait, this is customer 1004 now",

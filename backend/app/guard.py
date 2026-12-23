@@ -346,10 +346,10 @@ _CALLED_BACK = re.compile(
 )
 _TOTAL = re.compile(r"\b(?:all in|all told|in all|in total|altogether)\b", re.IGNORECASE)
 _LETS_GET_IT = re.compile(r"\blet's (?:get|have) (?:it|that|this|the money|you|her|him|them) (?:\w+ )?(?:there|sent|going|started|done|over|home)\b(?: (?:quickly|fast|right away))?(?! (?:by|before|in|within|on|at)\b)", re.IGNORECASE)
-_MONEY_IN_A_NAME = re.compile(  # Johnny Cash and Neil Ten.
-    r"\b(?:cash|money|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b", re.IGNORECASE
-)
-_GOT_IT = re.compile(r"^Got it, [^.!?]*(?:\.\d+[^.!?]*)?\.?$")
+_LATELY = 50  # Amounts back, for "add 50" and "half of that".
+_MONEY_WORD = r"(?:Cash|Money|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Twenty|Thirty|Forty|Fifty|Hundred)"
+_MONEY_IN_A_NAME = re.compile(rf"\b([A-Z][\w'-]+) {_MONEY_WORD}\b|\b{_MONEY_WORD} ([A-Z][\w'-]+)\b")  # Johnny Cash and Neil Ten.
+_GOT_IT = re.compile(r"^(?:Got it,|You asked about) [^.!?]*(?:\.\d+[^.!?]*)?\.?$")
 _ALL_SET = re.compile(r"^\W*(?:(?:thank you|thanks|great|perfect|good|okay|right)\W+)*(?:you're|you are) all set\W*$", re.IGNORECASE)
 _TAKES_A_MOMENT = re.compile(r"\bit(?:'ll| will)? (?:only |just )?takes? (?:only |just )?(?:a|one) (?:moment|second|minute)\b", re.IGNORECASE)
 # Before the caller is verified nobody knows whose account it is, so nothing about one can be true. These go by topic.
@@ -544,6 +544,7 @@ class SpokenClaimsGuard:
         self.payment_facts: list[Fact] = []
         self.caller_send: list[float] = []
         self.caller_said: list[float] = []  # Any amount they said, since they came to the phone.
+        self.quoted: list[float] = []  # And any he has quoted to them.
         self.destination = ""
         self.recipient = ""
         self.names: dict[str, str] = {}  # Whom the transfer, the payment and the account are for.
@@ -566,7 +567,7 @@ class SpokenClaimsGuard:
         """Somebody else has the phone now, so nothing of the account before is his to say."""
         self.discard_quote()
         self.caller_send, self.caller_coins, self.all_heard, self.last_heard = [], [], "", ""  # What they asked for either.
-        self.facts, self.payment_facts, self.held, self.contacts, self.names, self.caller_said = [], [], {}, [], {}, []
+        self.facts, self.payment_facts, self.held, self.contacts, self.names, self.caller_said, self.quoted = [], [], {}, [], {}, [], []
         self.payment_id, self.payment_status = "", None
         self.transfer_confirmed = self.sent_last = False
 
@@ -628,6 +629,7 @@ class SpokenClaimsGuard:
                 self.destination = ""
             self.facts = [fact for fact in self.facts if fact.kind == "limit"]
             self.heard["places"] = ""
+            self.quoted += [float(result[amount]) for amount in ("amount_usd", "coin_amount", "from_amount") if result.get(amount)]
             self.caller_send, self.caller_coins = [], []  # "Actually, make it 200": the amount from before isn't on this call any more.
             self.destination = str(result.get("destination_name") or self.destination)
         self._replace_or_add("send_amount", result.get("amount_usd"), result.get("send_currency") or "USD")
@@ -665,11 +667,15 @@ class SpokenClaimsGuard:
         if _SEND_CUE.search(text or ""):
             money = extract_money(text)
             self.caller_send.extend(money or extract_numbers(text))
-        self.caller_said.extend(amounts_heard(text))
+        named = [(coin, amount) for coin, amount, _, _ in coins.counted(coins.plain(text))]
+        self.caller_said += [*amounts_heard(text), *(amount for _, amount in named)]  # "Half a bitcoin" has no number in it.
+        lately = {*self.caller_said[-_LATELY:], *self.quoted[-_LATELY:]}  # Of all of them, "add 1", "double that", "add 2" and so on made millions.
         if by := hearing.by_how_much(coins.COIN.sub(" ", coins.plain(text))):  # "Add 50", to 200: 250 is theirs as well.
-            self.caller_said += [round(amount + by, 8) for amount in set(self.caller_said)]
-            self.caller_coins += [(coin, round(amount + by, 8)) for coin, amount in set(self.caller_coins)]
-        self.caller_coins += [(coin, amount) for coin, amount, _, _ in coins.counted(coins.plain(text))]
+            self.caller_said += [round(amount + by, 8) for amount in lately]
+            self.caller_coins += [(coin, round(amount + by, 8)) for coin, amount in set(self.caller_coins[-_LATELY:])]
+        if times := hearing.by_what(text):  # "Actually, half of that."
+            self.caller_said += [round(amount * times, 8) for amount in lately]
+        self.caller_coins += named
 
     def problem(self, sentence: str) -> tuple[str, str] | None:
         text = (sentence or "").strip().replace("\u2019", "'")
@@ -677,14 +683,13 @@ class SpokenClaimsGuard:
             return "spoke of an account before he knew whose it is", FIXED_LINE
         if text in self.our_words:
             return None
-        if self.recipient and _MONEY_IN_A_NAME.search(self.recipient):
-            text = text.replace(self.recipient, _MONEY_IN_A_NAME.sub("", self.recipient).strip() or "them")
+        text = _MONEY_IN_A_NAME.sub(lambda name: name[1] or name[2] if name[0].lower() in self.all_heard else name[0], text)
         text = one_way(re.sub(r"\b(?:a|one) dozen\b", "twelve", in_minutes(text), flags=re.IGNORECASE))
         text = re.sub(rf"\b{len(DESTINATIONS)} (?=countries\b)", "these ", text)
         text = re.sub(r"\bas soon as\b", "once", text, flags=re.IGNORECASE)  # "I'll say so as soon as I know" is no arrival.
         text = re.sub(r"\blast (?:four|4)\b(?: digits)?", "last digits", text, flags=re.IGNORECASE)  # Of the phone.
         text = _LETS_GET_IT.sub("let's start", text)  # It hasn't happened yet.
-        if _GOT_IT.match(text) and all(any(close_enough(number, said) for said in self.caller_said) for number in extract_numbers(text)):
+        if _GOT_IT.match(text) and all(any(close_enough(number, said) for said in (*self.caller_said, *self.quoted)) for number in extract_numbers(text)):
             text = re.sub(r"\$?\d[\d,]*(?:\.\d+)?(?: dollars)?", "that", text)  # Their own words, while the last transfer's figures are still about.
         if self.known is False:
             text = _TAKES_A_MOMENT.sub("it's quick", text)  # The check. Nothing is quoted yet that could arrive.

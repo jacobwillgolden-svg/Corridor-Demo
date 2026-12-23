@@ -423,9 +423,7 @@ _SAFE = re.compile(
     rf"\b(?:safe|secure|legit|real money|steal|rob me|trust (?:you|this)|(?:it|this|you|that|money) actually (?:send|move)s?)\b", re.IGNORECASE
 )
 _RECEIPT = re.compile(r"\b(?:receipt|proof|(?:payment|transfer|reference|tracking|order|confirmation) (?:number|no\.?|code|email)|email me|text me)\b", re.IGNORECASE)
-_HALF_OF_IT = re.compile(r"\bhalf (?:of )?(?:that|it|the amount)\b|\bhalf now\b|^\W*(?:(?:no|just|only|make it|actually|wait|ok|okay|send|do)\W+)*half(?: then| instead| please)?\W*$", re.IGNORECASE)
 _OTHER_HALF = re.compile(r"\b(?:the |my )?other half\b", re.IGNORECASE)
-_DOUBLE = re.compile(r"\b(?:double|twice|two times|2 times|2x) (?:that|it|the amount|as much)\b|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*double(?: please| instead)?\W*$", re.IGNORECASE)
 _HALF_OF_THAT = re.compile(r"\bhalf (?:of )?(?:it|that)\b", re.IGNORECASE)
 _ANOTHER_AMOUNT = re.compile(
     r"\b(?:make (?:it|that)|change|instead|actually|rather|only|just|send|transfer|wire|give|pay|want|need|raise|lower|increase|reduce|more|less|let'?s (?:say|do|make|go)|i (?:said|meant|mean)|should be|"
@@ -1262,12 +1260,12 @@ class Desk:
             return
         if self.amount is not None and _QUESTION.search(text) and re.search(r"^\W*(?:is|are|will|does|do|so|(?:the |your )?(?:fee|rate|cost) (?:is|was))\b", text, re.I):
             return  # "Is the fee 3 dollars?"
-        if self.amount and _DOUBLE.search(text):
+        if self.amount and hearing.DOUBLE.search(text):
             self.amount = round(self.amount * 2, 2)
             return
         text = hearing.without_asides(text)
         self.whole = (self.whole or bool(_ALL_OF_IT.search(text))) and not extract_numbers(text)
-        if (whole := self.amount or self.over[0]) and _HALF_OF_IT.search(text) and not extract_numbers(text):
+        if (whole := self.amount or self.over[0]) and hearing.HALF_OF_IT.search(text) and not extract_numbers(text):
             self.amount = round(whole / 2, 2)
             return
         text = re.sub(r"\bgrand\b", "thousand dollars", _NOT_AMOUNTS.sub(" ", text), flags=re.IGNORECASE)
@@ -1816,10 +1814,10 @@ def what_for(desk: Desk) -> str:
 
 def _was_said(desk: Desk, amount: float) -> bool:
     """In a form that the guard hears too, or it would stop him from repeating it."""
-    heard: set[float] = set()
+    heard: list[float] = []
     for turn in desk.turns:
-        by = hearing.by_how_much(turn)
-        heard |= {*amounts_heard(turn), *({round(said + by, 2) for said in heard} if by else ())}
+        by, times = hearing.by_how_much(turn), hearing.by_what(turn)
+        heard += [*amounts_heard(turn), *({round(said * (times or 1) + by, 2) for said in heard[-50:]} if by or times else ())]
     return any(close_enough(amount, said) for said in heard)
 
 
