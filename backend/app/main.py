@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
-from app import tracing
+from app import stock, tracing
 from app.config import CALL_SECONDS, FRONTEND_DIST, use_fake_model
 from app.backup import gemini_out
 from app.fake_gemini import start_fake
@@ -45,6 +45,11 @@ async def _until_it_stops(_app: FastAPI):
 app = FastAPI(title="Corridor", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_until_it_stops)
 
 
+def _make_his_lines() -> None:
+    warm_up()
+    stock.fill()
+
+
 def _boot() -> None:
     tracing.start()  # First: it imports, and nothing else may be importing yet.
     old_files = clear_old_files()  # Before Hermes opens them.
@@ -57,7 +62,7 @@ def _boot() -> None:
     ours.info(old_files)
     if not use_fake_model():
         warm_hermes()  # Before the threads below, which import as well.
-        threading.Thread(target=warm_up, daemon=True).start()
+        threading.Thread(target=_make_his_lines, daemon=True).start()
 
 
 _boot()

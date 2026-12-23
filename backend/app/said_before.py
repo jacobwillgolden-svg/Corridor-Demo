@@ -19,7 +19,7 @@ _OURS = {
     word.lower()
     for text in (*STT_VOCABULARY, str(COINS), *(one["name"] for saved in CONTACTS.values() for one in saved))
     for word in re.findall(r"[^\W\d_]+", text)
-} | {"i", "usd", "btc", "eth", "id", "ai"}
+} | {"i", "us", "usd", "btc", "eth", "id", "ai", "english"}
 _OPENERS = {"sure", "okay", "ok", "yes", "no", "thanks", "well", "right", "so", "then", "sorry"}
 
 
@@ -37,6 +37,10 @@ def _names_somebody(line: str) -> bool:
         return True
     inside = re.findall(r"(?<![.?!:] )(?<!^)\b[^\W\d_]+", line)
     return any(word[0].isupper() and word.lower() not in _OURS for word in inside)
+
+
+def keeps() -> bool:
+    return _ROOT is not None
 
 
 def find(line: str) -> bytes | None:

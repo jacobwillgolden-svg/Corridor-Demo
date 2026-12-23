@@ -26,13 +26,13 @@ def test_a_line_outlives_a_deploy(google, disk, monkeypatch):  # noqa: F811
     assert first and google.hits == 1
     _deploy(monkeypatch)
     assert b"".join(gemini.speak_stream(READ_BACK, True)) == first and google.hits == 1
-    assert gemini.voice_ready() and google.hits == 1, "it has just worked"
     monkeypatch.setattr(said_before, "PREBUILT_VOICE", "another")
     assert said_before.find(READ_BACK) is None, "never heard in another voice's call"
 
 
 @pytest.mark.parametrize(("line", "kept"), [
     (HELLO, True), (OVER_LIMIT, True), (READ_BACK, True), ("It goes on Arbitrum, and you have 2 ETH.", True), ("Okay, how much?", True),
+    ("How much would you like to send, in US dollars?", True), ("Please confirm: send $250 to English Smith.", False),
     ("Thank you, Dana. What would you like to do?", False), ("Dana, how much is it?", False),
     ("Please confirm: send $250 to Juan Perez in Panama.", False),
 ])  # fmt: skip

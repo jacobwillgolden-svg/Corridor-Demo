@@ -102,7 +102,9 @@ All settings are environment variables. `.env.example` lists the common ones.
 | `DATABASE_PATH` | `corridor.db` | Call log. Daily counts are kept next to it, so a restart doesn't reset them. |
 
 The call and talk limits restart at midnight UTC. The count of Google voice requests follows Google's own day, which
-restarts at midnight Pacific time.
+restarts at midnight Pacific time: 100 lines for each voice model on our account. Lines that were made before are kept in
+`SAID_DIR` and cost nothing. The clerk's fixed lines are made there once, while nobody is calling (`app/stock.py`). Once the
+day is used up, he still says those, writes the rest, and the page tells the caller when his voice is back.
 
 ## Tests
 

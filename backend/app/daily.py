@@ -151,6 +151,12 @@ class VoiceBudget:
                 hour += 1
             return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(hour * 3600))
 
+    def quiet(self, model: str, most: int) -> bool:
+        """Nobody is on the phone, and fewer than `most` of today's requests are used."""
+        with self.store._lock:
+            entry = self._entry(model)
+            return not self._calls and entry["total"] < most and self._room(model, entry, True, dispatch=True)
+
     def admit(self, model: str, call: str) -> bool:
         with self.store._lock:
             if not self._room(model, self._entry(model), True):
