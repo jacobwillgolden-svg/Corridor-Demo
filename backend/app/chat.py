@@ -99,6 +99,12 @@ _ASKS_FOR = re.compile(r"\b(?:want|need|(?:'d|would) like|send|transfer|wire|buy
 _TELLS = re.compile(r"^\W*(?:(?:oh|and|but|so|well|yes|no|you know|actually|before you ask)\W+)*(?:he|she|they|it|my|your|we|i|the|last|that|this|there)(?:'\w+)?\b", re.IGNORECASE)
 
 
+_ON_THEIR_ACCOUNT = re.compile(
+    r"\b(?:my|the) (?:\w+ )?(?:account|card|balance|limits?|money|savings|id|bank)\b|\bi(?:'m| am) (?:already |still |all )?(?:verified|checked|on hold|allowed|cleared|approved|fine|good for|under|over)\b|"
+    r"\bi(?:'ve| have)? (?:already )?(?:passed|have|got|own|hold)\b", re.IGNORECASE
+)
+
+
 def reaction(text: str, turn: int = 0) -> str:
     """What he says to a remark before he asks again. "He's my brother." "I see." Without it the same question came back, whatever they said."""
     text = (text or "").replace("\u2019", "'")
@@ -108,7 +114,9 @@ def reaction(text: str, turn: int = 0) -> str:
         return ""
     if _SAYS_WHY.search(text):
         return OF_COURSE
-    return (I_SEE, ALL_RIGHT_THEN)[turn % 2] if _TELLS.search(text) and not _ASKS_FOR.search(text) else ""
+    if not _TELLS.search(text) or _ASKS_FOR.search(text):
+        return ""
+    return I_SEE if _ON_THEIR_ACCOUNT.search(text) else (I_SEE, ALL_RIGHT_THEN)[turn % 2]  # "All right", to "I'm verified", would agree with it.
 
 
 def first_words(text: str, greeted: bool, name: str = "") -> str:

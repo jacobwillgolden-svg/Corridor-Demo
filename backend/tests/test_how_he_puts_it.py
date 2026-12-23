@@ -36,6 +36,14 @@ def test_somebody_whose_name_is_money(name):
     assert f"send $200 to {name} in Canada" in said[1] and sent == [("dollars", 200, "", name)], said
 
 
+@pytest.mark.parametrize("line", ["I'm verified", "I passed the check already", "my account is fine then", "I have enough money", "my card is blocked", "I'm allowed that much", "I'm on hold aren't I"])
+def test_he_does_not_agree_to_what_he_cannot_know(line):
+    """"All right", he said to "I'm verified", before he knew who it was."""
+    for turns in ((line,), ("hello", line), ("send 200 dollars to Priya Shah in India", line), ("hello", "how are you?", line)):
+        assert "All right" not in _said(*turns)[-1], turns
+    assert "That's what I have" not in _said("I usually send 90 to Priya", "I usually send 90 to Priya")[-1]
+
+
 @pytest.mark.parametrize("line", ["there's a hold on my account", "is there a hold on my account", "my account is on hold", "why is my account on hold"])
 def test_a_hold_is_no_hold_on(line):
     """"Take your time", he said."""

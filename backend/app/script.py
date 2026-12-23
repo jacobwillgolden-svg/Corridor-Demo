@@ -1867,7 +1867,8 @@ def answer(body: dict[str, Any]) -> dict[str, Any]:
         line = _not_twice(desk, step["content"])
         if not (first or desk.opening or desk.news or desk.told_id or _AGAIN.search(desk.said)) and _only_asks(line):
             theirs = {part.lower() for part in desk.name.split()} & set(re.findall(r"[\w'-]+", desk.said.lower()))
-            first = WHAT_I_HAVE if theirs and "?" not in desk.said and len(desk.said.split()) > 1 else chat.reaction(desk.said, len(desk.turns))
+            habit = re.search(r"\b(?:usually|normally|always|every (?:week|month|year))\b", desk.said, re.IGNORECASE)  # He'd seem to know what they usually send.
+            first = WHAT_I_HAVE if theirs and not habit and "?" not in desk.said and len(desk.said.split()) > 1 else chat.reaction(desk.said, len(desk.turns))
         step["content"] = " ".join(part for part in (first, desk.opening, line.removeprefix("Good. ") if first else line) if part)
     return step
 
