@@ -366,7 +366,7 @@ _THINGS = (
 _A_REMARK = re.compile(
     rf"\W*(?:(?:well|oh|and|but|so|look|listen|because|since|also|yes|no|sorry|okay|ok)\W+)*(?:"
     rf"(?:i|we)(?: (?:only|just|still|already|also|now|really|once|usually|normally|always))*(?:'ve got|'ve| have got| have| got| had| own| hold| earn| make| made| get| spent| spend| paid| pay| saved| sent| transferred| wired| gave)\b"
-    rf"(?: (?!to\b)[\w'-]+){{0,4}}? \$?{_NUM}\b|"
+    rf"(?: (?!to\b)[\w'-]+){{0,4}}? (?:\$?{_NUM}\b|(?:half )?an? (?:bitcoin|btc|ether|eth)\b)|(?:(?:the )?(?:bitcoin|btc|ether|eth|ethereum|price|rate|market))(?:'s| is| was| went)\b[^\d]{{0,20}}\$?{_NUM}\b|"
     rf"(?:my|his|her|their|our|the) (?:[\w'-]+ ){{0,2}}?{_THINGS}(?:'s| is| was| are| were| costs?| comes? to| went up to)(?: [\w'-]+){{0,2}}? \$?{_NUM}\b|"
     rf"(?:[\w'.-]+ ){{1,3}}?(?:cost|costs|charged?|charges|owes|earns|(?:gave|lent|paid|sent) (?:me|us))\b(?: (?:me|us|him|her|them|about|around|only|just|like|over|almost))* \$?{_NUM}\b|"
     rf"(?:my|the|your|another) (?:\w+ )?(?:bank|place)s? (?:wants?|wanted|asks?|asked|takes?|took)\b[^\d]{{0,20}}\$?{_NUM}\b|there(?:'s| is| are) (?:only |just |about )?{_NUM} of (?:us|them)\b|"
@@ -384,8 +384,9 @@ def without_remarks(text: str, at_hand: bool = False) -> str:
     ends = [0, *(cut.end() for cut in _NEXT_CLAUSE.finditer(text)), len(text)]
     clauses = [text[start:end] for start, end in zip(ends, ends[1:])]
     clauses = [" " * len(clause) if _A_REMARK.match(clause) and not _FOR_SOMEBODY.search(clause) else clause for clause in clauses]
-    if any(re.search(r"\bsend\b", clause, re.IGNORECASE) and extract_numbers(clause) for clause in clauses):
-        clauses = [" " * len(clause) if _THEY_WANT.match(clause) and "send" not in clause.lower() else clause for clause in clauses]  # "She wants 300, but send her 250."
+    asks = [bool(re.search(r"\b(?:send|transfer|wire|buy|sell|swap|make it)\b", clause, re.IGNORECASE) and extract_numbers(clause)) for clause in clauses]
+    if any(asks):  # "She wants 300, but send her 250." "The fee can't be over 2 dollars."
+        clauses = [" " * len(clause) if not one and (_THEY_WANT.match(clause) or re.search(r"\bfees?\b", clause, re.IGNORECASE) and "?" not in clause and extract_numbers(clause)) else clause for clause, one in zip(clauses, asks)]
     kept = "".join(clauses)
     return kept if kept == text or at_hand or extract_numbers(kept) else text
 
@@ -393,7 +394,8 @@ def without_remarks(text: str, at_hand: bool = False) -> str:
 _STREET = re.compile(r"\b\d+[a-z]? (?:(?-i:[A-Z])[\w'-]+ ){1,3}(?:street|st|road|rd|avenue|ave|lane|ln|drive|way|court|place|boulevard|blvd|square|terrace|crescent)\b", re.IGNORECASE)  # "I live at 12 Elm Street."
 _ACCOUNT_NUMBER = re.compile(  # "IBAN GB29 NWBK 6016 1331 9268 19", "his account is 1331 9268". Not "the account is 1001 4412", which may be theirs.
     r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b|\biban\b(?:[^,.;?!]*\d)?|"
-    r"\b(?:his|her|their|the|recipient's|bank) (?:bank )?(?:account|acct|routing|card)(?: (?:number|no\.?))?(?:'s| is|:)?\s*(?!10\d\d\b)(?=(?:[ -]?\d){7})[\d -]+\d", re.IGNORECASE
+    r"\b(?:his|her|their|the|recipient's|bank) (?:bank )?(?:account|acct|routing|card)(?: (?:number|no\.?))?(?:'s| is|:)?\s*(?!10\d\d\b)(?=(?:[ -]?\d){7})[\d -]+\d|"
+    r"(?<!my )(?<!my bank )\b(?:account|acct|card)(?: (?:number|no\.?))?,?(?: that)? (?:ending|ends)(?: (?:in|with))? \d{4}\b", re.IGNORECASE
 )
 
 
@@ -535,4 +537,4 @@ def wants_nothing_sent(text: str) -> bool:
     """"Don't send 100 dollars to Priya", and not "I don't want to send dollars, I want to send bitcoin"."""
     text = text.replace("\u2019", "'")
     said = _DONT_SEND.search(text)
-    return bool(said) and not re.search(r"\b(?:but|instead|rather|i want|i'd like|send|make it|use)\b", text[said.end() :], re.IGNORECASE)
+    return bool(said) and not re.search(r"\b(?:but|instead|rather|i want|i'd like|send|make it|use|buy|sell|swap)\b", text[said.end() :], re.IGNORECASE)

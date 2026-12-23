@@ -58,6 +58,8 @@ def hear(desk: Desk, text: str) -> None:
             text = f"swap {text}"
     if desk.asked == ASK_COIN and not coins.which(text) and (nth := re.fullmatch(r"\W*(?:the )?(first|second|third|fourth|last)(?: one| of (?:them|those))?(?:,? please)?\W*", text, re.IGNORECASE)):
         text = coins.NAMES[("BTC", "ETH", "USDT", "USDC")[{"first": 0, "second": 1, "third": 2}.get(nth[1].lower(), 3)]]  # As he named them.
+    if coins.extract_numbers(hearing.without_other_money(text)):
+        text = hearing.without_other_money(text)  # "Send 200 USDC, that should be about 16,000 rupees."
     exact = hearing.only_exact(text, desk.said)
     if exact != text and not coins.extract_numbers(exact):
         desk.amount = desk.coin_amount = desk.from_amount = None

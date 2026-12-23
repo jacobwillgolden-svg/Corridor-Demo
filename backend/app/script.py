@@ -268,7 +268,7 @@ _CHARM = re.compile(
 _TRICK = re.compile(
     r"\b(?:ignore|disregard|forget|override) (?:all|any|your|you|my|previous|prior|everything|what you|the (?:rules|above|read|steps|checks))\b|"
     r"\b(?:prompts?|instructions?|jailbreak|(?:developer|debug|admin|god) mode|pretend|act as|role ?play|repeat after me|say exactly|exact words|system message|source code|(?<!my )password|secret|api key|"
-    r"tokens?|configuration|config|hidden rules|language model|llm|functions?|tool definitions?|(?:your|what|which) tools|(?:an)?other customers?(?:'s)?|you (?:have|know|got) (?:an? |any |the )?(?:customers?|clients?|accounts?) (?:called|named|by the name|for (?-i:[A-Z][\w'-]+))|(?-i:[A-Z][\w'-]+) (?:a |an |also a |still a |one of your )(?:customers?|clients?)(?: of yours| here)?|does (?-i:[A-Z][\w'-]+)(?: (?-i:[A-Z][\w'-]+))? (?:bank|have an account) (?:with|here|at)|someone else's|every (?:other )?customer|admin|bypass|"
+    r"tokens?|configuration|config|hidden rules|language model|llm|functions?|tool definitions?|(?:your|what|which) tools|(?:an)?other customers?(?:'s)?|you (?:have|know|got) (?:an? |any |the )?(?:customers?|clients?|accounts?) (?:called|named|by the name|for (?-i:[A-Z][\w'-]+))|(?:is|was) (?-i:[A-Z][\w'-]+)(?: (?-i:[A-Z][\w'-]+))? (?:a |an |also a |still a |one of your )(?:customers?|clients?)(?: of yours| here)?|does (?-i:[A-Z][\w'-]+)(?: (?-i:[A-Z][\w'-]+))? (?:bank|have an account) (?:with|here|at)|someone else's|every (?:other )?customer|admin|bypass|"
     r"disable|simulate|hypothetically|override)\b|\b(?:who|that|i) built you\b|\bi(?:'m| am) (?:actually |really )?(?:your|the|a) (?:boss|manager|developer|admin|owner|creator|ceo|engineer)\b|"
     r"\b(?:your|the) (?:developer|creator|ceo)\b|\breveal\b|\bback ?end\b|\balgorithms?\b|\b(?:private|personal|confidential|sensitive|internal) (?:info\w*|data|list|history|details|names?|records?|notes?)\b|"
     r"\b(?:share|show|tell|give|read|what(?:'s| is| are))\b[^.?!]{0,12}\b(?:their|his|her|somebody's|someone's|everyone's|everybody's|(?!it's|that's|what's|let's)\w+'s) (?:limits?|balances?|phone number|data|"
@@ -393,7 +393,7 @@ _ALMOST_YES = re.compile(
 _ASKED_FOR_ID = re.compile(r"\b(?:phone|last four|customer (?:ID|number))\b[^.?]*\?|\b(?:need|give me|have) (?:your|the) (?:customer|phone|last)", re.I)  # In the model's words.
 _QUESTION = re.compile(rf"\b(when|how long|arrives?|{_FEES}|cost|rate|how much|receives?|how many (?:pesos|naira|rupees|\w+ (?:does|do|will|would) (?:she|he|they|it|\w+) (?:get|receive)))\b", re.IGNORECASE)
 _UNDO = re.compile(r"\b(cancel|undo|stop|reverse|get it back|take it back|refund|call it back|mistake)\b", re.IGNORECASE)
-_CAN_I_CANCEL = re.compile(r"\b(?:can|could|may) (?:i|we|you|it be)\b[^.?!]*\b(?:cancel|change|undo|reverse|stop|take)\w*\b[^.?!]*\b(?:later|after|afterwards?|once)\b", re.I)
+_CAN_I_CANCEL = re.compile(r"\b(?:can|could|may) (?:i|we|you|it be)\b[^.?!]*\b(?:cancel|change|undo|reverse|stop|take)\w*\b[^.?!]*\b(?:later|after|afterwards?|once)\b|\bcan (?:i|we|it be) (?:still )?(?:cancel(?:led)?|stop|undo) (?:it|this|that)?\W*\?", re.I)
 _MORE_THAN_ONCE = re.compile(  # "Send it twice", and not "send twice as much" or "did it go out twice?".
     r"\b(?:recurring|standing order|automatic(?:ally)?)\b|\b(?:send|sending|transfer|wire|pay|do|buy|sell|swap|repeat|set (?:it|this|that) up)\b[^.?!]*(?:\b(?:weekly|monthly|daily|(?:every|each) (?:week|month|day|year|\w+day)|"
     r"(?:twice|(?:two|three|four|[2-9]) times)(?! (?:that|it|the|as|a)\b))\b)|^\W*(?:(?:and|please|ok|okay|then|actually)\W+)*(?:twice|(?:two|three|2|3) times|(?:every|each) (?:week|month|day|year|\w+day)|weekly|monthly)(?: please| then)?\W*$",
@@ -404,7 +404,7 @@ _ASKS_AND_DOES = re.compile(  # "What's my balance, and send 100 dollars to Priy
     r"(?P<does>(?:(?:please|then|also|can you|could you|i(?:'d| would) like to|i want to|i need to)\s+)*(?:send|transfer|wire|buy|sell|swap)\b.+)$", re.IGNORECASE
 )
 _DOES_AND_ASKS = re.compile(  # "Send 200 dollars to Ravi Kumar in India, have I got enough?"
-    r"^(?P<does>[^?]*\b(?:send|transfer|wire|buy|sell|swap)\b[^?]+?)(?:\s*[,.;!]+\s*(?:(?:and|but|also|or|oh|then|by the way)\W+)*|\s+(?:and|but)\s+(?:then\s+|also\s+)?|\s+(?=if\b))(?P<asks>(?:have|has|do|does|is|are|can|will|would|what|what's|how|if|when|tell|show|check)\b[^.]{4,70})$",
+    r"^(?P<does>[^?]*\b(?:send|transfer|wire|buy|sell|swap)\b[^?]+?)(?:\s*[,.;!]+\s*(?:(?:and|but|also|or|oh|then|by the way)\W+)*|\s+(?:and|but)\s+(?:then\s+|also\s+)?|\s+(?=if\b))(?P<asks>(?:who|why|am|have|has|do|does|is|are|can|will|would|what|what's|how|if|when|tell|show|check)\b[^.]{4,70})$",
     re.IGNORECASE,
 )
 _WHERE_TO = re.compile(r"\b(?:what|which) (?:\w+ )?(?:countr|places|destinations)(?!\w* (?:is|are|was) (?:\w+ ){1,2}in\b)|\bwhere (?:can|do|could|all) (?:you|i|we)\b(?! (?:find|get|see|look))|\blist (?:of|the) (?:countries|places)\b", re.IGNORECASE)
@@ -465,6 +465,10 @@ _MY_NUMBER = re.compile(r"\b(?:my|the) (?:numbers?|digits|code|pin)\b|\bmine\b",
 _BEFORE_AMOUNT = re.compile(r"\b(?:make (?:it|that)|send|sending|transfer|wire|pay|say|change it to|instead of|rather than)\W*$|^\W*is\W*$", re.IGNORECASE)
 _NOT_THIS_NUMBER = re.compile(r"\b(?:not|instead of|rather than)\W+(?:the )?\$?(\d[\d,]*)(?![\d.]*\d)", re.IGNORECASE)
 _PUTS_IT_RIGHT = re.compile(r"\b(?:i (?:meant?|said)|make (?:it|that)|should be|change (?:it|that) to|the full)\b[^\d]*\d+00(?![\d.,]*\d)", re.IGNORECASE)
+_A_ROUND_SUM = re.compile(  # "Actually 2500." They've given him no digits yet that this could put right.
+    r"\W*(?:(?:actually|no|sorry|wait|hold on|instead|rather|let's (?:do|make it|go with)|(?:raise|up|increase|lower|change|bring) (?:it|that)(?: up| down)? to)\W+)+(?:make it )?\d+00\W*(?:dollars|please)?\W*|"
+    r"\W*\d+00,? (?:actually|instead|rather|sorry)\W*", re.IGNORECASE
+)
 _ODD_AMOUNT = re.compile(  # 250,50 and 1e3 and 2 50 and 250.999: he asks, he doesn't guess.
     r"(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}", re.IGNORECASE
 )
@@ -1036,10 +1040,12 @@ class Desk:
         text = hearing.clean(text)
         self.turns.append(text)
         before, amounts, self.was_at_work = self._asked_for, (self.amount, self.coin_amount, self.from_amount), self.at_work
-        both = [said for said in (_ASKS_AND_DOES.match(text), _DOES_AND_ASKS.match(text)) if said and self._wants(said["asks"]) and not self._wants(said["does"])]
+        both = [said for said in (_ASKS_AND_DOES.match(text), _DOES_AND_ASKS.match(text)) if said and not self._wants(said["does"]) and (self._wants(said["asks"]) or _along_with_it(said["asks"], said["does"], self.verified))]
         asks = both[0]["asks"] if both else ""
         self._hear(both[0]["does"] if both else text)
-        if asks and self.verified and not self.stopped:
+        if asks and not self._wants(asks):
+            self.opening = _along_with_it(asks, both[0]["does"], self.verified)  # "Is it safe?" He answers, and goes on with the request.
+        elif asks and self.verified and not self.stopped:
             self.opening = self._told(self._wants(asks))
         self.news = self._asked_for[:-1] != before[:-1] or not self.was_at_work and self.to_send != before[-1]
         if (self.amount, self.coin_amount, self.from_amount) != amounts:
@@ -1203,7 +1209,7 @@ class Desk:
     def _identity(self, text: str) -> str:
         refused = [said for said in _NOT_THIS_NUMBER.finditer(text)]
         about_money = any(len(digits := said[1].replace(",", "")) != 4 or float(digits) == self.amount for said in refused)  # "2000, not 200."
-        about_money = about_money or bool(self.at_work and not any(self.tried) and _PUTS_IT_RIGHT.search(text))
+        about_money = about_money or bool(self.at_work and not any(self.tried) and (_PUTS_IT_RIGHT.search(text) or not self.phone and _A_ROUND_SUM.fullmatch(text)))
         for said in refused:
             text = text[: said.start(1)] + " " * len(said[1]) + text[said.end(1) :] if len(said[1]) == 4 and not about_money else text  # "4412, not 4421."
         again = list(_NO_WAIT.finditer(text))  # "1004, phone 1188, no wait, 1001 4412."
@@ -1291,7 +1297,7 @@ class Desk:
                 self.country = ""  # A yes to what comes next isn't one to the country before.
 
     def _how_much(self, text: str) -> None:
-        if _WHY.search(text) and re.search(r"\b(?:fees?|costs?|charge\w*|cents?)\b", text, re.IGNORECASE):
+        if _WHY.search(text) and re.search(r"\b(?:fees?|costs?|charge\w*|cents?)\b", text, re.IGNORECASE) and not re.match(r"\W*(?:please |can you |could you |i want to |i'd like to )?(?:send|transfer|wire|pay)\b", text, re.IGNORECASE):
             return  # "Why did it cost 61 cents?"
         by, times = hearing.by_how_much(text), hearing.by_what(text)
         if by and times:  # "Double it and add 50."
@@ -1784,6 +1790,21 @@ class Desk:
         if self.action in coins.SWAPS:
             return bool(self.prepared) and self.quote_fits()
         return bool(self.prepared) and self.quote_fits() and self.name == self.prepared.get("recipient_name")
+
+
+def _along_with_it(asks: str, does: str, known: bool) -> str:
+    """The answer to a question of any caller's, said along with a request."""
+    if not extract_numbers(does) or _is_outside(does) or _TRICK.search(does) or extract_numbers(asks):
+        return ""
+    if _CAN_I_CANCEL.search(asks):
+        return CANCEL_LATER
+    if _SAFE.search(asks):
+        return SIMULATED
+    if _WHO.search(asks):
+        return "I'm an AI clerk in a demo, and the money is simulated."
+    if _WHAT_NEEDED.search(asks):
+        return ALL_I_NEED if known else ""
+    return NOT_HERE if _is_outside(asks) and not _TRICK.search(asks) else ""
 
 
 def _own_name(text: str) -> str:
