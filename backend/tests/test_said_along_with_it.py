@@ -146,6 +146,17 @@ def test_the_number_of_a_payment(line):
     assert "PAY-24018 is in transit" in said, said
 
 
+@pytest.mark.parametrize("line", ["24018", "twenty-four oh eighteen", "two four oh one eight", "number 24018, please"])
+def test_only_the_number_of_a_payment(line):
+    """Before the ID it was a request for 24,018 dollars, and he got stuck on it."""
+    assert "PAY-24018 is in transit" in _said(ID, line)[-1]
+    said = _said(line, ID)
+    assert "look that up" in said[0] and "PAY-24018 is in transit" in said[1], said
+    said = _said("send 200 dollars to Priya Shah in India", line, ID, "yes")
+    assert "PAY-24018 is in transit" in said[2] and "Shall I go on with the transfer?" in said[2] and "send $200 to Priya Shah in India" in said[3], said
+    assert "over the limit" in _said(ID, "send money to Priya Shah in India", "24018")[-1]
+
+
 def test_what_they_have_just_sent():
     said = _said(ID, ASKED, "yes", "was that 200 or 300?")[-1]
     assert "200 dollars to Priya Shah" in said, said

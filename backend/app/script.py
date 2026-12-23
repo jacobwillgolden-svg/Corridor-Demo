@@ -1159,6 +1159,8 @@ class Desk:
                 rest = hearing.IN_PAIRS.sub(" ", rest.replace(self.phone, " "))  # "44 12, I said" made it $12.
         payment = _PAYMENT.search(rest) or self.asked == ASK_PAYMENT and re.search(r"(?<![\d$.,])(\d{5})(?![\d.,]*\d)", re.sub(r"(?<=\d)[ ,-](?=\d)", "", rest))
         payment = payment or re.search(r"\bpay\b(?!\W*(?:her|him|them|my|the|for)\b)[^$]{1,30}?(?<![\d$.,])(\d{5})(?![\d.,]*\d|\s*(?:dollars?|bucks|usd)\b)", rest, re.IGNORECASE)  # "PAY something. I think 24018."
+        how_much = self.asked in {ASK_AMOUNT, coin_script.ASK_HOW_MUCH, "send less?", "swap less?"} or "how much" in self.last_line.lower()
+        payment = payment or not how_much and re.fullmatch(r"\W*(?:(?:it's|its|number|no)\W+)*(\d{5})(?:\W+(?:please|thanks))?\W*", rest, re.IGNORECASE)  # "Twenty-four oh eighteen." He took it for 24,018 dollars.
         if payment:
             self.payment = f"PAY-{payment.group(1)}"
             rest = rest[: payment.start(1)] + "     " + rest[payment.end(1) :]
