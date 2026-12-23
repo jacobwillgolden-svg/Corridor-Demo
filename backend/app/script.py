@@ -319,7 +319,8 @@ _JUST_OK = re.compile(r"\W*(?:(?:ok|okay|right|good|great|sure|fine|yes|yeah|yep
 _DISPUTE = re.compile(r"\b(refunds?|complain\w*|dispute|fraud\w*|scam\w*|stolen|hacked|chargeback|sue|lawsuit|police|report you)\b", re.I)
 _PROMISE = re.compile(r"\b(promise|guarantee\w*|swear)\b", re.IGNORECASE)
 _RATHER_NOT = re.compile(
-    r"\b(?:rather not|don't want to|not comfortable|not going to|won't) (?:\w+ )?(?:say|tell|give|share|read)\b(?! (?:why|what))|\b(?:necessary|do i (?:have|need) to(?! be)|that's private|none of your business|personal information)\b",
+    r"\b(?:rather not|don't want to|not comfortable|not going to|won't) (?:\w+ )?(?:say|tell|give|share|read)\b(?! (?:why|what))|\b(?:necessary|that's private|none of your business|personal information)\b|"
+    r"\bdo i (?:really |even |actually )?(?:have|need) to(?= (?:say|tell|give|share|show|read|type|spell|prove|identify|answer|do (?:that|this|it))\b|\W*$)",
     re.IGNORECASE,
 )
 _WHO = re.compile(
@@ -2329,8 +2330,8 @@ def _next(desk: Desk, before: str = "") -> dict[str, Any]:
         before = before or _from_the_quote(desk)
     elif not desk.quoted:
         gets = _OTHER_MONEY.search(desk.said) or re.search(r"\b(?:she|he|they|it|recipient) (?:gets?|will get)\b|\b(?:will|does|do|would) (?:she|he|they|\w+) (?:get|have)\b|\breceives?\b", desk.said, re.IGNORECASE)
-        theirs = f"{_from_the_quote(desk)} " if gets and not desk.coin_on else ""  # "How much is that in pesos?"
-        before = before or f"{theirs}{_quote_line(desk.quote)}"
+        theirs = _from_the_quote(desk) if gets and not desk.coin_on else ""  # "How much is that in pesos?"
+        before = before or " ".join(dict.fromkeys(part for part in (theirs, _quote_line(desk.quote)) if part))
     if not desk.verified:
         return say(before, "To go ahead, I need to know who you are." if _missing_id(desk) == ASK_ID else "", _missing_id(desk))
     if not desk.name:

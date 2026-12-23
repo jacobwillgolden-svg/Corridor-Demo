@@ -210,7 +210,7 @@ class PreparedTransfer:
 _FEES = r"(?<!school )(?<!tuition )(?<!university )(?<!college )(?<!hospital )(?<!visa )(?<!exam )(?<!legal )fees?"  # Those are what the money is for.
 _ASKS_PRICE = re.compile(
     rf"\b(?:{_FEES}|costs?|charges?|(?<!interest )rates?|prices?|quotes?|commission|expensive|how (?:long|fast|soon|quick\w*))\b|"
-    r"\bhow much (?:is|does|do|would|will|are|(?:she|he|they|it) (?:gets?|receives?))\b(?! i\b)",
+    r"\bhow much (?:is|does|do|would|will|are|(?:she|he|they|it) (?:gets?|receives?))\b(?! i\b)|\b(?:what|how much) (?:do|would|will) (?:i|we) (?:have to |need to )?pay\b",
     re.IGNORECASE,
 )
 _ASKS_FOR_IT = re.compile(r"\b(?:send|transfer|wire|pay|give|move|swap|buy|sell|convert|exchange|trade)\w*\b", re.IGNORECASE)

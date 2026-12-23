@@ -134,6 +134,21 @@ def test_another_amount_after_a_look_up_goes_on(line):
     assert "nothing moves" in last(ID, "send 200 to Panama for Maria Gonzalez", "where is PAY-24018?", "no")
 
 
+@pytest.mark.parametrize("line", [
+    "Did I mention I want to send 250 dollars to Maria Gonzalez in Panama?", "What do I have to pay to send 250 dollars to Maria Gonzalez in Panama?", "How much do I pay for 250 dollars to Maria Gonzalez in Panama?",
+    "Have you got a minute? I want to send 250 dollars to Maria Gonzalez in Panama", "Can I have my 250 dollars sent to Maria Gonzalez in Panama?",
+])
+def test_these_ask_for_a_new_transfer(line):
+    assert "250 dollars" in last(line) and READ_BACK in last(line, ID)
+
+
+@pytest.mark.parametrize("line", ["What do I have to pay to send 250 dollars to Panama?", "What would I have to pay for 250 dollars to Panama?", "How much do I pay for 250 dollars to Panama?", "How much would Maria have in the end, if I send 250 dollars to Panama?"])
+def test_what_they_have_to_pay_is_the_fee(line):
+    """"Do I have to" was heard as not wanting to give the ID."""
+    assert last(line).count("the fee is $2.40") == 1
+    assert last("Do I have to give you my ID?") == WHY_AN_ID != last("Do I have to pay a fee?")
+
+
 @pytest.mark.parametrize("line", ["I owe you one", "What do I owe you?", "I owe it to my brother", "She needs 250 dollars", "Nobody needs 250 dollars"])
 def test_and_no_name_is_made_of_the_rest(line):
     assert "to " not in last(line).split("May I have")[0].replace("to hear", "")
