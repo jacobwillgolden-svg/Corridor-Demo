@@ -28,7 +28,9 @@ _DIGIT = (
     r"(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
     r"seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|double|\d)"
 )
-_SPOKEN_DIGITS = re.compile(rf"\b{_DIGIT}(?:[\s,-]+{_DIGIT}){{2,}}\b(?![\s-]*(?:hundred|thousand|dollars?|bucks|cents?))", re.IGNORECASE)
+_SPOKEN_DIGITS = re.compile(  # Never cut between "ninety" and "nine".
+    rf"\b{_DIGIT}(?:[\s,-]+{_DIGIT}){{2,}}\b(?![\s-]*(?:hundred|thousand|dollars?|bucks|cents?))(?!(?<=ty)[\s-]+(?:one|two|three|four|five|six|seven|eight|nine)\b)", re.IGNORECASE
+)
 # "Take it from my account, 2500 dollars" names no customer.
 _CUSTOMER = re.compile(
     r"(?:(?:\bcust(?:omer)?\b|\bid\b)[^\d$]{0,30}?|\bc[\s-]*(?=\d))(?<!\bsince )(\d{4})(?!\d)(?!\s*(?:dollars?|bucks|usd[ct]?)\b)|"

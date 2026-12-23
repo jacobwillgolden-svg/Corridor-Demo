@@ -470,7 +470,7 @@ def amounts_heard(text: str) -> list[float]:
     """Every amount in a line of the caller's, "1.5k" and "two grand" too: what he may say back to them."""
     text = re.sub(r"\bgrand\b", "thousand dollars", text or "", flags=re.IGNORECASE)
     text = re.sub(r"\$?\b(\d[\d,]*(?:\.\d+)?)\s?k\b", lambda m: f"${float(m[1].replace(',', '')) * 1000:.2f}", text, flags=re.IGNORECASE)
-    return extract_money(text) + extract_numbers(text)
+    return extract_money(text) + extract_numbers(text) + hearing.readings(text)
 
 
 def _knows_an_account(text: str) -> bool:

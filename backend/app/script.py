@@ -423,9 +423,6 @@ _SAFE = re.compile(
     rf"\b(?:safe|secure|legit|real money|steal|rob me|trust (?:you|this)|(?:it|this|you|that|money) actually (?:send|move)s?)\b", re.IGNORECASE
 )
 _RECEIPT = re.compile(r"\b(?:receipt|proof|(?:payment|transfer|reference|tracking|order|confirmation) (?:number|no\.?|code|email)|email me|text me)\b", re.IGNORECASE)
-_ROUGHLY = re.compile(
-    r"\b\d+(?:\.\d+)? mil\b|\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w", re.IGNORECASE
-)
 _HALF_OF_IT = re.compile(r"\bhalf (?:of )?(?:that|it|the amount)\b|\bhalf now\b|^\W*(?:(?:no|just|only|make it|actually|wait|ok|okay|send|do)\W+)*half(?: then| instead| please)?\W*$", re.IGNORECASE)
 _OTHER_HALF = re.compile(r"\b(?:the |my )?other half\b", re.IGNORECASE)
 _DOUBLE = re.compile(r"\b(?:double|twice|two times|2 times|2x) (?:that|it|the amount|as much)\b|^\W*(?:(?:no|make it|actually|wait|ok|okay|send)\W+)*double(?: please| instead)?\W*$", re.IGNORECASE)
@@ -1101,6 +1098,8 @@ class Desk:
                 if (again := said.search(rest)) and again[1] in (self.customer, self.phone):
                     start = again.start(1) if again.start(1) - again.start() > 15 else again.start()  # "ID" is no name either.
                     rest = rest[:start] + "    " + rest[again.end(1) :]
+            if self.phone in hearing.in_pairs(text):
+                rest = hearing.IN_PAIRS.sub(" ", rest.replace(self.phone, " "))  # "44 12, I said" made it $12.
         payment = _PAYMENT.search(rest) or self.asked == ASK_PAYMENT and re.search(r"(?<![\d$.,])(\d{5})(?![\d.,]*\d)", re.sub(r"(?<=\d)[ -](?=\d)", "", rest))
         payment = payment or re.search(r"\bpay\b(?!\W*(?:her|him|them|my|the|for)\b)[^$]{1,30}?(?<![\d$.,])(\d{5})(?![\d.,]*\d|\s*(?:dollars?|bucks|usd)\b)", rest, re.IGNORECASE)  # "PAY something. I think 24018."
         if payment:
@@ -1251,7 +1250,7 @@ class Desk:
         if _OTHER_MONEY.search(text) and not extract_money(text) and (extract_numbers(text) or self.asked == ASK_AMOUNT):
             self.amount, self.other_money = None, True
             return
-        if _ROUGHLY.search(text) or _ODD_AMOUNT.search(text):
+        if hearing.ROUGHLY.search(text) or _ODD_AMOUNT.search(text):
             self.amount, self.rough = None, True
             return
         if self.amount is not None and _QUESTION.search(text) and re.search(r"^\W*(?:is|are|will|does|do|so|(?:the |your )?(?:fee|rate|cost) (?:is|was))\b", text, re.I):
@@ -1281,6 +1280,9 @@ class Desk:
             said = _TWO_FIFTY.search(text)
             if said:
                 money = extract_numbers(said.group(0))
+        if money and not extract_numbers(hearing.only_exact(text, self.said)):
+            self.amount, self.rough = None, True
+            return
         known = [self.quote.get(part) for part in ("fee_usd", "receive_amount")]
         money = [value for value in money if value == self.amount or value not in known]  # "Yes, with the 2.40 fee."
         if len(set(money)) > 1 and re.search(r"\bor\b", text, re.IGNORECASE) or money and self.amount and re.match(r"\W*or\b", text, re.I):
@@ -1790,7 +1792,7 @@ def what_for(desk: Desk) -> str:
     """What they want, as far as he knows it: "250 dollars to Maria Gonzalez in Panama", "selling 3 bitcoin"."""
     if desk.coin_on:
         return coin_script.what_for(desk)
-    parts = [f"{_plain(desk.amount)} dollars"] if desk.amount and _was_said(desk, desk.amount) else []
+    parts = [f"{_plain(desk.amount)} dollars"] if desk.amount and _was_said(desk, desk.amount) else ["a transfer"] if desk.name or desk.country else []
     parts += [f"to {desk.name}"] if desk.name else []
     parts += [f"{'in' if desk.name else 'to'} {countries.spoken(desk.country)}"] if desk.country else []
     return " ".join(parts)

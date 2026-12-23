@@ -2,10 +2,11 @@
 
 import pytest
 
+from app.calls import register_call
 from app.config import OVER_LIMIT
 from app.hearing import by_how_much, clean
 from app.numbers import extract_numbers
-from app.script import BOTH_AGAIN, NOT_TOO_MUCH
+from app.script import BOTH_AGAIN, EXACT, NOT_TOO_MUCH
 from tests.test_corrections import _call
 
 ID = "CUST-1001, 4412"
@@ -33,9 +34,82 @@ def test_coins_as_they_are_written(written, coin):
     assert _said(f"I want to send {written} to Priya Shah")[-1].startswith(f"Got it, {coin} to Priya Shah.")
 
 
-@pytest.mark.parametrize("line", ["CUST-1001, 4412", "my phone is 917 555 4412", "44 12", "one zero zero one", "send 250 dollars", "Send 3 100 dollar payments", "PAY-24018"])
+# "Forty dollars fifty cents" was read back as 50 cents, "one point two thousand" as $1.20, "one oh five" as $6 and "two hundred and 50 dollars" as $50.
+@pytest.mark.parametrize("spoken, amount", [
+    ("forty dollars fifty cents", "40.50"), ("40 dollars 50 cents", "40.50"), ("40 dollars 50", "40.50"), ("forty dollars 50", "40.50"), ("forty dollars fifty", "40.50"), ("99 dollars 99", "99.99"), ("a dollar fifty", "1.50"),
+    ("a dollar and fifty cents", "1.50"), ("a buck fifty", "1.50"), ("1,250 dollars 75 cents", "1,250.75"), ("forty and a half dollars", "40.50"), ("two dollars five cents", "2.05"),
+    ("one oh five dollars", "105"), ("one oh five", "105"), ("one-oh-five", "105"), ("1 oh 5 dollars", "105"), ("one zero five dollars", "105"), ("nine-oh-two dollars", "902"),
+    ("one point two thousand dollars", "1,200"), ("one-point-five thousand", "1,500"), ("two point five k", "2,500"), ("one point two five thousand", "1,250"), ("1 point 5 thousand", "1,500"), ("two k", "2,000"), ("two and a half k", "2,500"),
+    ("a grand and a half", "1,500"), ("a thousand and a half", "1,500"), ("two five hundred dollars", "2,500"), ("two five hundred", "2,500"), ("a hundred 50 dollars", "150"), ("a hundred 50", "150"), ("1 hundred 50 dollars", "150"),
+    ("two hundred and 50 dollars", "250"), ("two thousand 500 dollars", "2,500"), ("a thousand and 50", "1,050"), ("2'500 dollars", "2,500"), ("2\u2019500", "2,500"),
+])
+@pytest.mark.parametrize("turns", [("Send {} to Priya Shah in India",), ("I want to send money to Priya Shah in India", "{}"), ("Send 60 dollars to Priya Shah in India", "No, make it {}")])
+def test_dollars_as_they_are_spoken(turns, spoken, amount):
+    said, sent = _call(*(turn.format(spoken) for turn in turns))
+    assert f"send ${amount} to Priya Shah" in said[-1] and not sent, said
+
+
+def test_a_coin_as_it_is_spoken():
+    assert _said("I want to send one point two thousand USDC to Priya Shah")[-1].startswith("Got it, 1,200 USDC to Priya Shah.")
+    assert _said("I want to send 1 point 5 bitcoin to Priya Shah")[-1].startswith("Got it, 1.5 bitcoin to Priya Shah.")
+
+
+@pytest.mark.parametrize("line", [
+    "CUST-1001, 4412", "my phone is 917 555 4412", "44 12", "one zero zero one", "send 250 dollars", "Send 3 100 dollar payments", "PAY-24018", "CUST one oh oh one", "four four one two", "seven oh four two", "PAY two four oh one eight",
+    "nine one seven five five five oh one two three", "I sent two hundred 10 minutes ago", "send 200 dollars 10 times", "send 200 dollars 44 12", "a hundred, 50 of it for Ada", "send 200 dollars and 50 to Ada", "it's Erik with one k", "an hour and a half",
+    "just one two hundred dollar payment", "200 dollars 15 minutes ago", "a hundred 20 dollar bills",
+])
 def test_other_numbers_stay_as_they_are(line):
     assert clean(line) == line
+
+
+@pytest.mark.parametrize("turns", [("CUST one oh oh one, four four one two",), ("one double oh one", "four four one two"), ("Send one oh five dollars to Priya Shah in India", "one oh oh one", "forty four twelve"), ("Send 40 dollars 50 to Priya Shah in India", "1001", "44 12")])
+def test_the_two_numbers_are_still_heard(turns):
+    assert _said(*turns)[-1].startswith("Thank you.")
+
+
+# "Twelve fifty" is $12.50 or $1,250, and he added it up to $62. A couple hundred dollars of bitcoin were $100.
+@pytest.mark.parametrize("unclear", ["twelve fifty", "twelve fifty dollars", "ten fifty", "forty fifty dollars", "nineteen ninety-nine", "nineteen ninety nine dollars", "ninety-nine ninety-nine", "twenty twenty", "12 fifty", "12 50", "a couple hundred dollars"])
+@pytest.mark.parametrize("turns", [
+    ("Send {} to Priya Shah in India",), ("I want to send money to Priya Shah in India", "{}"), ("Send 60 dollars to Priya Shah in India", "No, make it {}"), ("buy {} of bitcoin",), ("buy 100 dollars of bitcoin", "make it {}"),
+])
+def test_he_asks_when_an_amount_is_unclear(turns, unclear):
+    said, sent = _call(*(turn.format(unclear) for turn in turns))
+    assert EXACT in said[-1] and not sent, said
+
+
+@pytest.mark.parametrize("line", ["sell twelve fifty USDC", "send ten fifty USDT to Ada Obi", "sell a couple hundred USDC"])
+def test_and_when_an_amount_of_a_coin_is(line):
+    assert EXACT in _call(line)[0][-1]
+
+
+@pytest.mark.parametrize("line, fine", [("Is that $12.50, or $1,250?", True), ("Is that 1,250 dollars?", True), ("Is that 900 dollars?", False)])
+def test_the_live_model_may_ask_which_of_the_two(line, fine):
+    state = register_call(f"which-of-the-two-{line}")
+    state.record_caller("Send twelve fifty to Priya Shah in India")
+    state.guard.new_turn()
+    stopped = state.guard.say(line)[1] or state.guard.end()[1]
+    assert (stopped is None) == fine, stopped
+
+
+@pytest.mark.parametrize("full, amount", [("twelve hundred and fifty", "1,250"), ("one thousand two hundred fifty", "1,250"), ("twelve dollars fifty", "12.50"), ("1250", "1,250"), ("12.50", "12.50")])
+def test_then_he_takes_it_in_full(full, amount):
+    assert f"send ${amount} to Priya Shah" in _call("Send twelve fifty to Priya Shah in India", full)[0][-1]
+
+
+@pytest.mark.parametrize("turns, amount", [
+    (("Send 50 dollars to Priya Shah in India", "CUST-1001, forty-four twelve"), 50), (("Send 50 dollars to Priya Shah in India", "ten oh one, forty-four twelve"), 50), (("Send 50 dollars to Priya Shah in India", "1001", "44 12"), 50),
+    (("Send 50 dollars to Priya Shah in India", ID, "forty-four twelve"), 50), (("Send 50 dollars to Priya Shah in India", ID, "44 12, I said"), 50), (("CUST-1001, forty-four twelve, send 80 dollars to Priya Shah in India",), 80),
+])
+def test_the_phone_digits_in_pairs_are_no_amount(turns, amount):
+    assert f"send ${amount} to Priya Shah" in _said(*turns)[-1]
+
+
+@pytest.mark.parametrize("line, wanted", [("I want to send money to Priya Shah in India", "a transfer to Priya Shah in India"), ("Send money to India", "a transfer to India"), ("I need to pay Priya Shah", "a transfer to Priya Shah"),
+                                          ("send a couple hundred dollars to Priya Shah in India", "a transfer to Priya Shah in India")])
+def test_a_request_without_an_amount_is_said_back_in_words(line, wanted):
+    """"Got it, to India.\""""
+    assert _said(line)[-1].startswith(f"Got it, {wanted}. ")
 
 
 def test_a_mil_is_a_thousand_or_a_million():

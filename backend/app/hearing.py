@@ -64,6 +64,23 @@ _FIGURE_SCALE = re.compile(rf"(?<![\d.,])(\d+(?:\.\d+)?)[\s-]?({_SCALES})\b", re
 _AND_THE_REST = re.compile(r"(?<![\d.,])(\d{1,3})[\s-]thousand(?: and)? (\d{1,3})(?![\d.,]*\d)(?!\s*(?:hundred|thousand)\b)", re.IGNORECASE)  # "6 thousand 500".
 _FIGURE_TENS = re.compile(rf"(?<![\d.,])([1-9]) (?=(?:{'|'.join(_TENS)})\b)", re.IGNORECASE)  # "2 fifty".
 _FRACTION = re.compile(r"(?<![\d/])(?:(\d+)[ -])?([1-9])/([1-9]0?)(?= ?(?:an? )?(?:bitcoins?|btc|ether|eth)\b)", re.IGNORECASE)
+_DIGIT = "|".join(_UNITS[1:10])
+_SAID = "|".join([*_UNITS[1:], *_TENS, "hundred", "thousand"])
+_WORDS = rf"(?:{_SAID})(?:(?:[\s-]| and )(?:{_SAID})){{0,8}}"
+_IN_BILLS = r"(?!\s*dollar (?:payments?|transfers?|bills?|gifts?)\b)"
+_NOTHING_COUNTED = rf"\b(?![\d.,:/%-]*\d)(?!\s*(?:\d|%|(?:{_SAID}|k|cents?|percent|times|(?:minute|min|hour|day|week|month|year)s?|of (?:it|that|them|those|which)|each|more|less)\b)){_IN_BILLS}"
+_APOSTROPHES = re.compile(r"(?<![\d.,])\d{1,3}(?:['’]\d{3})+(?!\d)")  # "2'500".
+_SAID_K = re.compile(rf"(?<!with )(?<![\w-])({_WORDS}|half)[\s-]k\b(?=\s*(?:{_OF_MONEY}|(?:to|for|from|in|into|please)\b|[.,!?]|$))", re.IGNORECASE)  # "Two k", but not "Erik with one k".
+_FIGURE_POINT = re.compile(r"(?<![\w.,-])(\d+) point (\d+)\b", re.IGNORECASE)
+_SAID_POINT = re.compile(rf"(?<![\w-])({_WORDS})[\s-]point[\s-]({_WORDS})(?=[\s-](?:{_SCALES})\b)", re.IGNORECASE)  # "One point two thousand".
+_READ_OUT = re.compile(rf"(?<![\w.,-])(?:oh|zero|{_DIGIT}|\d)(?:[\s-](?:oh|zero|{_DIGIT}|\d)\b)+(?!\s*(?:hundred|thousand)\b)", re.IGNORECASE)  # "One oh five", and longer ones, which are left alone.
+_AND_A_HALF = re.compile(rf"(?<![\w.,-])(?:(?:an?|one|1) (thousand|grand|million) and a half\b|({_WORDS}|\d+) and a half(?= (?:dollars?|bucks?|to)\b|\W*$))", re.IGNORECASE)
+_THOUSAND_FIRST = re.compile(rf"(?<![\w-])(?<!hundred )(?<!thousand )({_DIGIT})[\s-]({_DIGIT})[\s-]hundred\b{_IN_BILLS}", re.IGNORECASE)  # "Two five hundred".
+_AND_A_FIGURE = re.compile(rf"(?<![\w-])((?:(?:an?|{_SAID})(?:[\s-]| and )){{1,6}}?(hundred|thousand))(?: and)?[\s-](\d{{1,3}}){_NOTHING_COUNTED}", re.IGNORECASE)  # "Two hundred and 50".
+_WITH_CENTS = re.compile(
+    rf"(?<![\w.,-])\$?((?:an? )?(?:\d[\d,]*|{_WORDS})|an?) (?:dollars?|bucks?)(?:,?(?: and)? (\d\d?|{_WORDS}) cents?\b"  # "Forty dollars fifty cents".
+    rf"| (\d\d|(?:{'|'.join(_UNITS[10:])}|{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?){_NOTHING_COUNTED}(?!\s*(?:dollar|buck)))", re.IGNORECASE,  # "40 dollars 50".
+)
 
 
 def _spoken(number: int) -> str:
@@ -74,8 +91,14 @@ def _spoken(number: int) -> str:
     return " ".join([_UNITS[number // 100], "hundred", *([_spoken(number % 100)] if number % 100 else [])])
 
 
+def _worth(said: str) -> float:
+    """"1,250", "forty", "a hundred" or "a"."""
+    return (extract_numbers(said.replace("-", " ")) or [1.0])[0]
+
+
 def _in_one_number(text: str) -> str:
-    """"6 thousand dollars" was a thousand, and "1,5 bitcoin" fifteen. How an amount is written depends on who types it, or on what heard it."""
+    """"6 thousand dollars" was a thousand, "1,5 bitcoin" fifteen and "forty dollars fifty cents" half a dollar. How an amount is written depends on
+    who types it, or on what heard it."""
 
     def scaled(match: re.Match[str]) -> str:
         number, scale = match[1], match[2].lower()
@@ -89,12 +112,60 @@ def _in_one_number(text: str) -> str:
         share = {"half": 0.5, "three quarters": 0.75}.get((match[1] or "").lower(), 0.25) if match[1] else 0.5 + (int(match[2]) if match[2].isdigit() else _UNITS.index(match[2].lower()))
         return f"{round(share * _SCALE[scale])}{' dollars' if scale == 'grand' else ''}"
 
+    def read_out(match: re.Match[str]) -> str:
+        first, *middle, last = re.split(r"[\s-]", match[0].lower())
+        if middle not in (["oh"], ["zero"]) or {first, last} & {"oh", "zero"}:
+            return match[0]  # An ID, or a phone number.
+        return str(int(_worth(first)) * 100 + int(_worth(last)))
+
+    def and_a_half(match: re.Match[str]) -> str:
+        if not match[1]:
+            return f"{_worth(match[2]) + 0.5}"
+        return f"{_SCALE[match[1].lower()] * 3 // 2}{' dollars' if match[1].lower() == 'grand' else ''}"
+
+    def and_a_figure(match: re.Match[str]) -> str:
+        return str(int(_worth(match[1])) + int(match[3])) if int(match[3]) < _SCALE[match[2].lower()] else match[0]
+
+    def with_cents(match: re.Match[str]) -> str:
+        cents = _worth(match[2] or match[3])
+        return f"{_worth(match[1]) + cents / 100:.2f} dollars" if cents < 100 else match[0]
+
+    text = _APOSTROPHES.sub(lambda match: re.sub("['’]", ",", match[0]), text)
+    text = _FIGURE_POINT.sub(r"\1.\2", _SAID_K.sub(r"\1 thousand", text))
+    text = _SAID_POINT.sub(lambda match: f"{_worth(f'{match[1]} point {match[2]}'):g}", text)
+    text = _AND_A_HALF.sub(and_a_half, _READ_OUT.sub(read_out, text))
     text = _COMMA_FOR_POINT.sub(r"\1.\2", text)
     text = _POINT_FOR_COMMA.sub(lambda match: match[1] + match[2].replace(".", ","), text)
     text = _IN_GROUPS.sub(lambda match: match[1] + match[2].replace(" ", ","), text)
     text = _FRACTION.sub(lambda match: f"{int(match[1] or 0) + int(match[2]) / int(match[3]):.4f}".rstrip("0"), text)
     text = _AND_THE_REST.sub(lambda match: str(int(match[1]) * 1000 + int(match[2])), _PARTS_OF.sub(part, text))
-    return _FIGURE_TENS.sub(lambda match: f"{_UNITS[int(match[1])]} ", _FIGURE_SCALE.sub(scaled, text))
+    text = _FIGURE_TENS.sub(lambda match: f"{_UNITS[int(match[1])]} ", _FIGURE_SCALE.sub(scaled, text))
+    return _WITH_CENTS.sub(with_cents, _AND_A_FIGURE.sub(and_a_figure, _THOUSAND_FIRST.sub(r"\1 thousand \2 hundred", text)))
+
+
+# No exact amount, so he asks. "A couple hundred", or "twelve fifty": is that $12.50 or $1,250? He had added it up, to $62.
+ROUGHLY = re.compile(
+    r"\b\d+(?:\.\d+)? mil\b|\b(?:couple|few|several|some)(?: of)? (?:hundreds?|thousands?|bucks|dollars|grand)\b|\b(?:hundreds|thousands) of\b|\bbetween \$?[\w,.]+(?: \w+)? and \$?\w", re.IGNORECASE
+)
+_TWO_DIGITS = rf"(?:{'|'.join(_UNITS[10:])}|(?:{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?|[1-9]\d)"
+IN_PAIRS = re.compile(rf"(?<![\w.,$-])(?<!hundred )(?<!thousand )(?<!point )({_TWO_DIGITS})[\s-]({_TWO_DIGITS})(?![\w-]){_NOTHING_COUNTED}", re.IGNORECASE)
+
+
+def in_pairs(said: str) -> list[str]:
+    """"Forty-four twelve" as the four digits it may stand for."""
+    return [f"{_worth(pair[1]):.0f}{_worth(pair[2]):.0f}" for pair in IN_PAIRS.finditer(said)]
+
+
+def readings(said: str) -> list[float]:
+    """"Is that $12.50, or $1,250?", he may ask."""
+    return [float(digits) / by for digits in in_pairs(said) for by in (1, 100)]
+
+
+def only_exact(text: str, said: str) -> str:
+    """Without the amounts that aren't. `said`: the whole line, where a pair hasn't been written out as four digits yet."""
+    for digits in in_pairs(said):
+        text = re.sub(rf"(?<![\d.,]){digits}(?![\d.,]*\d)", " ", text)
+    return IN_PAIRS.sub(" ", ROUGHLY.sub(" ", text))
 
 
 _LETTERS = {"USA", "USD", "ACH", "BTC", "ETH", "USDT", "USDC", "CUST", "PAY", "SOS", "ATM", "PIN", "IRS", "FBI", "UAE"}  # They stay as they are.

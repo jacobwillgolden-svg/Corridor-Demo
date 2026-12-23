@@ -58,6 +58,10 @@ def hear(desk: Desk, text: str) -> None:
             text = f"swap {text}"
     if desk.asked == ASK_COIN and not coins.which(text) and (nth := re.fullmatch(r"\W*(?:the )?(first|second|third|fourth|last)(?: one| of (?:them|those))?(?:,? please)?\W*", text, re.IGNORECASE)):
         text = coins.NAMES[("BTC", "ETH", "USDT", "USDC")[{"first": 0, "second": 1, "third": 2}.get(nth[1].lower(), 3)]]  # As he named them.
+    exact = hearing.only_exact(text, desk.said)
+    if exact != text and not coins.extract_numbers(exact):
+        desk.amount = desk.coin_amount = desk.from_amount = None
+        desk.rough, desk.share, text = True, 0.0, exact
     if desk.action == SWAP and _still_swapping(desk, text):
         return
     asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
@@ -294,6 +298,10 @@ def missing(desk: Desk) -> tuple[str, str]:
         return desk.coin_note or (YOURS_TO_PICK if picks else ""), ASK_COIN
     if desk.bad_amount:
         return "It has to be more than zero.", ASK_HOW_MUCH
+    if desk.rough:
+        from app.script import EXACT
+
+        return EXACT, ASK_HOW_MUCH
     if desk.amount is None and desk.coin_amount is None and desk.from_amount is None and not desk.share:
         most = desk.verified and desk.balances and re.search(r"\bas much as i can\b|\bcan i afford\b", desk.said, re.IGNORECASE)
         return desk.coin_note or (coins.balance_line(desk.balances, "USD" if desk.action == BUY else desk.from_coin or desk.coin) if most else ""), ASK_HOW_MUCH
