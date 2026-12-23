@@ -106,6 +106,20 @@ def test_the_details_come_in_any_order(turns):
     assert READ_BACK in last(ID, *turns)
 
 
+@pytest.mark.parametrize("line", [
+    "I owe Maria Gonzalez 250 dollars", "Maria Gonzalez needs 250 dollars", "Maria Gonzalez is waiting for 250 dollars from me", "Maria Gonzalez asked me for 250 dollars", "Maria Gonzalez gets 250 dollars", "250 bucks for Maria Gonzalez",
+    "I promised Maria Gonzalez 250 dollars", "I need Maria Gonzalez to have 250 dollars",
+])
+def test_whoever_needs_the_money_is_who_it_goes_to(line):
+    """He asked for the country, and then for the name they had begun with."""
+    assert READ_BACK in last(line, ID, "Panama")
+
+
+@pytest.mark.parametrize("line", ["I owe you one", "What do I owe you?", "I owe it to my brother", "She needs 250 dollars", "Nobody needs 250 dollars"])
+def test_and_no_name_is_made_of_the_rest(line):
+    assert "to " not in last(line).split("May I have")[0].replace("to hear", "")
+
+
 # A question on the way, and a hesitation that isn't a no.
 @pytest.mark.parametrize("line", [
     "wait, how much is the fee?", "no wait, what's the fee?", "hold on, how long does it take?", "sorry, who gets it?", "no, how long does it take?", "wait is this real?",

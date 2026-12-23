@@ -277,7 +277,7 @@ _WENT_OUT = re.compile(
     r"\b(?:my|the|that|a) (?:last|previous|earlier|other|first|old|recent) (?:transfer|payment)\b|\b(?:transfer|payment)s? (?:i|we) (?:made|did|sent)\b",
     re.IGNORECASE,
 )
-_CAME_IN = re.compile(r"\b(?:sent|wired|transferred|paid|sending|wiring) (?:me|us)\b(?! (?:to|here|back to you)\b)|\b(?:waiting for|expecting|expect)\b[^.?!]*\b(?:money|payment|transfer|dollars|bucks)\b", re.IGNORECASE)
+_CAME_IN = re.compile(r"\b(?:sent|wired|transferred|paid|sending|wiring) (?:me|us)\b(?! (?:to|here|back to you)\b)|(?<!\bis )(?<!'s )\b(?:waiting for|expecting|expect)\b[^.?!]*\b(?:money|payment|transfer|dollars|bucks)\b", re.IGNORECASE)
 _TAKE_BACK = re.compile(
     r"\b(?:cancel|stop|undo|reverse|recall|refund|call back|take back|pull back)\b|\b(?:want|get|give|need|have)\b[^.?!]*\b(?:back|returned|refunded)\b|\bwrong (?!with\b)\w+\b|"
     r"\bby mistake\b", re.IGNORECASE

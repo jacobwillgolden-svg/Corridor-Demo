@@ -695,7 +695,8 @@ _ALSO_NAMES = set(
 )
 _PARTICLES = {"de", "la", "las", "los", "del", "van", "von", "der", "den", "bin", "al", "el", "da", "dos", "di", "y", "ibn"}
 _TO = re.compile(r"\b(?:to|for|named|called|name is|name's|(?:recipient|person) is)\s+", re.IGNORECASE)
-_SEND = re.compile(r"\b(?:send|pay|wire|give)\s+", re.IGNORECASE)
+_SEND = re.compile(r"\b(?:send|pay|wire|give|owe|promised)\s+", re.IGNORECASE)
+_GETS_IT = r"(?i:needs?|wants?|gets?|should (?:get|have)|to (?:get|have)|is (?:waiting|asking) for|asked (?:me |us )?for)\b(?=[^.?!]*(?i:\d|\b(?:hundred|thousand|dollars|bucks|money)\b))"  # "Maria Gonzalez needs 250 dollars."
 _TO_DO = re.compile(r"\b(?i:have|need|got|going|like|love|try|trying|used|able|ready|supposed|allowed|afraid) to (?!send\b|pay\b|wire\b|give\b|transfer\b)([a-z][\w'-]+)(?! [A-Z])")  # "I have to whisper."
 # "To Priya Shah, no wait, her name is Ananya Patel": the last name said is the one meant.
 _NAMED_AFTER_ALL = re.compile(rf"\b(?i:no|wait|sorry|actually|but|change|meant)\b.*\b(?:(?i:name is|name's|name to)\s+|(?i:to|for)\s+(?={_CAP}\s+{_CAP}))")
@@ -1356,7 +1357,7 @@ class Desk:
                     if last and len(name) == 1:  # "To Carlos in Panama. His last name is Mendez."
                         other = [*name, last.group(1) or last.group(2)]
                     return self._name(other or name)
-        for match in re.finditer(rf"(?=\b({_CAP}(?:\s+(?:{_CAP}|de|la|del|van|von|der|bin|al|da|dos|y))+)\s+in\s+[A-Z])", text):
+        for match in re.finditer(rf"(?=\b({_CAP}(?:\s+(?:{_CAP}|de|la|del|van|von|der|bin|al|da|dos|y))+)\s+(?:in\s+[A-Z]|{_GETS_IT}))", text):
             name, after = self._run(match.group(1), text)
             if len(name) > 1 and not after.strip():
                 return self._name(name)
