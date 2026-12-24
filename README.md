@@ -1,4 +1,4 @@
-# Corridor demo
+# Corridor
 
 Corridor is a payments clerk you talk to. You say what you want to send, abroad in dollars or in crypto to someone
 you know. The clerk picks the most reliable way to send it and catches slips, such as an extra zero.
