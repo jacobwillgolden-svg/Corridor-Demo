@@ -16,6 +16,7 @@ from app.gemini import tone_pcm
 HandlerFn = Callable[[dict[str, Any]], dict[str, Any]]
 
 _CALL = {"n": 0}
+KEPT_REQUESTS = 100  # For the tests. The script answers here on the server too, so only the latest are kept.
 
 
 def _call(name: str, arguments: dict) -> dict:
@@ -199,6 +200,7 @@ class FakeGemini:
                 path = urlparse(self.path).path
                 with model._lock:
                     model.requests.append({"path": path, "body": body, "at": time.monotonic()})
+                    del model.requests[:-KEPT_REQUESTS]
                     handler = model.handler
                     transcript = model.transcript
                     fail_speech = model.fail_speech
