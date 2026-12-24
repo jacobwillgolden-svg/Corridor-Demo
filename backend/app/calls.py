@@ -17,6 +17,7 @@ from app.funding import how_long
 from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED, WHICH_COUNTRY
 from app.guard import Guard
 from app.policy import PolicyEngine
+from app.ticker import get_ticker
 from app.tools import run_tool
 
 OUR_TOOLS = (
@@ -255,6 +256,8 @@ def _run_payment_tool(state: CallState | None, session_id: str | None, name: str
         until = time.monotonic() + SETTLE_SECONDS
         while state.talking() and time.monotonic() < until:
             time.sleep(0.05)  # In the turn's own thread, and before the lock, so the call goes on hearing.
+    if name == "get_quote":
+        get_ticker().refresh()  # Before the lock too, so that nothing waits for a rate provider.
     with state.lock:
         if session_id != state.agent_id:
             return {

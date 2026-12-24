@@ -222,6 +222,11 @@ class Ticker:
             "stale": stale,
         }
 
+    def refresh(self) -> None:
+        """Fetch what is due now, so that a quote made right after this asks nobody."""
+        if self._market is not None:
+            self._market.refresh_if_due()
+
     def step(self, count: int = 1) -> None:
         if count < 0:
             raise ValueError("count must be non-negative")
