@@ -100,7 +100,7 @@ _FILLERS = re.compile(
     re.IGNORECASE,
 )
 _ENDS = re.compile(
-    r"\W*(?:(?:please|thanks|thank you|actually|instead|though|bro|man|dude|sir|ma'am|then|now|today|not \w+|i said)\W*)*(?:$|(?<=[.!?;])\s)", re.IGNORECASE
+    r"\W*(?:(?:please|thanks|thank you|actually|instead|though|bro|man|dude|sir|ma'am|then|now|today|not \w++|i said)\W*)*(?:$|(?<=[.!?;])\s)", re.IGNORECASE
 )
 _BLOCKS = (  # Between "I" and a place, these say that somebody else is there: "I want to send it to my dad in Texas".
     rf"send\w*|transfer\w*|wir(?:e|ing)|pay\w*|give|giving|go|going|to|for|he|she|they|he's|she's|they're|him|her|them|his|their|"

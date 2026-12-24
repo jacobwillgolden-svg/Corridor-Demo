@@ -451,7 +451,7 @@ _FOR_SO_MUCH = re.compile(
     r"\bwhat (?:would|does|will) \$?[\d,.]+(?: dollars| bucks)? cost\b|\b(?:fees?|cost|charges?) (?:for|on|of sending|to send) \$?\d|\bif i (?:send|sent|did|do|make it|made it) \$?\d", re.IGNORECASE
 )
 _ONLY_A_NUMBER = re.compile(
-    rf"(?:\W|\d|\b(?:ok|okay|yes|yeah|sure|fine|alright|right|great|good|and|then|please|about|maybe|oh|um+|uh+|so|well|dollars?|bucks|usd|a|the|thanks?|thank you|make|it|is|it's|cents?|grand|k|{coins._NUMBER})\b)*", re.IGNORECASE
+    rf"(?:\W|\d|\b(?:ok|okay|yes|yeah|sure|fine|alright|right|great|good|then|please|about|maybe|oh|um+|uh+|so|well|dollars?|bucks|usd|a|the|thank you|thanks?|make|it's|it|is|cents?|grand|k|{coins._NUMBER})\b)*+", re.IGNORECASE
 )
 _AMOUNT_TALK = re.compile(  # A number with one of these is no part of an ID.
     r"\b(?:(?:how|what) about|(?:could|can|may) (?:i|we)|would|up to|around|roughly|amounts?|limits?|rent|bills?|fees?|invoice|price|costs?|tuition|salary|deposit|owe[sd]?|thinking|over|under|"
@@ -720,7 +720,7 @@ _NOT_AMOUNTS = re.compile(
 )
 _CAP = r"[A-ZÀ-Þ][\w'’.-]*"
 _CALLED = re.compile(r"\b(?:i'?m|i am|this is|name(?:'s| is|s)|call me|i go by)\b", re.IGNORECASE)
-_AND_SOMEBODY = re.compile(rf"(?<=[\w.])(?:\s*(?:,|,?\s*\band\b|&)\s+(?:to |for )?{_CAP}(?:\s+{_CAP})*)+(?=\s+in\b|\W*$)")
+_AND_SOMEBODY = re.compile(rf"(?<=[\w.])(?:\s*(?:,|(?:,\s*)?\band\b|&)\s+(?:to |for )?{_CAP}(?:\s+{_CAP})*)+(?=\s+in\b|\W*$)")
 _SELF = re.compile(
     rf"\b(?i:this is|i am|i'm|my (?:(?:first|full|real|actual|legal|own|whole) )*name(?:'s| is))\s+{_CAP}(?:\s+{_CAP})*|\b(?i:it's|its)\s+{_CAP}(?:\s+{_CAP})?(?=\s+(?i:speaking|here|again)\b)"
 )
