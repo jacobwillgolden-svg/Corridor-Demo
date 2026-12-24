@@ -69,6 +69,10 @@ _TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|ho
 _ASKS_LANGUAGE = re.compile(r"\b(?:speak|talk in|language)\b|\b(?:spanish|hindi|english|french|portuguese|arabic|hebrew)\W*\?", re.IGNORECASE)
 
 
+# What a page may send. The microphone makes 25 messages a second, and after a gap they come all at once: 40 s of them fit.
+MESSAGES_AT_ONCE = 1000
+MESSAGES_A_SECOND = 100
+
 # Said over him: the sounds of somebody listening, and a yes.
 _LISTENING = re.compile(r"\W*(?:(?:m+h+m+|m+|h+m+|uh[- ]?huh|ah|oh|right|i see|got it|ok|okay)\b\W*)+", re.IGNORECASE)
 _A_YES = re.compile(r"\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|right|go ahead|send it|swap it|do it|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
@@ -334,12 +338,19 @@ class CallSession:
         return None
 
     async def _from_browser(self) -> None:
+        room, last = float(MESSAGES_AT_ONCE), time.monotonic()
         while not self.ended:
             try:
                 message = await asyncio.wait_for(self.transport.receive(), timeout=QUIET_SECONDS)
             except TimeoutError:
                 return
             if message is None:
+                return
+            await asyncio.sleep(0)  # Messages that are here already are read without a pause, so the other calls get their turn.
+            now = time.monotonic()
+            room, last = min(MESSAGES_AT_ONCE, room + (now - last) * MESSAGES_A_SECOND) - 1, now
+            if room < 0:
+                log.warning("call %s sent too many messages", self.call_id)
                 return
             kind = message.get("type")
             if kind == "start":
@@ -923,14 +934,15 @@ class CallSession:
         await self._state("listening")
 
     async def _barge_in(self) -> None:
-        self.muted = True
+        again, self.muted = self.muted, True
         self.speaking = False
         self.played.set()
         if self.policy.prepared and not self.policy.readback_played:
             self.policy.mark_readback_played(cut=True)
         await self.transport.flush()
-        self.trace.note("cut")
-        self.log.add(self.call_id, "barge_in", {"turn": self.turn_index})
+        if not again:
+            self.trace.note("cut")
+            self.log.add(self.call_id, "barge_in", {"turn": self.turn_index})
         await self._state("listening")
 
     async def _state(self, state: str) -> None:
