@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Awaitable
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
+
+
+SEND_SECONDS = 10.0  # For one message to leave. A slow line needs a second or two.
 
 
 def _readable(value: Any) -> Any:
@@ -24,8 +29,11 @@ class BrowserAudioTransport:
 
     def __init__(self, socket: WebSocket) -> None:
         self.socket = socket
+        self.gone = False  # It stopped taking messages.
 
     async def receive(self) -> dict[str, Any] | None:
+        if self.gone:
+            return None
         try:
             message = await self.socket.receive()
         except WebSocketDisconnect:
@@ -45,23 +53,27 @@ class BrowserAudioTransport:
             return {"type": "noop"}
         return {key: _readable(value) for key, value in payload.items()}
 
-    async def send_audio(self, pcm: bytes) -> None:
+    async def _send(self, what: Awaitable[None]) -> None:
+        """A call goes on only while its page takes what it is sent."""
         try:
-            await self.socket.send_bytes(pcm)
+            async with asyncio.timeout(SEND_SECONDS):
+                await what
+        except TimeoutError:
+            self.gone = True
         except Exception:
             pass
 
+    async def send_audio(self, pcm: bytes) -> None:
+        if not self.gone:
+            await self._send(self.socket.send_bytes(pcm))
+
     async def send_event(self, event: dict[str, Any]) -> None:
-        try:
-            await self.socket.send_json(event)
-        except Exception:
-            pass
+        if not self.gone:
+            await self._send(self.socket.send_json(event))
 
     async def flush(self) -> None:
         await self.send_event({"type": "flush"})
 
     async def close(self) -> None:
-        try:
-            await self.socket.close()
-        except Exception:
-            pass
+        if not self.gone:
+            await self._send(self.socket.close())
