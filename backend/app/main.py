@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import ipaddress
 import json
 import logging
 import os
@@ -91,7 +92,14 @@ def _address(connection: HTTPConnection) -> str:
     address = connection.client.host if connection.client else "unknown"
     if os.getenv("RAILWAY_ENVIRONMENT_ID"):  # Railway's edge writes this header itself, over any the visitor sends.
         address = connection.headers.get("x-real-ip") or address
-    return address
+    try:
+        found = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if found.version == 4:
+        return address
+    # A home or a phone has a whole network of these, and is one visitor.
+    return str(found.ipv4_mapped or ipaddress.ip_network((int(found) >> 64 << 64, 64)))
 
 
 @app.get("/api/hours")
