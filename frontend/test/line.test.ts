@@ -310,6 +310,42 @@ test("on a weak line the sound is small both ways", () => {
   assert.equal((heard.at(-1) as ArrayBuffer).byteLength, voice(200).byteLength, "live.ts hears what it always did");
 });
 
+test("a weak line that brought his voice fast enough has room for more", () => {
+  const { line } = call({ weak: true });
+  const socket = last().opens();
+  /** So many pieces of a fifth of a second, one every so many milliseconds. */
+  const says = (pieces: number, every: number) => {
+    socket.hears({ type: "agent", text: "A line of his." }, { type: "state", state: "speaking" });
+    for (let i = 0; i < pieces; i++) (clock += every), socket.hears(small(200));
+    socket.hears({ type: "turn", n: 1 });
+    return line.hasRoom();
+  };
+  socket.hears({ type: "ready" }, { type: "small" });
+  assert.equal(line.hasRoom(), false, "nothing is known yet");
+  assert.equal(says(30, 56), false, "as at 330 kbit/s, where more than the call got in its way");
+  assert.equal(says(3, 5), false, "a word or two say nothing about the line");
+  clock += 60_000; // The caller speaks.
+  assert.equal(says(30, 48), true, "as at 500 kbit/s");
+  assert.equal(says(30, 150), true, "he may be slow because his voice is still being made. The line hasn't changed");
+  socket.breaks();
+  last().opens().hears({ type: "line", got: 0 });
+  assert.equal(line.hasRoom(), false, "nothing is known of the next connection");
+});
+
+test("a good line has room for more, until it keeps his voice or breaks", () => {
+  const speaks = [{ type: "ready" }, { type: "agent", text: "A line." }, { type: "state", state: "speaking" }, voice(200)];
+  const kept = call({ trip: 60 }).line, broken = call({ trip: 60 }).line;
+  const [first, second] = Socket.all.map((socket) => socket.opens());
+  first.hears(...speaks);
+  second.hears(...speaks);
+  assert.deepEqual([kept.hasRoom(), broken.hasRoom()], [true, true]);
+  second.breaks();
+  pass(1_600); // The first one doesn't even answer its pings.
+  first.hears(voice(200));
+  last().opens().hears({ type: "line", got: 0 });
+  assert.deepEqual([kept.hasRoom(), broken.hasRoom()], [false, false]);
+});
+
 test("a good line keeps the whole sound until it breaks or keeps his voice", () => {
   const { line } = call({ trip: 60 });
   const socket = last().opens();

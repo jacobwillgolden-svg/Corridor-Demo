@@ -28,6 +28,8 @@ const DRY_MS = 4_000; // Within that time his voice was waited for so long, and 
 const GAP_COUNTS_MS = 2_000; // For this much of it, when the connection was gone. Two gaps are still all right.
 const LATE_MS = 600; // Over what an answer takes at best. Quicker than that, and it isn't the line that keeps him.
 const STUCK_MS = 7_000; // So long after they were sent, the caller's words haven't arrived.
+const ROOM = 45; // Kilobytes a second. Where his hello came that fast, a quarter of a megabyte beside the call did no harm. At 42 it did.
+const TELLS = 20_000; // Bytes of a line of his. Fewer say nothing about how fast they come.
 
 const SMALL = '{"type":"small"}';
 const NO_SOUND = '{"type":"no_sound"}';
@@ -63,7 +65,7 @@ export class Line {
 
   private tell: (state: LineState) => void;
   private trip: number;
-  private weak: boolean;
+  private weak: boolean; // The page found it so, or it has shown itself so since.
   private key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   private socket: WebSocket | null = null;
   private trying: WebSocket | null = null; // A connection that isn't open yet. Never two, since browsers let the second wait for the first.
@@ -107,6 +109,8 @@ export class Line {
   private cushion: ArrayBuffer[] = [];
   private cushionTimer = 0;
   private dry: { at: number; ms: number }[] = [];
+  private line = { from: 0, size: 0 }; // Of what he is saying: when its first piece came, and how many bytes since.
+  private fastest = 0; // Kilobytes a second.
 
   /** `trip`: how long there and back takes on this connection, as far as the page knows. `weak`: the sound is made small from the start. */
   constructor(tell: (state: LineState) => void, trip = 0, weak = false) {
@@ -139,6 +143,11 @@ export class Line {
 
   close() {
     if (this.readyState !== CLOSED) this.end();
+  }
+
+  /** Whether something else can come beside his voice. On a weak line it can where that came much faster than he speaks. */
+  hasRoom() {
+    return !this.silent && (!this.weak || this.fastest >= ROOM);
   }
 
   // ---- The connection ----
@@ -364,7 +373,11 @@ export class Line {
     this.known = true;
     this.got += 1;
     this.isBack();
-    if (!said) return this.hisVoice(data as ArrayBuffer);
+    if (!said) {
+      if (this.line.from) this.line.size += (data as ArrayBuffer).byteLength;
+      else this.line = { from: this.heardAt, size: 0 };
+      return this.hisVoice(data as ArrayBuffer);
+    }
     switch (said.type) {
       case "small":
         this.smallIn = true;
@@ -380,6 +393,8 @@ export class Line {
         break;
       case "turn":
         this.putUp();
+        if (this.line.size > TELLS) this.fastest = Math.max(this.fastest, this.line.size / (this.heardAt - this.line.from || 1));
+        this.line = { from: 0, size: 0 };
         this.talking = false;
         this.turn = said.n;
         this.toRead = "";
@@ -389,6 +404,7 @@ export class Line {
         if (said.text === this.toRead) return; // It's being read already.
         break;
       case "flush":
+        this.line = { from: 0, size: 0 };
         this.talking = false;
         this.until = this.cushion.length = 0;
         this.toRead = this.unread = "";
@@ -414,7 +430,9 @@ export class Line {
       if (this.trip > FAR_MS) this.askSmall();
     }
     if (said.type === "line") {
-      this.askSmall(); // A connection that has broken once isn't a good one.
+      this.weak = true; // A connection that has broken once isn't a good one.
+      this.fastest = 0;
+      this.askSmall();
       this.sent -= this.unsure.length;
       this.waiting.unshift(...this.unsure.splice(0)); // Before anything new, and in the form it had.
       this.settled = true;
@@ -458,6 +476,7 @@ export class Line {
   private ranDry(ms: number) {
     if (this.smallIn) this.dry.push({ at: performance.now(), ms });
     if (this.silence() > DRY_MS) this.goSilent();
+    this.weak = true;
     this.askSmall();
     this.flush();
   }

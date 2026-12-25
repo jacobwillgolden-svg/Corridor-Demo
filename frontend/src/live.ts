@@ -159,7 +159,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   let hisToo = false; // They began over his voice, or right after it, so the end of his own line can be in what is sent.
   let sounds = 0; // That have begun so far. The server's answer to one over him names it.
   let askedAt = 0; // When the last of them went out, until it's answered.
-  let allHere = false; // His greeting has come, so the line has room for the networks.
+  let allHere = false; // His greeting has come.
   let speaking = false; // By the server: between two sentences the page has nothing to play.
   let greeted = false; // Until then it's his turn, whatever the server calls it.
   let frame = 0;
@@ -446,7 +446,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         awaitingPlayed = true;
         turn = said.n;
         allHere = true;
-        ear?.load(); // His greeting is here and still to be heard, so the line is free for a while.
+        getNetworks(); // All of this line is here and still to be heard, so the connection is free for a while.
         voice.then(events.turn);
         break;
       case "stage":
@@ -579,6 +579,13 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (micWanted && !over) closeMic = listen(stream, own);
   }
 
+  /** They are a quarter of a megabyte. Where there's no room for that beside his voice, loudness has to do, and the next line of his is
+   *  another try. */
+  function getNetworks() {
+    if (line() !== "poor" && socket?.hasRoom()) ear?.load();
+    else record.record.networks ||= "no room on the line";
+  }
+
   function listen(stream: MediaStream, own: AudioContext): () => void {
     const mic = new AudioWorkletNode(own, "live-mic");
     const input = own.createMediaStreamSource(stream);
@@ -701,7 +708,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       const enough = held && !words ? NOTHING_FRAMES : known ? SILENCE_KNOWN : SILENCE_FRAMES;
       if (silentFrames >= enough || sentFrames >= LONGEST_FRAMES) endOfSpeech();
     }, (state) => record.networks(state)));
-    if (allHere) ear.load(); // Turned on again in the middle of a call.
+    if (allHere) getNetworks(); // Turned on again in the middle of a call.
     frameAt = performance.now();
     deafened = () => {
       if (doubt.forget()) echo.suspect(false);

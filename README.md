@@ -31,7 +31,7 @@ Quotes may use live market rates.
 **In a loud room** the page has to know who is talking to it. Loudness doesn't say: a song is loud too. So two small networks
 run on the phone itself, in a thread of their own. The first knows speech from other sounds, and the second, which we taught with
 made-up calls, knows the voice close to the microphone from a singer or the next table. Together they are a quarter of a megabyte, and
-they are fetched while the clerk says hello. Until they are there, or on a phone that is too slow for them, the page goes by loudness. When it's
+they are fetched while the clerk says hello. Until they are there, or on a line or a phone that is too slow for them, the page goes by loudness. When it's
 loud, a "yeah" that would send money has to be a whole "yes, send it", because songs say yeah too, and a second model has to hear it as well.
 It listens to every number again too, and if the two differ, he asks. If the clerk can't make it out, he says so once and the page offers
 typing. The code is in `frontend/src/listen` and `backend/app/loud.py`, and [evals/loud-room](evals/loud-room/README.md) has the measurements.
@@ -72,13 +72,15 @@ whole call works offline. For frontend work, `npm run dev` in `frontend/` proxie
 Many people open this page on a phone with two bars of signal, so it's built for that first.
 
 **The page comes in the order it's needed.** The server's first answer is 7 kB. It holds the words, the look and a button that
-works. Next comes what a call needs, 8 kB more, so a call can be started before the rest of the page is there, and it goes on
+works. Next comes what a call needs, 13 kB more, so a call can be started before the rest of the page is there, and it goes on
 in it. Then come the rest of the first screen, the fonts and a still picture of the clerk. The sections below and the 3D scenes
 wait until the first screen is done.
 
 **A weak connection gets less, and still sees everything.** The page judges the connection by how its own files came
 (`frontend/src/ui/room.ts`). On a weak one a still picture stands in each scene's place until there's room for the scene, and
-during a call nothing else is fetched. On a very weak one, or with the data saver on, the picture stays.
+during a call nothing else is fetched. The two networks for a loud room are the exception, and they come only if the clerk's hello
+arrived at 45 kB a second or more: then his voice stays whole beside them. On a very weak one, or with the data saver on, the picture
+stays, and the page does without the networks.
 
 **The call survives a gap.** When the connection breaks, on the way from Wi-Fi to 4G or while the phone sleeps, the page comes
 back to the same call on a new one, with a key that only the two of them know. Both ends count their messages and send again

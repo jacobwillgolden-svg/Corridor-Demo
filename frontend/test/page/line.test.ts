@@ -63,7 +63,7 @@ inBrowser("a line too weak for sound says so, and typing goes on", async (open) 
 
 for (const [why, message] of Object.entries({ "the sound is given up": { type: "mic", closed: "line", opens: "" }, "a script takes over": { type: "mode", mode: "backup" } })) {
   inBrowser(`he goes on with his line when the microphone closes while somebody speaks over him: ${why}`, async (open) => {
-    const page = await open();
+    const page = await open({ lose: /speech-/, never: true }); // With it, the hum that stands in for the caller is no voice.
     await startCall(page);
     await says(page, part(0));
     await settles(page, () => ((window as any).desk.sent.some((one: any) => one.type === "played") ? "" : "his greeting isn't over"));

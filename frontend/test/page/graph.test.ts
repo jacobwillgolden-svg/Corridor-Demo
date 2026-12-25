@@ -221,6 +221,7 @@ inBrowser("a yes that is quicker than the rates, and a price that a person has t
 
 inBrowser("an update that is missed leaves the graph as it was, and what didn't come is asked for again", async (open) => {
   const page = await open({ api: { "/api/rates/PAB": { ...RATES, history_days: 364 }, "/api/rates/PAB?days=365": YEAR } });
+  await settles(page, () => (document.documentElement.dataset.up === "" ? "" : "the page doesn't come up")); // Only the rates are to fail, not the page's own files.
   await page.evaluate((coming) => {
     const [w, wait, ask] = [window as any, window.setTimeout, window.fetch];
     w.setTimeout = (run: () => void, ms = 0) => wait(run, ms >= 1000 && ms <= 20_000 ? ms / 50 : ms); // The times between two updates.
