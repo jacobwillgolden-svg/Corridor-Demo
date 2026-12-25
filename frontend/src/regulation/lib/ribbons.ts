@@ -101,9 +101,6 @@ export function trace({ points, triangles }: Shape, next: Next): Triangles {
   return { at, index };
 }
 
-/** Lets the page draw and answer in between. Each of the steps here is short, but together they aren't on a weak phone. */
-export const breath = () => new Promise<void>((done) => setTimeout(done));
-
 /** The meshes of a file. */
 export function meshesOf({ parts, shapes, rows }: Lines) {
   const next = reader(rows);

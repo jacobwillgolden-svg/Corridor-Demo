@@ -2,6 +2,8 @@
  *
  * Safari on a phone tells a page nothing about its connection, so this goes by how long the page's own files took. */
 
+import { breath } from "../breath.ts";
+
 export type Line = "good" | "weak" | "poor";
 
 /** What the browser says, where it says anything. */
@@ -111,6 +113,24 @@ export function onceFree(act: () => void, when: "soon" | "late" = "soon"): () =>
     const at = list.indexOf(act);
     if (at >= 0) list.splice(at, 1);
   };
+}
+
+const SLOW_START_MS = 50; // A good phone brings the page to life in 30.
+let startedAt = 0;
+let slowPhone = false;
+let calling = false;
+
+/** How long the page takes to come to life tells how fast this phone is. */
+export const starts = () => void (startedAt = performance.now());
+export const isUp = () => void (slowPhone = performance.now() - startedAt > SLOW_START_MS);
+
+/** He is being called, until he is heard. */
+export const called = (on: boolean) => void (calling = on);
+
+/** Between the steps of building a scene. Meanwhile a tap is answered, and on a slow phone a call that begins goes first. */
+export async function rest() {
+  await breath();
+  while (slowPhone && calling) await new Promise((done) => window.setTimeout(done, 150));
 }
 
 /** While a call is on, a weak line is the call's alone. */

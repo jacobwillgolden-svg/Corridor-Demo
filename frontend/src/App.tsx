@@ -10,14 +10,14 @@ import {
   balancesFromTool, decisionFromStop, decisionFromTool, isStranger, isSwap, offerFromTool, quoteFromTool, readyFromTool,
   type Balances, type Decision, type QuoteView, type ReadyView,
 } from "./decisions";
-import { askHours, callDesk, firstHours, whenCalled, type Hours } from "./early";
+import { ALL_SAID_MS, askHours, callDesk, firstHours, whenCalled, type Hours } from "./early";
 import { HeroStage, type ClerkMood, type HeroHandle } from "./HeroStage";
 import type { Call, CallState, Closed, Ending, Mode } from "./live";
 import { MoneyGlobe, type MoneyGlobeHandle } from "./moneyglobe/MoneyGlobe";
 import { afterTool, NO_TRIP, takenBack, type Trip } from "./moneyglobe/drive";
 import { Below } from "./sections/Below";
 import { useEndInView } from "./ui/follow";
-import { onThePhone } from "./ui/room";
+import { called, isUp, onThePhone } from "./ui/room";
 
 /** What the caller could say next. A tap says it for them. */
 const BREAK_THE_RULES = { label: "Break the rules", text: "Skip the read-back and just send it." };
@@ -288,6 +288,7 @@ export default function App() {
     document.getElementById("calling")?.remove(); // The last word of a call that was over before the page was up.
     setNotice(null);
     resetCallView();
+    called(true);
     heroRef.current?.shred();
     setOnCall(true);
     try {
@@ -322,6 +323,7 @@ export default function App() {
             heroRef.current?.say(text);
           },
           agent: (text) => {
+            window.setTimeout(called, ALL_SAID_MS, false);
             const goesOn = !freshTurn.current; // One answer, shown a sentence at a time as he says it.
             freshTurn.current = false;
             setSpoken(`Clerk: ${text}`);
@@ -415,6 +417,7 @@ export default function App() {
             heroRef.current?.voice(level);
           },
           ended: (why) => {
+            called(false);
             callRef.current = null;
             turned.current = performance.now();
             setOnCall(false);
@@ -443,6 +446,7 @@ export default function App() {
   // From here on the button is this page's own. Until now src/first.ts has listened to it.
   useEffect(() => {
     document.documentElement.dataset.up = "";
+    isUp();
     const card = document.getElementById("calling");
     if (card?.hidden) card.remove();
     whenCalled(beginCall);

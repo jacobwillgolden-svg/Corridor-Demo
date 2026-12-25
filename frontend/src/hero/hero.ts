@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { rest } from '../ui/room';
 import { Stage, initialCount, side } from './stage';
 import { createPaper } from '../cube/block';
 import { rng } from './paper';
@@ -25,12 +26,14 @@ const night = '#0a1a30';
 const clamp = T.MathUtils.clamp;
 
 /** `shown` hears when there is something to see, and when a phone has taken the graphics away. With `standing` the chain is up already,
- *  as on the still picture that was there before. */
-export function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => void = () => {}, standing = false): Hero {
+ *  as on the still picture that was there before. It rests between its steps, so that a tap on the button is answered meanwhile. */
+export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => void = () => {}, standing = false): Promise<Hero> {
+  await rest();
   const mobile = matchMedia('(pointer: coarse)').matches;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let quality: Quality = mobile ? 'phone' : 'high';
   const renderer = new T.WebGLRenderer({ canvas, antialias: !mobile, alpha: true, powerPreference: 'high-performance' });
+  await rest();
   renderer.setClearColor(night, 0);
   renderer.outputColorSpace = T.SRGBColorSpace;
   const scene = new T.Scene();
@@ -55,6 +58,7 @@ export function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => vo
   key.shadow.radius = 3;
   scene.add(key, key.target);
   const paper = createPaper();
+  await rest();
   let serial = 0;
   const random = rng(86);
   type Block = { mesh: T.Mesh; phase: number; base: T.Vector3; tilt: T.Euler; lift: number; velocity: number; size: number; glow: Kiln; reveal: number };
@@ -83,7 +87,9 @@ export function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => vo
   }
   for (let i = 0; i < initialCount; i++) addBlock();
 
-  const dunes = createDunes(scene);
+  await rest();
+  const dunes = await createDunes(scene);
+  await rest();
   const clerk = createClerk();
   scene.add(clerk.root);
   const chainLight = new T.PointLight('#00c4ff', 1.35, 8, 1.55);
@@ -366,7 +372,19 @@ export function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => vo
   canvas.addEventListener('pointermove', onPointer);
   canvas.addEventListener('pointerleave', leave);
   window.addEventListener('scroll', onScroll, { passive: true });
-  resize(); wake();
+  resize();
+  // Its pictures and its programs one after the other, and not all with the first frame.
+  const pictures = new Set<T.Texture>();
+  scene.traverse(({ material }: T.Object3D & { material?: T.Material | T.Material[] }) => {
+    for (const one of [material ?? []].flat()) for (const value of Object.values(one)) if (value instanceof T.Texture) pictures.add(value);
+  });
+  for (const picture of pictures) {
+    await rest();
+    renderer.initTexture(picture);
+  }
+  await rest();
+  await renderer.compileAsync(scene, camera);
+  wake();
   shown(true);
   return {
     get quality() { return quality; },

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import cells from "../models/cells.json" with { type: "json" };
-import { across, breath, GRID, mesh, type Point } from "./ribbons.ts";
+import { breath } from "../../breath.ts";
+import { across, GRID, mesh, type Point } from "./ribbons.ts";
 
 /**
  * What is a pattern on the globes: hexagons, tiles, circles. A file only has to say which cell belongs to what, one

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { rest } from '../ui/room';
 import { canvasTexture, rng } from './paper';
 
 function hill(x: number, z: number, cx: number, cz: number, sx: number, sz: number) {
@@ -62,8 +63,9 @@ function ribbon(shape: number) {
   return geometry;
 }
 
-export function createDunes(scene: T.Scene) {
+export async function createDunes(scene: T.Scene) {
   const texture = litter();
+  await rest();
   const bed = new T.PlaneGeometry(72, 52, 256, 192);
   bed.rotateX(-Math.PI / 2);
   bed.translate(0, 0, -14);
@@ -81,6 +83,7 @@ export function createDunes(scene: T.Scene) {
   const dunes = new T.Mesh(bed, material);
   dunes.receiveShadow = true;
   scene.add(dunes);
+  await rest();
 
   const white = new T.MeshLambertMaterial({ side: T.DoubleSide, color: '#a0b3ca' });
   const piece = new T.Object3D();

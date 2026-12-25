@@ -25,7 +25,7 @@ let waits: (() => void) | null = null; // The page, for a call it may take over.
 
 const tell = (to: CallEvents, name: keyof CallEvents, given: unknown[]) => (to[name] as (...given: unknown[]) => void)(...given);
 
-const ALL_SAID_MS = 700; // From his first words until the rest of the greeting is here too.
+export const ALL_SAID_MS = 700; // From his first words until the rest of the greeting is here too.
 
 /** The card's words and button. `here`: he has picked up. `done`: the call is over, and the page still isn't up. */
 type Card = { words: HTMLElement; end: HTMLElement; here: () => void; done: (why: string) => void };
