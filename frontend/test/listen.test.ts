@@ -123,6 +123,17 @@ test("the networks decide once they are there, and what he says himself still ha
   assert.equal(near.frame(frame(0.3, { sure: 0.9, his: 0.5, lingers: true })), false, "the clerk's own voice");
 });
 
+test("in a quiet room somebody a metre away is heard to the end, and a neighbour doesn't keep their turn open", () => {
+  const goesOn = (level: number) => {
+    const near = nearVoice();
+    for (let i = 0; i < 60; i++) near.frame(frame(0.004, { sure: 0.02 }));
+    for (let i = 0; i < 20; i++) near.frame(frame(0.3, { sure: 0.9, anybody: 0.95, talking: i > 0 }));
+    return near.frame(frame(level, { sure: 0.1, anybody: 0.95, talking: true }));
+  };
+  assert.equal(goesOn(0.12), true, "their own voice, a little lower");
+  assert.equal(goesOn(0.05), false, "far lower: that's somebody else");
+});
+
 test("it's noisy when the room is nearly as loud as they are", () => {
   const says = (room: number, voice: number) => {
     const near = nearVoice();

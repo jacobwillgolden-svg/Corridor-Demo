@@ -32,6 +32,7 @@ const ANYBODY = 0.5;
 const STILL = 0.5;
 const SOFT = 0.035; // A quiet voice.
 const SOFTEST = 0.012; // Under this nobody can be understood anyway.
+const FAINT = 0.25; // Of how loud they are. Whoever goes on talking 12 decibels under that is somebody else, further away.
 const NOISY = 5; // Less than 14 decibels between them and the room,
 const SILENCE = 0.02; // unless it's a low voice in a quiet room.
 const MAYBE_A_WORD = 8; // Frames. A word begins softly, and that isn't the room.
@@ -89,8 +90,8 @@ export function nearVoice(later = false): Near {
         near = false;
       } else if (sure !== undefined) {
         near = (talking ? sure > GOES_ON : sure > BEGINS && level > SOFTEST) && beatsHim;
-        // In a quiet room a voice is the caller's, however low it is.
-        near ||= anybody > ANYBODY && (talking || level > SOFT) && !over && !lingers && (calm || quiet());
+        // In a quiet room a voice is the caller's, a metre away too.
+        near ||= anybody > ANYBODY && level > (talking ? FAINT * theirs : SOFT) && !over && !lingers && (calm || quiet());
         still = sure > STILL;
       } else {
         pitches = over ? [...pitches.slice(-5), voiced(over)] : [];
