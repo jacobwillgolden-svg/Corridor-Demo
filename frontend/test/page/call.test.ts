@@ -40,6 +40,8 @@ for (const size of Object.keys(SIZES) as Size[]) {
     if (SIZES[size].width >= 900) assert.ok(Math.abs(scene) < 1, "the scene keeps its place beside the call");
     await says(page, part(3));
     await settles(page, offTheScreen);
+    await page.click(".end");
+    await settles(page, () => (document.querySelector(".hero h1:not(.sr-only)") && scrollY === 0 ? "" : `the start page is scrolled by ${scrollY}`));
   });
 }
 
@@ -75,8 +77,16 @@ for (const [why, ready] of Object.entries({
 inBrowser("a call that ended while the phone was locked says so when the phone is opened", async (open) => {
   const page = await open();
   await startCall(page);
-  await says(page, [...part(0), { type: "ended", why: "line" }]);
-  await settles(page, () => (/line dropped/.test(document.querySelector(".hero-copy .notice")?.textContent ?? "") ? "" : "the start page says nothing about it"));
+  await says(page, [...part(0), ...part(1), ...part(2)]);
+  await settles(page, () => (scrollY > 0 ? "" : "the call fits on the screen"));
+  await says(page, [{ type: "ended", why: "line" }]);
+  await settles(page, () => {
+    const notice = document.querySelector(".hero-copy .notice");
+    if (!/line dropped/.test(notice?.textContent ?? "")) return "the start page says nothing about it";
+    return scrollY === 0 && notice!.getBoundingClientRect().bottom <= innerHeight ? "" : `it is out of sight, with the page scrolled by ${scrollY}`;
+  });
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(await page.evaluate(() => scrollY), 0);
 });
 
 inBrowser("sound that the browser holds back until a touch is asked for, and the line goes when it is there", async (open) => {
