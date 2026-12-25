@@ -278,6 +278,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         events.mode(asMode(said.mode));
         if (said.mode !== "live") {
           stopMic();
+          carryOn(); // Nobody is over him any more.
           events.mic("off");
         }
         break;
@@ -286,6 +287,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         break;
       case "mic":
         stopMic();
+        carryOn();
         events.mic("off");
         events.closed(asClosed(said.closed) || "off", String(said.opens ?? ""));
         break;

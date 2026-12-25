@@ -101,6 +101,7 @@ export class Line {
   private turn: unknown; // The number of his last turn, so that he knows which one was played to its end.
   private saying = ""; // What he is saying just now, or said last.
   private toRead = ""; // Of that, what was put up to be read when the sound was given up.
+  private unread = ""; // A sentence of his that hasn't come with sound yet, nor to be read.
   private talking = false; // There is more of it to come.
   private until = 0; // By then, all of his voice that is here has been played. 0: nothing of this line is here yet.
   private cushion: ArrayBuffer[] = [];
@@ -369,23 +370,28 @@ export class Line {
         this.smallIn = true;
         return;
       case "agent":
-        this.saying = String(said.text ?? "");
+        this.putUp();
+        this.saying = this.unread = String(said.text ?? "");
+        this.toRead = "";
         if (this.heardAt > this.until) this.until = 0;
         break;
       case "state":
         this.talking = said.state === "speaking";
         break;
       case "turn":
+        this.putUp();
         this.talking = false;
         this.turn = said.n;
+        this.toRead = "";
         break;
       case "voice":
-        if (said.text !== this.toRead) break;
-        this.toRead = "";
-        return; // It's being read already.
+        this.unread = "";
+        if (said.text === this.toRead) return; // It's being read already.
+        break;
       case "flush":
         this.talking = false;
         this.until = this.cushion.length = 0;
+        this.toRead = this.unread = "";
         break;
     }
     this.play();
@@ -421,6 +427,7 @@ export class Line {
    *  waits for more: a few longer pieces of him are easier to follow than many short ones. */
   private hisVoice(data: ArrayBuffer) {
     if (this.silent) return;
+    this.unread = "";
     const pcm = this.smallIn ? unfold(data).buffer : data;
     if (!this.cushion.length && this.heardAt < this.until) return this.hand(pcm);
     this.cushion.push(pcm);
@@ -468,8 +475,17 @@ export class Line {
     this.waiting = this.waiting.filter((item) => "text" in item);
     this.waiting.unshift({ text: NO_SOUND }); // First, or half of what the caller was saying would be taken for all of it.
     this.cushion.length = 0;
-    if (this.talking) this.onmessage?.({ data: JSON.stringify({ type: "voice", text: (this.toRead = this.saying) }) });
+    if (this.talking) {
+      this.unread = this.toRead = this.saying;
+      this.putUp();
+    }
     this.flush();
+  }
+
+  /** Without sound, each sentence is there for as long as it takes to read. The server sees to that, but for those it had made with sound. */
+  private putUp() {
+    if (this.silent && this.unread) this.onmessage?.({ data: JSON.stringify({ type: "voice", text: this.unread }) });
+    this.unread = "";
   }
 }
 

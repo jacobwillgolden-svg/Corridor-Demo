@@ -381,6 +381,27 @@ test("a line too weak for sound goes on in writing, and the sentence he was in s
   assert.equal(kinds(socket).at(-1), "Yes.", "nor of the microphone");
 });
 
+test("without sound each sentence of his is there to be read, and none of them twice", () => {
+  for (const sentToo of [false, true]) {
+    const { line, heard } = call({ weak: true });
+    const toRead = () => heard.filter((one) => !(one instanceof ArrayBuffer) && one.type === "voice").map((one) => (one as Said).text);
+    last().opens().hears({ type: "small" }, { type: "ready" }, { type: "agent", text: "One." }, { type: "state", state: "speaking" }, small(400));
+    for (const got of [1, 2, 3]) {
+      pass(8_000);
+      last().opens().hears({ type: "line", got }, small(400));
+    }
+    assert.ok(kinds(last()).includes("no_sound"));
+    if (sentToo) last().hears({ type: "voice", text: "One." });
+    assert.deepEqual(toRead(), ["One."]);
+    last().hears({ type: "flush" }, { type: "agent", text: "One." }, { type: "state", state: "speaking" }, { type: "voice", text: "One." }, { type: "turn", n: 1 });
+    assert.deepEqual(toRead(), ["One.", "One."], "the caller asked for it again");
+    last().hears({ type: "agent", text: "Two." }, small(400), { type: "agent", text: "Three." }, { type: "voice", text: "Three." }, { type: "turn", n: 2 });
+    assert.deepEqual(toRead().slice(2), ["Two.", "Three."], "also the one that was on its way with sound");
+    assert.deepEqual(heard.slice(-5).map((one) => (one as Said).text ?? (one as Said).n), ["Two.", "Two.", "Three.", "Three.", 2]);
+    line.close();
+  }
+});
+
 test("while his voice is still being made, the line isn't blamed for it", () => {
   const { heard } = call({ trip: 60 });
   const socket = last().opens();

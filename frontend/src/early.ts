@@ -1,6 +1,6 @@
 import { bringSound } from "./audio";
 import { bringLine } from "./line";
-import { asClosed, startCall, type Call, type CallEvents, type Closed } from "./live";
+import { asClosed, startCall, type Call, type CallEvents, type Closed, type Ending } from "./live";
 
 /** A call that is started before the page around it is here. What happens on it is kept, and handed over as soon as there is
  *  something to show it. Until then his words stand on a small card (index.html). */
@@ -46,16 +46,29 @@ export function begin(sound: AudioContext, line: WebSocket, { words, end, here, 
       if (name !== "ended") return;
       early = null;
       here();
-      done(refused || (given[0] === "over" ? "" : "The line dropped. Check your connection, then start a call again."));
+      const why = given[0] as Ending;
+      if (why === "over") done("");
+      else done(["line", "start", "broke"].includes(why) ? "The line dropped. Check your connection, then start a call again." : refused || words.textContent!);
     },
   });
+  let begun: Call | null = null;
+  let over = false;
   const call = Promise.race([firstHours, new Promise<null>((done) => window.setTimeout(done, HOURS_MS, null))]).then((found) => {
+    if (over) return new Promise<Call>(() => undefined); // Nobody waits for it any more, and no microphone is asked for.
     bringSound(sound);
-    return startCall(events, !found?.closed);
+    return (begun = startCall(events, !found?.closed));
   });
   const one: Early = { call, events: null, kept: [] };
   early = one;
-  end.onclick = () => void call.then((started) => started.end());
+  end.onclick = () => {
+    if (begun) return begun.end();
+    over = true;
+    early = null;
+    line.close();
+    void sound.close();
+    here();
+    done("");
+  };
   waits?.();
 }
 

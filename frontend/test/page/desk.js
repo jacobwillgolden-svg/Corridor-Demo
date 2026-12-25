@@ -2,7 +2,7 @@
 (() => {
   // `network`: without it nothing gets through, and a new connection doesn't open. `knows`: whether he still has the call of a page that
   // comes back.
-  const desk = (window.desk = { line: null, sent: [], microphone: "allowed", asked: 0, network: true, knows: true });
+  const desk = (window.desk = { line: null, sent: [], sounds: 0, microphone: "allowed", asked: 0, network: true, knows: true });
   let taken = 0;
 
   const receive = (data) => desk.line.onmessage({ data });
@@ -32,7 +32,8 @@
       if (message.type === "ping") return receive('{"type":"pong"}');
       if (message.type === "again") return receive(JSON.stringify(desk.knows ? { type: "line", got: taken } : { type: "gone" }));
       if (message.type !== "start") taken += 1;
-      if (message.type !== "sound") desk.sent.push(message);
+      if (message.type === "sound") desk.sounds += 1;
+      else desk.sent.push(message);
     }
     close() {
       this.readyState = 3;
@@ -43,7 +44,12 @@
     desk.asked += 1;
     if (desk.microphone === "asking") await new Promise((answered) => (desk.allow = answered));
     if (desk.microphone === "refused") throw new DOMException("Permission denied", "NotAllowedError");
-    return new AudioContext().createMediaStreamDestination().stream;
+    const sound = new AudioContext(), microphone = sound.createMediaStreamDestination(), caller = sound.createGain(), hum = sound.createOscillator();
+    caller.gain.value = 0;
+    desk.talks = (on) => (caller.gain.value = on ? 0.6 : 0);
+    hum.connect(caller).connect(microphone);
+    hum.start();
+    return microphone.stream;
   };
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
 

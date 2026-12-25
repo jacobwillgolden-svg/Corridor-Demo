@@ -364,8 +364,7 @@ export default function App() {
             if (name === "verify_caller") setBank(Boolean(result.bank));
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
-            if (name === "prepare_transfer") aYesSends.current = Boolean(result.allowed);
-            if (name === "confirm_transfer" && result.allowed) aYesSends.current = false;
+            if (result.allowed && (name === "prepare_transfer" || name === "confirm_transfer")) aYesSends.current = name === "prepare_transfer";
             if (name === "get_quote" && result.allowed) {
               if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
               heroRef.current?.shred();
@@ -434,6 +433,7 @@ export default function App() {
       );
       if (first) callRef.current.sendText(first); // It waits until he has picked up.
     } catch {
+      called(false);
       setOnCall(false);
       setNotice(CUT_OFF.start ?? null);
     }

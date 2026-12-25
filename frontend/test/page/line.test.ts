@@ -60,3 +60,20 @@ inBrowser("a line too weak for sound says so, and typing goes on", async (open) 
   await typed(page, "My customer ID is CUST-1001.");
   assert.ok(await page.evaluate(() => (window as any).desk.sent.some((one: any) => one.text === "My customer ID is CUST-1001.")));
 });
+
+for (const [why, message] of Object.entries({ "the sound is given up": { type: "mic", closed: "line", opens: "" }, "a script takes over": { type: "mode", mode: "backup" } })) {
+  inBrowser(`he goes on with his line when the microphone closes while somebody speaks over him: ${why}`, async (open) => {
+    const page = await open();
+    await startCall(page);
+    await says(page, part(0));
+    await settles(page, () => ((window as any).desk.sent.some((one: any) => one.type === "played") ? "" : "his greeting isn't over"));
+    await pause(500); // The microphone is open by now.
+    await says(page, [{ type: "agent", text: "Shall I send it?" }, { type: "state", state: "speaking" }]);
+    await desk(page, (desk) => desk.speaks(2));
+    await says(page, [{ type: "turn" }]);
+    await desk(page, (desk) => desk.talks(true));
+    await settles(page, () => ((window as any).desk.sounds ? "" : "the caller isn't heard over him"));
+    await says(page, [message]);
+    await settles(page, () => ((window as any).desk.sent.filter((one: any) => one.type === "played").length === 2 ? "" : "he never comes to the end of his line"), undefined, 5);
+  });
+}

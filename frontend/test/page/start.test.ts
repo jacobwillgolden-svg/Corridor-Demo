@@ -96,6 +96,28 @@ inBrowser("End call counts also before the call's own code is here", async (open
   assert.deepEqual(await page.evaluate(() => [(window as any).desk.sent, (window as any).desk.asked, !!document.querySelector(".call-panel")]), [[], 0, false], "nobody is called, and no microphone is asked for");
 });
 
+inBrowser("End call counts also while it isn't known yet whether he can listen", async (open) => {
+  let arrives = () => {};
+  const page = await open({ hold: /api\/hours|assets\/(react|page)-/, until: new Promise((done) => (arrives = done)) });
+  try {
+    await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+    await pause(500); // What a call needs is here then.
+    const card = await page.evaluate(async () => {
+      const press = (what: string) => document.querySelector<HTMLElement>(what)!.click();
+      press(".start-row .primary");
+      await new Promise((done) => setTimeout(done, 550));
+      press("#calling button");
+      return document.querySelector<HTMLElement>("#calling")!.hidden;
+    });
+    assert.ok(card, "the card is still there");
+    await pause(600);
+  } finally {
+    arrives();
+  }
+  await settles(page, () => (document.documentElement.dataset.up === "" ? "" : "the page doesn't come up"));
+  assert.deepEqual(await page.evaluate(() => [(window as any).desk.sent, (window as any).desk.asked, !!document.querySelector(".call-panel")]), [[], 0, false], "nobody is called, and no microphone is asked for");
+});
+
 inBrowser("the second half of a double tap doesn't end an early call, and after one that is over there can be another", async (open) => {
   let arrives = () => {};
   const page = await open({ size: "small phone", hold: /assets\/(react|page)-/, until: new Promise((done) => (arrives = done)) });
