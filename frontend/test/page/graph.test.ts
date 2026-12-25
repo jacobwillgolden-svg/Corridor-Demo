@@ -205,3 +205,32 @@ inBrowser("one sees that the rate is locked, and that it no longer is", async (o
   await settles(page, () => (document.querySelector(".quote-sent") ? "" : "it wasn't sent"));
   assert.equal(await page.evaluate(() => document.querySelector(".quote-lock")), null);
 });
+
+inBrowser("a tap on the amount asks him for another one, and the card shows only what the server quotes", async (open) => {
+  const page = await atTheReadBack(open);
+  const amount = () => document.querySelector(".quote-box-amount .sr-only")?.textContent;
+  await page.click(".quote-change");
+  const box = await page.evaluate(() => {
+    const input = document.activeElement as HTMLInputElement;
+    return { id: input.id, line: input.value, figure: input.value.slice(input.selectionStart!, input.selectionEnd!), keys: input.inputMode };
+  });
+  assert.deepEqual(box, { id: "caller-text", line: "Make it 2,500 dollars.", figure: "2,500", keys: "decimal" });
+  for (const key of "300") await page.keyboard.press(key);
+  assert.equal(await page.evaluate(amount), "2,500.00", "nothing is quoted yet");
+  await page.keyboard.press("Enter");
+  await settles(page, () => {
+    const { type, text } = (window as any).desk.sent.at(-1);
+    return type === "text" && text === "Make it 300 dollars." ? "" : `he was told "${text}"`;
+  });
+  assert.equal(await page.evaluate(amount), "2,500.00", "still the server's");
+
+  const quote = part(2).find((message) => message.name === "get_quote")!;
+  await says(page, [{ ...quote, result: { ...(quote.result as object), amount_usd: 300, fee_usd: 2.8, receive_amount: 299.22 } }]);
+  await settles(page, () => (document.querySelector(".quote-box-amount .sr-only")?.textContent === "300.00" ? "" : "the new quote isn't on the card"));
+
+  await says(page, part(3));
+  await settles(page, () => (document.querySelector(".quote-change") ? "the amount can still be changed after it was sent" : ""));
+  await says(page, [{ type: "tool", name: "get_quote", reason: "", result: COIN_QUOTE }]);
+  await settles(page, () => (/USDT/.test(document.querySelector(".quote")?.textContent ?? "") ? "" : "no quote for the coin"));
+  assert.equal(await page.evaluate(() => document.querySelector(".quote-change")), null, "he isn't asked for coins in dollars");
+});

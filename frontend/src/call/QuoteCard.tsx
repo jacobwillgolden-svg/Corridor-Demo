@@ -148,9 +148,15 @@ function askLine(quote: QuoteView, ready: ReadyView | null, send: BoxSide): stri
   return `Say yes to send ${send.rawText}${to ? ` to ${to}` : ""}`;
 }
 
-type Props = { quote: QuoteView; state: QuoteState; ready: ReadyView | null };
+type Props = {
+  quote: QuoteView;
+  state: QuoteState;
+  ready: ReadyView | null;
+  /** The caller wants another amount than this one, in dollars. The card doesn't change it: only a new quote does. */
+  onAmount: (figure: string) => void;
+};
 
-function Box({ side }: { side: BoxSide }) {
+function Box({ side, onChange }: { side: BoxSide; onChange?: () => void }) {
   return (
     <div className="quote-box">
       <span className="quote-box-label">
@@ -160,17 +166,23 @@ function Box({ side }: { side: BoxSide }) {
           </span>
         ) : null}
         {side.label}
+        {onChange ? (
+          <svg className="quote-pen" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z" />
+          </svg>
+        ) : null}
         {side.beside ? <span className="quote-box-beside">{side.beside}</span> : null}
       </span>
       <div className="quote-box-row">
         <span className="quote-box-amount">{side.amountNode}</span>
         <span className="quote-box-code">{side.codeLabel}</span>
       </div>
+      {onChange ? <button type="button" className="quote-change" aria-label="Change the amount" onClick={onChange} /> : null}
     </div>
   );
 }
 
-export function QuoteCard({ quote: quoted, state, ready }: Props) {
+export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
   const quote: QuoteView = ready?.on ? { ...quoted, ...ready.on } : quoted;
   const network = quote.kind === "send_coin";
   const code = (quote.kind ? quote.coin : quote.receiveCurrency || quote.currency).toUpperCase();
@@ -181,6 +193,8 @@ export function QuoteCard({ quote: quoted, state, ready }: Props) {
   const [send, get] = buildSides(quote, ready);
   const word = state === "ready" ? askLine(quote, ready, send) : (isSwap(quote.kind) && SWAP_WORDS[state]) || WORDS[state];
   const slips = state === "ready" && ready ? ready.slips.filter((slip) => slip in SLIPS) : [];
+  // Only where the caller names dollars. Once it's sent, or with a person, there's nothing left to change.
+  const changes = (!quote.kind || quote.kind === "buy_coin") && (open || state === "expired");
 
   return (
     <div className={`quote quote-${state}${quote.kind ? " quote-coin" : ""}`}>
@@ -218,7 +232,7 @@ export function QuoteCard({ quote: quoted, state, ready }: Props) {
       ) : null}
 
       <div className="quote-stack">
-        <Box side={send} />
+        <Box side={send} onChange={changes ? () => onAmount(figure(quote.amount).replace(/\.00$/, "")) : undefined} />
         <div className="quote-swap-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M12 5v14M7 14l5 5 5-5" />

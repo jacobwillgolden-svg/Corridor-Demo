@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { NAME, RECORDED } from "./brand";
 import { CallerCard } from "./call/CallerCard";
 import { LastDecision } from "./call/LastDecision";
@@ -444,6 +445,18 @@ export default function App() {
     setDraft("");
     // The suggestion that was pressed is about to go. On a phone, focus would open the keyboard.
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+    else if (inputRef.current?.inputMode === "decimal") inputRef.current.blur(); // A figure is all those keys are for.
+  }
+
+  /** A tap on the amount in the card. What the caller could say stands in the text box, with the figure ready to be typed over. It
+   *  goes to him like any other line: he asks for the new price, and reads it back. */
+  function changeAmount(figure: string) {
+    const box = inputRef.current;
+    if (!box) return;
+    flushSync(() => setDraft(`Make it ${figure} dollars.`));
+    box.inputMode = "decimal"; // On a phone, the keys for a figure. Until the box is left.
+    box.focus();
+    box.setSelectionRange("Make it ".length, "Make it ".length + figure.length);
   }
 
   function trySlip(text: string) {
@@ -529,7 +542,7 @@ export default function App() {
             <Steps at={step} />
             <Waveform ref={waveRef} />
             {known ? balances ? <Wallet balances={balances} bank={bank} short={offered} /> : null : <CallerCard small={quote !== null} />}
-            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} /> : null}
+            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} onAmount={changeAmount} /> : null}
             <LastDecision step={decisions.filter((step) => step.at > closedAt).at(-1)} number={decisions.length} />
             {noticeBox}
             <div className="call-dock">
@@ -561,6 +574,7 @@ export default function App() {
                   placeholder={micOn ? "Or type to him" : "Type to him"}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
+                  onBlur={(event) => (event.currentTarget.inputMode = "text")}
                   autoComplete="off"
                   maxLength={400}
                 />

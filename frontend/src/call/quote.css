@@ -335,10 +335,31 @@
 }
 
 .quote-box {
+  position: relative;
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
+}
+
+/* The whole box can be tapped. It lies over what stands in it, and changes none of that. */
+.quote-change {
+  position: absolute;
+  inset: -1px;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+}
+
+.quote-pen {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--button);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
 }
 
 .quote-box-label {
