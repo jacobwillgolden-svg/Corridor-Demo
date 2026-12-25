@@ -1,11 +1,11 @@
 # He didn't finish his lines
 
-On a real phone the clerk stopped in the middle of his sentences, in a quiet room too. This bench provokes every way we could find in
-which one of his lines ends early, and says how often it happens. Nobody speaks on these calls, so whatever stops him is a fault.
+The clerk stopped in the middle of his sentences, in a quiet room too. This bench provokes every way we could find in which one of his
+lines ends early, and says how often it happens. Nobody speaks on these calls, so whatever stops him is a fault.
 
 `lines.ts` runs the page's own call code in the made-up browser of [evals/loud-room](../loud-room/README.md). `phones.py` makes what a
-phone's echo canceller leaves of his voice, with a real canceller (WebRTC's). `phone_line.py` is a weak connection between two network
-rooms of one Linux machine, with the kernel's own TCP at both ends.
+phone's echo canceller leaves of his voice, with a real canceller. `phone_line.py` is a weak connection between two network rooms of one
+Linux machine, with the kernel's own TCP at both ends, and `in_a_browser.cjs` makes a call over it in a real browser.
 
 ## Before and after, on 25 December 2026
 
@@ -14,22 +14,33 @@ rooms of one Linux machine, with the kernel's own TCP at both ends.
 | What is going on | Said without a break | Broken off, times a minute |
 | --- | --- | --- |
 | Nothing, a quiet room | 100 % | none |
-| Breathing into a headset, volume turned up | 43 % → 100 % | 9.5 for 1.3 s → none |
-| A cable on a shirt | 43 % → 100 % | 10.0 for 1.1 s → none |
+| The same, volume turned up | 100 % | none |
+| Soft breathing into a headset, volume turned up | 53 % → 100 % | 8.3 for 1.2 s → none |
+| Breathing into a headset | 100 % | none |
+| The same, volume turned up | 43 % → 100 % | 9.5 for 1.3 s → none |
+| A cable on a shirt, softly | 100 % → 93 % | none → 0.8 for 1.0 s |
+| A cable on a shirt | 43 % → 97 % | 10.0 for 1.1 s → 0.4 for 0.9 s |
+| Typing | 97 % → 100 % | 0.4 for 4.3 s → none |
 | A chair | 67 % → 100 % | 6.2 for 2.7 s → none |
 | A door | 90 % → 100 % | 1.2 for 1.8 s → none |
-| Somebody eats | 83 % → 90 % | 2.1 for 3.0 s → 1.2 for 2.8 s |
-| His own echo, steady, without a canceller | 100 % | none |
+| Somebody eats | 83 % → 90 % | 2.1 for 3.0 s → 1.2 for 2.9 s |
+| A living room | 97 % → 100 % | 0.4 for 1.8 s → none |
+| His own echo, steady | 100 % | none |
 | His own echo, let through now and then | 60 % → 100 % | 6.2 for 0.8 s → none |
-| Loudspeaker, driven hard | 80 % → 100 % | 2.5 for 0.8 s → none |
+| The same, over a steady one | 80 % → 100 % | 2.5 for 0.8 s → none |
+| Loudspeaker, the canceller works | 100 % | none |
+| Loudspeaker, driven hard | 83 % → 100 % | 2.1 for 0.8 s → none |
+| The same, volume turned up | 80 % → 100 % | 2.5 for 0.8 s → none |
 | Loudspeaker, the phone is moved about | 70 % → 100 % | 3.7 for 0.8 s → none |
-| His own echo, and a page that is busy at times | 87 % → 100 % | 1.7 for 0.9 s → none |
+| Loudspeaker, no canceller at all | 100 % → 97 % | none → 0.4 for 0.9 s |
 | Music, 10 dB under a caller's voice | 80 % → 100 % | 2.5 for 16.7 s → none |
-| A song | 80 % → 97 % | 2.5 for 2.9 s → 0.8 for 1.0 s |
+| A song | 80 % → 93 % | 2.5 for 2.9 s → 1.2 for 1.2 s |
 | Somebody else talks | 73 % → 100 % | 4.6 for 5.4 s → none |
+| His own echo, and a page that is busy at times | 87 % → 100 % | 1.7 for 0.9 s → none |
 
 "Loudspeaker" is a phone on its loudspeaker with an echo canceller. "Volume turned up": the phone raises a quiet microphone by itself, and
-the breath of whoever holds it with it.
+the breath of whoever holds it with it. Two rows got a little worse: a cable that rubs so softly that it was under the old limit, and a
+phone without any echo canceller, where he can stop once at a word of his own.
 
 And whole calls in a real browser, with our real server and real TCP between them, on a line that is late, loses packets or is thin:
 
@@ -39,10 +50,11 @@ And whole calls in a real browser, with our real server and real TCP between the
 | 300 ms, 2 % of the packets are lost | 58, 45, 34 (11.0, 7.8, 4.9 s in all) | 3.4, 9.5, 4.8 s | none, three times | 1.9, 1.2, 1.1 s |
 | The same, and nothing at all for up to 2.5 s at times | 46, 10, 5 (18.5, 4.2, 1.0 s) | 3.1, 4.8, 3.2 s | none, three times | 2.0, 1.2, 2.0 s |
 | 120 ms, 330 kbit/s | 29, 33 (3.7, 3.4 s), and once the page hung up | 14.6, 15.7 s | none, three times | 2.2, 2.3, 2.3 s |
-| 120 ms, 180 kbit/s | 50 (23.1 s), and once the page hung up | 14.7 s | 4, 5, 4 (9.4, 9.4, 6.8 s), in his hello | 2.5, 2.8, 2.5 s |
+| 120 ms, 180 kbit/s | 50, 46 (23.1, 21.8 s), and once the page hung up | 14.7, 14.7 s | 4, 5, 4 (9.4, 9.4, 6.8 s), in his hello | 2.5, 2.8, 2.5 s |
 
 Each is one call with four lines, 28 seconds of his voice. "Now" is together with the work on slow connections, which has a branch of its own until
-the two are joined: a smaller sound, and a connection that comes back.
+the two are joined: a smaller sound, and a connection that comes back. On this branch alone there are fewer holes on a weak line than
+before, but longer ones, for his voice is still plain sound.
 
 ## Proven
 
@@ -63,23 +75,29 @@ the two are joined: a smaller sound, and a connection that comes back.
 
 ## What mends it
 
-- Something heard over him only makes him quieter (`frontend/src/listen/over.ts`). What fades with him was himself. What goes on is the
-  caller, and stops him half a second after they began, instead of a sixth. A short word is written down while he goes on, and "stop",
-  "no" or "wait" still stop him.
+- Something heard over him only makes him quieter (`frontend/src/listen/over.ts`). What fades with him was himself. What goes on as loud as it
+  was is the caller, and stops him half a second after they began, instead of a sixth. A short word is written down while he goes on, and
+  "stop", "no" or "wait" still stop him. A pause as in "No ... wait" doesn't tear their words in two. Whatever is still open when he has finished
+  is the caller's turn, from their first word.
+- If the server says that it was nobody, the page knows that he can be that loud, and the same word doesn't stop him again.
 - The networks of the loud room know a voice from a breath. Until they are there, a sound over him needs a pitch.
 - A line made before goes out in pieces of a fifth of a second. He begins when a third of a second of him is there, and after a hole he waits for a
   little more, so there is one pause instead of a stutter.
 - A voice that breaks off takes the line up again from the sentence it was in, and a sound too short for its line is never kept
   (`backend/app/whole_voice.py`).
-- The microphone has a sound context of its own. In WebKit, a worklet beside his voice moves it to a thread that isn't a real-time one.
+- The microphone has a sound context of its own, at the 16 kHz that is needed. By WebKit's source all contexts of one rate share an output, and a
+  worklet in one of them moves it to a thread that isn't a real-time one, his voice with it.
 - A smaller sound for a weak line, and a connection that comes back, are the line's own part and not in this folder.
+
+And a yes only counts for what he has just read out: not from before, not from a scrap of sound over his last words, and not after a
+correction that couldn't be made out (`backend/app/session.py`).
 
 ## Ruled out
 
-The room's own hiss, however far the phone turns it up. A steady echo, even with no canceller at all. The server being too busy. A line that is
-stopped and goes on again losing words: he only says up to a second of it twice. The silent switch.
+The room's own hiss, however far the phone turns it up. A steady echo. The server being too busy. A line that is stopped and goes on again
+losing words: he only says up to a second of it twice. The silent switch.
 
-## What only a real iPhone can show
+## What only a phone in somebody's hand can show
 
 How often its own canceller lets him through. Whether his voice crackles or gets quieter while the microphone is open (open reports for
 some versions of iOS). What a call, an alarm or a Bluetooth headset does to a line.
@@ -92,11 +110,22 @@ its own log. There's no word of the call in it.
 ## Run it
 
 ```sh
-python evals/loud-room/make_calls.py sounds.json calls        # For the clerk's lines: copy calls/clerk to sounds/clerk.
-python evals/whole-lines/phones.py sounds                      # And 48 kHz floats of a chair, a door ... in sounds/rooms.
+python evals/loud-room/make_calls.py sounds.json calls        # For the clerk's lines.
+mkdir -p sounds/rooms && cp -r calls/clerk sounds/            # And 48 kHz floats in sounds/rooms: typing.f32, chair, door, munching,
+python evals/whole-lines/phones.py sounds                     # livingroom, music, song and talker.
 for part in 1 2 3 4; do PART=$part/4 node evals/whole-lines/lines.ts sounds after & done; wait
-for part in 1 2 3 4; do PART=$part/4 DESK=before node evals/whole-lines/lines.ts sounds before <main>/frontend & done; wait
-python evals/whole-lines/table.py before after
+mkdir main && git archive 38b7988 frontend/src frontend/public | tar x -C main
+for part in 1 2 3 4; do PART=$part/4 DESK=before node evals/whole-lines/lines.ts sounds before main/frontend & done; wait
+python evals/whole-lines/table.py before after                # All kinds, also on a made-up line without TCP.
 ```
 
-The clerk is a free speech program here, and the chair, the door and the rest are from MS-SNSD (CC0).
+`ONLY="cable|chair"` runs only these. The clerk is a free speech program here, and the chair, the door and the rest are from MS-SNSD (CC0).
+
+The calls over a weak line need Linux, root and Playwright, and something that stands in for Google in the desk's room:
+
+```sh
+python evals/whole-lines/phone_line.py --late 60 --loss 0 --kbits 330 &       # Or: --late 150 --loss 0.02 --kbits 4000 --gaps 8,0.5,2.5
+ip netns exec desk <the server, on 10.77.0.1:8000>
+ip netns exec phone node evals/whole-lines/in_a_browser.cjs http://10.77.0.1:8000/ "My ID is CUST-1001 and the last four is 4412" \
+  "Send 50 dollars to Maria Gonzalez in Panama" "Yes, send it."
+```

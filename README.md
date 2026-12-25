@@ -31,10 +31,10 @@ Quotes may use live market rates.
 **In a loud room** the page has to know who is talking to it. Loudness doesn't say: a song is loud too. So two small networks
 run on the phone itself, in a thread of their own. The first knows speech from other sounds, and the second, which we taught with
 made-up calls, knows the voice close to the microphone from a singer or the next table. Together they are a quarter of a megabyte, and
-they are fetched once the clerk has said hello. Until then, or on a phone that is too slow for them, the page goes by loudness. When it's loud,
-a "yeah" that would send money has to be a whole "yes, send it", because songs say yeah too, and that and every number has to be heard
-alike twice. If the clerk can't make it out, he says so once and the page offers typing. The code is in `frontend/src/listen` and
-`backend/app/loud.py`, and [evals/loud-room](evals/loud-room/README.md) has the measurements.
+they are fetched while the clerk says hello. Until they are there, or on a phone that is too slow for them, the page goes by loudness. When it's
+loud, a "yeah" that would send money has to be a whole "yes, send it", because songs say yeah too, and a second model has to hear it as well.
+It listens to every number again too, and if the two differ, he asks. If the clerk can't make it out, he says so once and the page offers
+typing. The code is in `frontend/src/listen` and `backend/app/loud.py`, and [evals/loud-room](evals/loud-room/README.md) has the measurements.
 
 **He finishes his lines.** A scrap of his own voice in the microphone, a breath or a chair only makes him quieter for a moment. Whoever goes
 on talking stops him. After a call the start page shows how each of his lines came through and what stopped it, in numbers and without a word

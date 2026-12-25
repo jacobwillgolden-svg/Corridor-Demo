@@ -2,8 +2,8 @@
 
     python evals/whole-lines/phones.py <folder of sounds>        # Needs numpy, scipy and aec-audio-processing.
 
-The loudspeaker, the way to the microphone and the hand that holds the phone are made up. The canceller is a real one: WebRTC's, which
-browsers other than an iPhone's use. Mostly it leaves nothing at all, and now and then a scrap of him that is as loud as a caller.
+The loudspeaker, the way to the microphone and the hand that holds the phone are made up. The canceller is a real one, which most browsers
+use, though not an iPhone's. Mostly it leaves nothing at all, and now and then a scrap of him that is as loud as a caller.
 """
 
 from __future__ import annotations

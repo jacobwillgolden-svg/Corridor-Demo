@@ -7,7 +7,7 @@ import { registerHooks } from "node:module";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const RATE = 48000;
+export const RATE = 48000; // Of the speaker and of the microphone.
 const QUANTUM = 128;
 const QUANTUM_MS = (QUANTUM / RATE) * 1000;
 const POST_MS = 2; // From the sound's thread to the page's.
@@ -182,7 +182,7 @@ class Player extends Node {
 
 class Microphone extends Node {
   override work(samples: Float32Array) {
-    samples.set(this.sound.world.microphone);
+    samples.set(this.sound.every === 1 ? this.sound.world.microphone : this.sound.world.slower(this.sound.every));
   }
 }
 
@@ -224,7 +224,9 @@ class Worklet extends Node {
 }
 
 class Sound {
-  sampleRate = RATE;
+  sampleRate: number;
+  /** Its 128 samples last so many times as long as the speaker's. */
+  every: number;
   state = "running";
   outputLatency = 0;
   clock: Clock;
@@ -233,7 +235,10 @@ class Sound {
   worklets = new Set<Worklet>();
   processors = new Map<string, new (options: object) => { process(): boolean }>();
   destination: Node;
-  constructor(world: World) {
+  constructor(world: World, sampleRate = RATE) {
+    if (RATE % sampleRate) throw new Error("not here");
+    this.sampleRate = sampleRate;
+    this.every = RATE / sampleRate;
     this.world = world;
     this.clock = world.clock;
     this.outputLatency = world.late;
@@ -253,7 +258,7 @@ class Sound {
       const Base = class {
         port = Worklet.nextPort;
       };
-      new Function("sampleRate", "AudioWorkletProcessor", "registerProcessor", code)(RATE, Base, (name: string, Processor: never) => this.processors.set(name, Processor));
+      new Function("sampleRate", "AudioWorkletProcessor", "registerProcessor", code)(this.sampleRate, Base, (name: string, Processor: never) => this.processors.set(name, Processor));
     },
   };
   createBuffer = (_channels: number, length: number, sampleRate: number) => {
@@ -314,6 +319,7 @@ export class World {
   #speaker: Float32Array;
   #line: { onmessage?: (event: { data: unknown }) => void } | null = null;
   #loading: Promise<unknown> | null = null; // Code that the page has asked for. No time goes by until it's there.
+  #taken = new Float32Array(4096); // The latest of the microphone.
 
   constructor(page: string, room: Room) {
     this.page = page;
@@ -324,6 +330,22 @@ export class World {
 
   get seconds() {
     return this.at / RATE;
+  }
+
+  /** The microphone for a sound with a lower rate: its next 128 samples, with nothing above half that rate in them. */
+  slower(every: number): Float32Array {
+    const reach = 16 * every;
+    const cut = 0.46 / every;
+    const newest = this.#taken.length - 1;
+    return Float32Array.from({ length: QUANTUM }, (_, i) => {
+      const middle = newest - reach - (QUANTUM - 1 - i) * every;
+      let sum = 0;
+      for (let k = -reach; k <= reach; k++) {
+        const wave = k === 0 ? 2 * cut : Math.sin(2 * Math.PI * cut * k) / (Math.PI * k);
+        sum += this.#taken[middle + k] * wave * (0.5 + 0.5 * Math.cos((Math.PI * k) / reach));
+      }
+      return sum;
+    });
   }
 
   /** The server says something to the page. */
@@ -350,8 +372,8 @@ export class World {
     const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
     put("navigator", { mediaDevices: { ...target, getUserMedia: async () => stream, getSupportedConstraints: () => ({}), enumerateDevices: async () => [] }, hardwareConcurrency: 4, userAgent: "bench" });
     put("AudioContext", class {
-      constructor() {
-        return new Sound(world) as never;
+      constructor(options?: { sampleRate?: number }) {
+        return new Sound(world, options?.sampleRate) as never;
       }
     });
     put("AudioWorkletNode", class {
@@ -446,10 +468,13 @@ export class World {
       for (let i = 0; i < QUANTUM; i++) this.microphone[i] += echo * this.#speaker[(from + i) & mask];
     }
     for (let i = 0; i < QUANTUM; i++) this.microphone[i] = Math.max(-1, Math.min(1, this.microphone[i]));
+    this.#taken.copyWithin(0, QUANTUM);
+    this.#taken.set(this.microphone, this.#taken.length - QUANTUM);
     const out = new Float32Array(QUANTUM);
     for (const sound of this.sounds) {
+      if ((this.at / QUANTUM) % sound.every) continue;
       const from = sound.destination.pull(this.at);
-      for (let i = 0; i < QUANTUM; i++) out[i] += from[i];
+      if (sound.every === 1) for (let i = 0; i < QUANTUM; i++) out[i] += from[i]; // The microphone's own says nothing.
     }
     for (let i = 0; i < QUANTUM; i++) this.#speaker[(this.at + i) & mask] = out[i];
     if (!this.room.busy?.(this.seconds) && this.clock.due()) await new Promise<void>((done) => setImmediate(done));

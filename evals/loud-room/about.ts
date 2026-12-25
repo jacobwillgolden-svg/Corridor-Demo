@@ -1,9 +1,10 @@
-/** What the page's speech network makes of each made-up scene: the input of the layer that teach.py teaches.
+/** What the page's speech network makes of each made-up scene, and how loud the clerk was: the input of the layer that teach.py teaches.
  *
  *     PART=1/4 node evals/loud-room/about.ts <folder of scenes> */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ABOUT, CHUNK, speech } from "../../frontend/src/listen/speech.ts";
+import { inputs, INPUTS } from "../../frontend/src/listen/closest.ts";
+import { CHUNK, speech } from "../../frontend/src/listen/speech.ts";
 
 const read = (path: string | URL) => {
   const bytes = readFileSync(path);
@@ -15,14 +16,15 @@ const weights = read(new URL("../../frontend/src/listen/speech.bin", import.meta
 
 for (const name of readdirSync(folder).filter((file) => file.endsWith(".pcm")).sort().filter((_, at) => at % of === part - 1)) {
   const sound = new Int16Array(read(join(folder, name)));
+  const his = new Float32Array(read(join(folder, name.replace(".pcm", ".clerk"))));
   const net = speech(weights);
   const chunks = Math.floor(sound.length / CHUNK);
-  const out = new Float32Array(chunks * ABOUT);
+  const out = new Float32Array(chunks * INPUTS);
   let quiet = 0;
   let since = 0;
   for (let k = 0; k < chunks; k++) {
     const sure = net.hear(Float32Array.from(sound.subarray(k * CHUNK, (k + 1) * CHUNK), (one) => one / 32768));
-    out.set(net.about, k * ABOUT);
+    inputs(net.about, his[k], out.subarray(k * INPUTS, (k + 1) * INPUTS));
     // As worker.ts does: its memory starts afresh now and then, while nobody speaks.
     since += 1;
     quiet = sure < 0.1 ? quiet + 1 : 0;
