@@ -14,7 +14,7 @@ export function seamless(from: number, to: number) {
       const most = samples.length; // As far as there are two samples on either side.
       const out = new Float32Array(Math.max(0, Math.ceil((most - at) / step)));
       for (let i = 0; i < out.length; i++, at += step) {
-        const k = Math.floor(at);
+        const k = Math.min(most - 1, Math.max(0, Math.floor(at))); // The steps don't add up to the last digit.
         const t = at - k;
         const [a, b, c, d] = [all[k], all[k + 1], all[k + 2], all[k + 3]];
         out[i] = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));

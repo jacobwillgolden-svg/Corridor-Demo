@@ -40,7 +40,7 @@ export type LineRecord = {
 };
 
 export type CallRecord = {
-  /** Such as "iPhone, iOS 18.6". */
+  /** Such as "iPhone, Safari 26.1". */
   device: string;
   /** Of the microphone, once it's open: samples a second. */
   mic: number;
@@ -53,7 +53,9 @@ const round = (value: number, by = 100) => Math.round(value * by) / by;
 
 export function deviceOf(agent: string): string {
   const [, kind, version] = /\((iPhone|iPad)[^)]*? OS (\d+_\d+)/.exec(agent) ?? [];
-  if (kind) return `${kind}, iOS ${version.replace("_", ".")}, Safari ${/Version\/([\d.]+)/.exec(agent)?.[1] ?? "?"}`;
+  const safari = /Version\/([\d.]+)/.exec(agent)?.[1];
+  if (kind && Number.parseInt(safari ?? "0") >= 26) return `${kind}, Safari ${safari}`; // From there on it always says iOS 18.
+  if (kind) return `${kind}, iOS ${version.replace("_", ".")}, Safari ${safari ?? "?"}`;
   const [, android] = /Android (\d+)/.exec(agent) ?? [];
   return android ? `Android ${android}` : /Mac OS X/.test(agent) ? "Mac" : /Windows/.test(agent) ? "Windows" : "a computer";
 }
@@ -124,29 +126,4 @@ export function callRecord(now: () => number, done: (line: LineRecord) => void) 
       if (line) line.stuck += 1;
     },
   };
-}
-
-const seconds = (value: number) => `${value.toFixed(1)} s`;
-const ENDS: Record<LineRecord["end"], string> = {
-  all: "", cut: "The caller had the floor.", typed: "Something was typed or tapped.", "hung up": "The call was ended.", "sound stopped": "The phone had stopped the sound.",
-  "line lost": "The connection was gone.", over: "The call was over.",
-};
-
-/** One line of his in plain words. */
-export function inWords(line: LineRecord): string {
-  const much = line.came ? `${line.end === "all" ? "All" : `${seconds(line.heard)} of`} ${seconds(line.came)} heard.` : line.written ? "" : "No sound of it came.";
-  const written = line.written ? [line.came ? "The rest had no voice and was only written." : "It had no voice and was only written."] : [];
-  const stops = line.stops.map(({ at, was, level, limit, held, then }) =>
-    was === "scrap" ? `A short sound over him after ${seconds(at)}, and he went on (${level} loud, over ${limit}).`
-      : `Somebody heard over him after ${seconds(at)} (${level} loud, over ${limit})${then === "went on" ? `, and he went on ${seconds(held)} later` : ""}.`);
-  const holes = line.holes ? [`${line.holes === 1 ? "A hole" : `${line.holes} holes`} of ${seconds(line.silent)}: his voice came too slowly.`] : [];
-  const phone = line.sound ? [`The phone's sound was ${line.sound}.`] : [];
-  const stuck = line.stuck ? ["The phone's sound stood still and was started again."] : [];
-  return [much, ENDS[line.end], ...written, ...stops, ...holes, ...phone, ...stuck].filter(Boolean).join(" ");
-}
-
-/** All of it, to be sent to somebody. */
-export function asText({ device, mic, networks, lines }: CallRecord): string {
-  const head = `${device}. Microphone ${mic ? `${mic / 1000} kHz` : "off"}. Listening networks: ${networks || "not loaded"}.`;
-  return [head, ...lines.map((line) => `${line.line}. ${inWords(line)} First sound after ${seconds(line.waited)}, longest wait for more of it ${seconds(line.gap)}.`)].join("\n");
 }

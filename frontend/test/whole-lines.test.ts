@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { World } from "../../evals/loud-room/browser.ts";
-import { asText, callRecord, deviceOf, inWords } from "../src/call-record.ts";
+import { asText, inWords } from "../src/call/in-words.ts";
+import { callRecord, deviceOf } from "../src/call-record.ts";
 import { overHim } from "../src/listen/over.ts";
 import { voiced } from "../src/listen/near.ts";
 import { hisEcho } from "../src/over-him.ts";
@@ -189,7 +190,8 @@ test("the record says in plain words what became of each line, and has no word o
 });
 
 test("which phone it was", () => {
-  assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1"), "iPhone, iOS 18.6, Safari 27.1");
+  assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1"), "iPhone, Safari 27.1");
+  assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Mobile/15E148 Safari/604.1"), "iPhone, iOS 17.4, Safari 17.4.1");
   assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36"), "Android 15");
 });
 
@@ -201,6 +203,8 @@ test("the pieces of his voice are joined without a seam, at any rate of the spea
     const whole = one.next(line);
     const cuts = [0, 700, 6000, 6001, 6003, 12007, 24000];
     const parts = cuts.slice(1).flatMap((to, i) => [...many.next(line.subarray(cuts[i], to))]);
+    const even = seamless(24000, rate); // As the server sends him: the steps between two samples don't add up to the last digit.
+    for (let i = 0; i < 50; i++) assert.ok(even.next(line.subarray(0, 4800)).every(Number.isFinite), `at ${rate}`);
     assert.ok(Math.abs(parts.length - rate) <= 3 && Math.abs(parts.length - whole.length) <= 1, `${parts.length} at ${rate}`);
     assert.ok(parts.every((sample, i) => Math.abs(sample - (whole[i] ?? sample)) < 1e-6), "in pieces as in one");
     const late = 1 / 24000; // The curve needs one sample ahead.

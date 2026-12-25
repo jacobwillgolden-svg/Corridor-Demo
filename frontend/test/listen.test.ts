@@ -176,12 +176,72 @@ test("with them each frame goes on with its answer", () => {
 });
 
 test("if they fall behind, nothing is lost and the page goes on without them", () => {
-  let answered = 0;
+  const before = performance.now;
+  let [time, answered] = [0, 0];
+  performance.now = () => time;
   const made = workerThat((message, answer) => ("speech" in message ? answer({ state: "used" }) : ++answered <= 2 && answer({ sure: 0.5, anybody: 0.9 })));
-  const { given, ear } = listenTo(14);
-  assert.deepEqual(given, ["1:0.5", "2:0.5", ...Array.from({ length: 12 }, (_, i) => `${i + 3}`)]);
+  const given: string[] = [];
+  let state = "";
+  const ear = ears(({ level }, known) => given.push(known ? `${level}:${known.sure}` : `${level}`), (now) => (state = now));
+  ear.load();
+  for (let level = 1; level <= 60; level++, time += 40) ear.hear({ pcm: new ArrayBuffer(1280), level, his: 0 });
+  performance.now = before;
+  assert.deepEqual(given, ["1:0.5", "2:0.5", ...Array.from({ length: 58 }, (_, i) => `${i + 3}`)]);
   assert.equal(made[0].ended, true);
+  assert.equal(state, "too slow");
   ear.close();
+});
+
+test("a moment in which the page was busy says nothing about them", () => {
+  const before = performance.now;
+  let time = 0;
+  performance.now = () => time;
+  const answers: (() => void)[] = [];
+  const made = workerThat((message, answer) => ("speech" in message ? answer({ state: "used" }) : void answers.push(() => answer({ sure: 0.5, anybody: 0.9 }))));
+  const given: string[] = [];
+  const ear = ears(({ level }, known) => given.push(known ? `${level}:${known.sure}` : `${level}`));
+  ear.load();
+  const hear = (from: number, to: number) => {
+    for (let level = from; level <= to; level++) ear.hear({ pcm: new ArrayBuffer(1280), level, his: 0 });
+  };
+  hear(1, 20); // All that the microphone took in 0.8 s, at once.
+  time += 100;
+  answers.splice(0).forEach((act) => act());
+  assert.deepEqual(given, Array.from({ length: 20 }, (_, i) => `${i + 1}:0.5`));
+  hear(21, 21); // And once the page was busy before it could read the answer. That frame goes on without, and the next ones don't get its answer.
+  time += 400;
+  hear(22, 22);
+  answers.splice(0).forEach((act) => act());
+  hear(23, 23);
+  answers.splice(0).forEach((act) => act());
+  performance.now = before;
+  assert.deepEqual(given.slice(20), ["21", "22", "23:0.5"]);
+  assert.equal(made[0].ended, false);
+  ear.close();
+});
+
+test("a worker whose own file didn't come through is asked for again", () => {
+  const before = globalThis.setTimeout;
+  const waits: number[] = [];
+  Object.assign(globalThis, { setTimeout: (run: () => void, ms: number) => (waits.push(ms), run(), 0) });
+  const tell: string[] = [];
+  let [made, comes] = [0, 3];
+  (globalThis as Record<string, unknown>).Worker = class {
+    onmessage: ((event: { data: FromWorker }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    n = ++made;
+    postMessage() {
+      if (this.n < comes) this.onerror?.();
+      else if (this.n === comes) this.onmessage?.({ data: { state: "used" } });
+    }
+    terminate() {}
+  };
+  ears(() => undefined, (state) => tell.push(state)).load();
+  assert.deepEqual([made, waits, tell], [3, [1000, 4000], ["used"]]);
+  [made, comes] = [0, 99];
+  ears(() => undefined, (state) => tell.push(state)).load();
+  assert.deepEqual([made, tell], [4, ["used", "didn't come"]]);
+  globalThis.setTimeout = before;
 });
 
 test("the worker fetches both, and says when it can't have them or the phone is too slow", async () => {

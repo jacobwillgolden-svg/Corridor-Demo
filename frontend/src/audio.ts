@@ -97,7 +97,7 @@ export function pcmPlayer(context: AudioContext, rate: number): PcmPlayer {
   function begin() {
     if (!early.length) return;
     const hole = context.currentTime - next;
-    if (inLine && hole > 0) {
+    if (inLine && next > 0 && hole > 0) {
       // The line was slower than he speaks. A pause now, and then on, is better than a stutter all along.
       holes.count += 1;
       holes.seconds += hole;

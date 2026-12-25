@@ -14,57 +14,79 @@ export type Ears = {
   close: () => void;
 };
 
-const LATE = 8; // Frames that may wait for an answer. After a third of a second the page goes on without, for the rest of the call.
+const LATE_MS = 330; // For an answer. Then the page goes on without it.
+const MOST_LATE = 5; // Times within ten seconds. Then this phone is too slow for them.
+const LATELY_MS = 10_000;
+const AGAIN_MS = [1_000, 4_000, 15_000]; // The worker's own file didn't come through.
 
 /** `tell` hears what became of the networks, for the record of the call. */
 export function ears(give: (frame: Frame, known?: Known) => void, tell: (state: State) => void = () => undefined): Ears {
   let worker: Worker | null = null;
   let ready = false;
-  let waiting: Frame[] = [];
+  let closed = false;
+  let waiting: { frame: Frame; since: number }[] = [];
+  let gone = 0; // Frames that went on without their answer, which is still to come.
+  let late: number[] = [];
+  let lost = 0;
+  let again = 0;
 
   const stop = () => {
     worker?.terminate();
     ready = false;
+    gone = 0;
   };
-  const without = () => {
-    stop();
-    waiting.splice(0).forEach((frame) => give(frame));
-  };
+  const without = () => waiting.splice(0).forEach(({ frame }) => give(frame));
   const ask = (message: ToWorker) => worker?.postMessage(message);
+
+  function failed() {
+    const used = ready;
+    stop();
+    without();
+    if (closed || used || lost >= AGAIN_MS.length) return tell(used ? "too slow" : "didn't come");
+    again = setTimeout(load, AGAIN_MS[lost++]);
+  }
+
+  function load() {
+    try {
+      worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+      worker.onerror = failed;
+      worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+        if ("state" in data) {
+          ready = data.state === "used";
+          if (!ready) stop();
+          return tell(data.state);
+        }
+        if (gone) return void (gone -= 1);
+        const first = waiting.shift();
+        if (first) give(first.frame, data);
+      };
+      ask({ speech: new URL("./speech.bin", import.meta.url).href, closest: new URL("./closest.bin", import.meta.url).href });
+    } catch {
+      failed();
+    }
+  }
 
   return {
     hear(frame) {
       if (!ready) return give(frame);
-      waiting.push(frame);
+      const now = performance.now();
+      waiting.push({ frame, since: now });
       ask({ pcm: frame.pcm, his: frame.his });
-      if (waiting.length <= LATE) return;
+      // By the clock. After a moment in which the page was busy, many frames come at once, and that says nothing about the networks.
+      if (!waiting.length || now - waiting[0].since < LATE_MS) return;
+      gone += waiting.length;
       without();
+      late = [...late.filter((at) => now - at < LATELY_MS), now];
+      if (late.length < MOST_LATE) return;
+      stop();
       tell("too slow");
     },
     load() {
-      if (worker) return;
-      try {
-        worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-        worker.onerror = () => {
-          if (!ready) tell("didn't come");
-          without();
-        };
-        worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
-          if ("state" in data) {
-            ready = data.state === "used";
-            if (!ready) stop();
-            return tell(data.state);
-          }
-          const frame = waiting.shift();
-          if (frame) give(frame, data);
-        };
-        ask({ speech: new URL("./speech.bin", import.meta.url).href, closest: new URL("./closest.bin", import.meta.url).href });
-      } catch {
-        without();
-        tell("didn't come");
-      }
+      if (!worker && !closed) load();
     },
     close() {
+      closed = true;
+      clearTimeout(again);
       waiting = [];
       stop();
     },

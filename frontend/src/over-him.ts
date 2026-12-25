@@ -43,7 +43,7 @@ export function hisEcho(late: () => number = () => 0): HisEcho {
     frame(mic, voice, somebodyElse) {
       his.push(voice);
       while (his.length > HEARD_LATE + Math.round(late() / FRAME_SECONDS)) his.shift();
-      if (trial && --trial === 0) share = before; // Nobody has said that it was his.
+      if (trial && --trial === 0) share = most = before; // Nobody has said that it was his.
       const peak = loudest();
       if (peak < SOUNDING) return 0;
       const limit = share * peak * CLEARLY;
@@ -56,7 +56,7 @@ export function hisEcho(late: () => number = () => 0): HisEcho {
         share = Math.max(share, now);
         return Infinity;
       }
-      if (!somebodyElse && mic <= limit) {
+      if (!somebodyElse && !trial && mic <= limit) {
         // Up at once, when he is turned up. Down slowly: a second in which he paused says little.
         heard += 1;
         most = Math.max(most, now);
@@ -74,8 +74,11 @@ export function hisEcho(late: () => number = () => 0): HisEcho {
         if (!trial) before = share;
         trial = 0;
         share = raised = Math.max(share, ...shares);
-      } else if (caller) share = before;
-      else trial = ON_TRIAL;
+      } else if (caller) {
+        // What was louder than him just now was the caller. As his own voice it would shut them out the next time.
+        share = most = before;
+        shares.length = 0;
+      } else trial = ON_TRIAL;
     },
     wrong() {
       share = Math.max(share, trial ? raised : 0, ...shares);
