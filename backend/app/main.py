@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-import gzip
+import base64
+import hashlib
 import ipaddress
 import json
 import logging
 import os
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
@@ -207,40 +209,38 @@ async def call_socket(socket: WebSocket) -> None:
     await _serve_call(socket)
 
 
-_SQUEEZE = {
-    ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-    ".svg": "image/svg+xml", ".glb": "model/gltf-binary",
+_KINDS = {
+    ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".txt": "text/plain",
+    ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif",
+    ".glb": "model/gltf-binary", ".woff2": "font/woff2",
 }
+_SMALLER = (("br", ".br"), ("gzip", ".gz"))  # The build writes these beside each file that gets smaller. The smallest first.
 
 
 def _mount_frontend(application: FastAPI) -> None:
     dist = Path(FRONTEND_DIST).resolve()
     # Only files that were in the built page when the server started. A path is looked up, never opened.
-    files = {item.relative_to(dist).as_posix(): item for item in dist.rglob("*") if item.is_file()} if dist.exists() else {}
-    # The globes' models are megabytes as they are. Each file goes out whole until its squeezed copy is ready.
-    small: dict[str, bytes] = {}
-
-    def squeeze() -> None:
-        for path, item in files.items():
-            if item.suffix in _SQUEEZE:
-                small[path] = gzip.compress(item.read_bytes(), 9)
-
-    threading.Thread(target=squeeze, daemon=True).start()
+    files = {item.relative_to(dist).as_posix(): item.read_bytes() for item in dist.rglob("*") if item.is_file()} if dist.exists() else {}
+    small = {path: files.pop(path) for path in [*files] if path.endswith((".br", ".gz"))}
+    marks = {path: f'W/"{hashlib.sha256(body).hexdigest()[:20]}"' for path, body in files.items()}
 
     @application.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    def page(path: str, request: Request):
+    async def page(path: str, request: Request):
         if path not in files:
             if "index.html" not in files or "." in path.rsplit("/", 1)[-1] or path.startswith(("api/", "assets/")):
                 return _plain(404)
             path = "index.html"
-        kept = {"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"}
-        kind = _SQUEEZE.get(files[path].suffix)
-        if kind is None:
-            return FileResponse(files[path], headers=kept)
-        kept["Vary"] = "Accept-Encoding"
-        if path not in small or "gzip" not in request.headers.get("accept-encoding", ""):
-            return FileResponse(files[path], media_type=kind, headers=kept)
-        return Response(small[path], media_type=kind, headers=kept | {"Content-Encoding": "gzip"})
+        # A name in assets/ has a hash of the file in it. Anything else is asked for again each time, and mostly hasn't changed.
+        kept = {"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache", "ETag": marks[path]}
+        if any(path + end in small for _, end in _SMALLER):
+            kept["Vary"] = "Accept-Encoding"
+        if marks[path] in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=kept)
+        takes = request.headers.get("accept-encoding", "")
+        way, end = next(((way, end) for way, end in _SMALLER if way in takes and path + end in small), ("", ""))
+        if way:
+            kept["Content-Encoding"] = way
+        return Response(small[path + end] if way else files[path], media_type=_KINDS.get(Path(path).suffix, "application/octet-stream"), headers=kept)
 
 
 def _plain(status: int) -> PlainTextResponse:
@@ -261,7 +261,17 @@ _HEADERS = {
 }
 
 
+def _policy() -> str:
+    """The page's first lines of script stand in the page itself, so that a tap is heard before the rest is here. They are let in by their hash."""
+    page = Path(FRONTEND_DIST) / "index.html"
+    own = re.findall(r"<script(?![^>]*\ssrc=)[^>]*>(.+?)</script>", page.read_text("utf-8"), re.DOTALL) if page.exists() else []
+    marks = "".join(f" 'sha256-{base64.b64encode(hashlib.sha256(code.encode()).digest()).decode()}'" for code in own)
+    return _HEADERS["Content-Security-Policy"].replace("script-src 'self'", f"script-src 'self'{marks}")
+
+
 def _harden(application: FastAPI) -> None:
+    sent = _HEADERS | {"Content-Security-Policy": _policy()}
+
     @application.exception_handler(HTTPException)
     async def refused(_request, exc: HTTPException):
         return _plain(exc.status_code)
@@ -273,7 +283,7 @@ def _harden(application: FastAPI) -> None:
     @application.middleware("http")
     async def headers(request, call_next):
         response = await call_next(request)
-        response.headers.update(_HEADERS)
+        response.headers.update(sent)
         return response
 
 
