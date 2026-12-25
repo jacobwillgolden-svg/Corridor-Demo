@@ -549,7 +549,7 @@ export default function App() {
             <Steps at={step} />
             <Waveform ref={waveRef} />
             {known ? balances ? <Wallet balances={balances} bank={bank} short={offered} /> : null : <CallerCard small={quote !== null} />}
-            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} onAmount={changeAmount} /> : null}
+            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} known={known} onAmount={changeAmount} /> : null}
             <LastDecision step={decisions.filter((step) => step.at > closedAt).at(-1)} number={decisions.length} />
             {noticeBox}
             <div className="call-dock">

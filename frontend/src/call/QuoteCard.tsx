@@ -63,7 +63,10 @@ type BoxSide = {
   under?: ReactNode;
 };
 
-const figure = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const figure = (value: number, cents = 2) => value.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: cents });
+
+/** As it stands in a sentence: "in the Philippines". */
+const spoken = (country: string) => (/^(Philippines|United)\b/.test(country) ? `the ${country}` : country);
 
 function buildSides(quote: QuoteView, ready: ReadyView | null): [BoxSide, BoxSide] {
   const to = ready?.to ?? "";
@@ -122,28 +125,29 @@ function buildSides(quote: QuoteView, ready: ReadyView | null): [BoxSide, BoxSid
   }
 
   const receiveCode = quote.receiveCurrency || quote.currency;
+  const cents = quote.receiveAmount >= 100_000 && Number.isInteger(quote.receiveAmount) ? 0 : 2; // "39,018,600", as he says it.
   return [
     {
       label: "You send",
-      amountNode: <CountedValue value={quote.amount} show={figure} />,
+      amountNode: <CountedValue value={quote.amount} show={(value) => figure(value)} />,
       codeLabel: quote.currency,
       rawText: money(quote.amount, quote.currency),
       beside: withFee,
     },
     {
       label: gets,
-      amountNode: <CountedValue value={quote.receiveAmount} show={figure} />,
+      amountNode: <CountedValue value={quote.receiveAmount} show={(value) => figure(value, cents)} />,
       codeLabel: receiveCode,
       rawText: money(quote.receiveAmount, receiveCode),
       who: to,
-      beside: quote.destination ? `in ${quote.destination}` : undefined,
+      beside: quote.destination ? `in ${spoken(quote.destination)}` : undefined,
     },
   ];
 }
 
 function askLine(quote: QuoteView, ready: ReadyView | null, send: BoxSide): string {
   if (isSwap(quote.kind)) return `Say yes to swap ${send.rawText}`;
-  const to = ready?.to ? firstName(ready.to) : quote.destination;
+  const to = ready?.to ? firstName(ready.to) : spoken(quote.destination);
   return `Say yes to send ${send.rawText}${to ? ` to ${to}` : ""}`;
 }
 
@@ -151,6 +155,8 @@ type Props = {
   quote: QuoteView;
   state: QuoteState;
   ready: ReadyView | null;
+  /** Whether we know who is calling. A price from before that is looked up again, so its rate isn't locked. */
+  known: boolean;
   /** The caller wants another amount than this one, in dollars. The card doesn't change it: only a new quote does. */
   onAmount: (figure: string) => void;
 };
@@ -181,7 +187,7 @@ function Box({ side, onChange }: { side: BoxSide; onChange?: () => void }) {
   );
 }
 
-export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
+export function QuoteCard({ quote: quoted, state, ready, known, onAmount }: Props) {
   const quote: QuoteView = ready?.on ? { ...quoted, ...ready.on } : quoted;
   const network = quote.kind === "send_coin";
   const code = (quote.kind ? quote.coin : quote.receiveCurrency || quote.currency).toUpperCase();
@@ -200,10 +206,10 @@ export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
       {code && code !== "USD" ? <RateGraph key={code} code={code} detail={detail} /> : null}
       {worth ? (
         <div className="quote-rate">
-          <p className="quote-rate-line">
+          <p className={`quote-rate-line${worth.length > 10 ? " quote-rate-long" : ""}`}>
             {one}= <strong>{worth}</strong>
           </p>
-          {open ? (
+          {open && known ? (
             <p className="quote-lock">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="4" y="10.5" width="16" height="10.5" rx="2.5" />
@@ -247,12 +253,15 @@ export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
           <dt>Fee</dt>
           <dd>
             <CountedValue value={quote.fee} show={(fee) => `${figure(fee)} ${quote.currency || "USD"}`} />
+            {network || quote.kind === "swap_coin" ? " extra" : ""}
           </dd>
         </div>
-        <div>
-          <dt>Arrives</dt>
-          <dd>{formatArrival(quote.etaMinutes, quote.fromBank)}</dd>
-        </div>
+        {open || state === "sent" ? (
+          <div>
+            <dt>Arrives</dt>
+            <dd>{formatArrival(quote.etaMinutes, quote.fromBank)}</dd>
+          </div>
+        ) : null}
       </dl>
 
       {quote.route ? (
