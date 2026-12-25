@@ -1,5 +1,7 @@
 import { audioContext } from "./audio";
+import { Line, warmLine, type LineState } from "./line";
 import { hisEcho } from "./over-him";
+import { line, trips } from "./ui/room";
 import { voiceOut } from "./voice-out";
 
 export type CallState = "listening" | "hearing" | "thinking" | "speaking";
@@ -10,11 +12,12 @@ export type Mode = "live" | "backup" | "demo";
 /** over: he or the caller ended it. The others say what cut it off. */
 export type Ending = "over" | "time" | "enough" | "manners" | "broke" | "line" | "start" | "denied";
 
-/** Why he can't listen: today's free talking is used up, by everybody or by this visitor, or speech to text is off. */
-export type Closed = "site" | "visitor" | "off";
+/** Why he can't listen: today's free talking is used up, by everybody or by this visitor, speech to text is off, or the caller's line is
+ *  too weak for sound. */
+export type Closed = "site" | "visitor" | "off" | "line";
 
 export function asClosed(value: unknown): Closed | "" {
-  return value === "site" || value === "visitor" || value === "off" ? value : "";
+  return value === "site" || value === "visitor" || value === "off" || value === "line" ? value : "";
 }
 
 export type CallEvents = {
@@ -38,6 +41,8 @@ export type CallEvents = {
   state: (state: CallState) => void;
   turn: () => void;
   denied: (text: string) => void;
+  /** The connection broke, and the call goes on when it's back. */
+  line: (state: LineState) => void;
   ended: (why: Ending) => void;
   /** Whether the browser is asking for the microphone, it is open, refused, or stopped in the middle. */
   mic: (mic: "asking" | "on" | "off" | "refused" | "stopped") => void;
@@ -95,7 +100,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   const sound = audioContext();
   void sound.resume().catch(() => undefined);
   const voice = voiceOut(sound, OUT_RATE);
-  let socket: WebSocket | null = null; // Not before the microphone is settled: a phone is silent while it asks, and he would greet nobody.
+  let socket: Line | null = null; // Not before the microphone is settled: a phone is silent while it asks, and he would greet nobody.
 
   let over = false;
   let ready = false;
@@ -351,9 +356,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   function dial() {
     if (over || socket) return;
     giveUp = window.setTimeout(() => finish("start"), READY_MS);
-    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-    socket = new WebSocket(`${protocol}://${window.location.host}/ws/call`);
-    socket.binaryType = "arraybuffer";
+    socket = new Line(events.line, trips(), line() !== "good");
     socket.onopen = () => send({ type: "start" });
     socket.onmessage = (event) => {
       if (over) return;
@@ -383,6 +386,7 @@ export function startCall(events: CallEvents, talk = true): Call {
 
   async function micThenDial() {
     events.mic("asking");
+    warmLine();
     const unasked = window.setTimeout(dial, ASK_MS);
     opened = (async () => askForMic())().catch(() => null);
     const stream = await opened;

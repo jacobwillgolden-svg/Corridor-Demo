@@ -48,9 +48,22 @@ inBrowser("the button answers with nothing but the page itself", async (open) =>
   }
 });
 
+inBrowser("a tap counts as soon as the button is there, also when the rest of the page is still on its way", async (open) => {
+  let arrives = () => {};
+  const page = await open({ half: "Start a call</button>", until: new Promise((done) => (arrives = done)) });
+  try {
+    await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+    await page.click(".start-row .primary");
+    await settles(page, () => (/Calling the desk/.test(document.querySelector("#calling:not([hidden])")?.textContent ?? "") ? "" : "a tap does nothing"));
+  } finally {
+    arrives();
+  }
+  await settles(page, () => (document.querySelector(".call-panel") ? "" : "the call doesn't come up with the page"));
+});
+
 inBrowser("no scene, picture or font is fetched before a call can be made", async (open) => {
   let arrives = () => {};
-  const page = await open({ line: { effectiveType: "3g" }, hold: /assets\/early-/, until: new Promise((done) => (arrives = done)) });
+  const page = await open({ line: { effectiveType: "3g" }, hold: /assets\/.*\.js/, until: new Promise((done) => (arrives = done)) });
   await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no first screen"));
   await pause(500);
   const before = asked.filter((path) => SCENES.test(path) || EXTRAS.test(path));

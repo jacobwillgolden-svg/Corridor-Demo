@@ -73,6 +73,8 @@ _ASKS_LANGUAGE = re.compile(r"\b(?:speak|talk in|language)\b|\b(?:spanish|hindi|
 MESSAGES_AT_ONCE = 1000
 MESSAGES_A_SECOND = 100
 
+PLAYED_SECONDS = 30  # For the page to say that it has played all he said.
+
 # Said over him: the sounds of somebody listening, and a yes.
 _LISTENING = re.compile(r"\W*(?:(?:m+h+m+|m+|h+m+|uh[- ]?huh|ah|oh|right|i see|got it|ok|okay)\b\W*)+", re.IGNORECASE)
 _A_YES = re.compile(r"\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|right|go ahead|send it|swap it|do it|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
@@ -170,6 +172,7 @@ class CallSession:
         self.live = False
         self.hears = False  # Whether what the microphone takes is written down: on live calls, and on free ones while there is some left today.
         self.unpaid = 0  # Bytes of a free caller's talking that aren't counted yet.
+        self.sound = True  # Until the page says that its line is too weak for it.
         self.google_voice = False
         self._may_ask = False  # Google for a new line. Without it, only lines that were made before are heard.
         self._no_voice: str | None = None  # What the page was told: when the voice is back, or "" if it's only for a moment.
@@ -184,6 +187,7 @@ class CallSession:
         self.hung_up = asyncio.Event()  # By him.
         self.lost = asyncio.Event()  # Its page went silent, and the caller is calling again.
         self.heard = 0  # Messages from the page. The number only has to change.
+        self.heard_at = time.monotonic()
         self.closing = False
         self.tasks: set[asyncio.Task] = set()
         self.trace: tracing.CallTrace | tracing.NoTrace = tracing.OFF
@@ -297,6 +301,13 @@ class CallSession:
         self.log.add(self.call_id, "backup", {"turn": self.turn_index})
         await self.transport.send_event({"type": "mode", "mode": "backup"})
 
+    async def _go_on_in_writing(self) -> None:
+        """The page's line is too weak for sound. He writes, the caller types, and all else stays as it is."""
+        self.sound = False
+        self.trace.note("no_sound")
+        self.log.add(self.call_id, "no_sound", {"turn": self.turn_index})
+        await self._stop_listening("line")
+
     async def _stop_listening(self, why: str) -> None:
         """A free call goes on, but from here on the caller types."""
         if not self.hears:
@@ -355,6 +366,7 @@ class CallSession:
             if message is None:
                 return "over"
             self.heard += 1
+            self.heard_at = time.monotonic()
             await asyncio.sleep(0)  # Messages that are here already are read without a pause, so the other calls get their turn.
             now = time.monotonic()
             room, last = min(MESSAGES_AT_ONCE, room + (now - last) * MESSAGES_A_SECOND) - 1, now
@@ -399,6 +411,11 @@ class CallSession:
                 self._start(self._speech_ended_audio(message.get("left")))
             elif kind == "barge_in":
                 await self._barge_in()
+            elif kind == "no_sound":
+                await self._go_on_in_writing()
+            elif kind == "came_back":  # From our own end of the line.
+                self.trace.note("came_back", seconds=message.get("seconds"))
+                self.log.add(self.call_id, "came_back", {"turn": self.turn_index, "seconds": message.get("seconds")})
         return "over"
 
     def _room_for_a_turn(self) -> bool:
@@ -864,10 +881,10 @@ class CallSession:
         self.log.add(self.call_id, "turn", {"role": "agent", "text": redact(sentence)})
         await self.transport.send_event({"type": "agent", "text": shown.words(sentence), "fixed": fixed})
         await self._state("speaking")
-        if self.google_voice and self.live and await self._speak_live(sentence):
+        if self.google_voice and self.live and self.sound and await self._speak_live(sentence):
             return
         if not self.muted:
-            if self.live:
+            if self.live and self.sound:
                 await self._tell_no_voice()
             self._text_only = True
             self.speaking = True
@@ -930,11 +947,8 @@ class CallSession:
         self.played.clear()  # Before the browser is told, or a quick "played" would be lost.
         await self.transport.send_event({"type": "turn"})
         await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
-        if not self.muted:  # Cut off already: the browser has nothing left to play, and won't say it played it.
-            try:
-                await asyncio.wait_for(self.played.wait(), timeout=30.0)
-            except asyncio.TimeoutError:
-                self.muted = True
+        if not self.muted and not await self._until_played():  # Cut off already: the browser has nothing left to play, and won't say it played it.
+            self.muted = True
         heard = not self.muted
         self.awaiting_played = False
         if self.policy.prepared:
@@ -942,6 +956,16 @@ class CallSession:
         self.speaking = False
         self.muted = False
         await self._state("listening")
+
+    async def _until_played(self) -> bool:
+        """Whether the page has played it to the end. While its line is broken it can't say so, and that time isn't counted."""
+        waited = 0
+        while waited < PLAYED_SECONDS:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.played.wait(), timeout=1.0)
+                return True
+            waited += not getattr(self.transport, "away", False)
+        return False
 
     async def _barge_in(self) -> None:
         again, self.muted = self.muted, True

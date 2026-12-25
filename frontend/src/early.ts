@@ -1,4 +1,5 @@
 import { bringSound } from "./audio";
+import { bringLine } from "./line";
 import { asClosed, startCall, type Call, type CallEvents, type Closed } from "./live";
 
 /** A call that is started before the page around it is here. What happens on it is kept, and handed over as soon as there is
@@ -7,15 +8,15 @@ import { asClosed, startCall, type Call, type CallEvents, type Closed } from "./
 export type Hours = { closed: Closed | ""; opens: string };
 
 /** Whether he can listen to this visitor now. Not known, the call itself finds out. */
-export async function askHours(): Promise<Hours | null> {
+export async function askHours(asked?: Promise<Response>): Promise<Hours | null> {
   try {
-    const found = (await (await fetch("/api/hours")).json()) as Record<string, unknown>;
+    const found = (await (await (asked ?? fetch("/api/hours"))).json()) as Record<string, unknown>;
     return { closed: asClosed(found.why), opens: String(found.opens ?? "") };
   } catch {
     return null;
   }
 }
-export const firstHours = askHours();
+export const firstHours = askHours(globalThis.window?.hours);
 const HOURS_MS = 800; // Longer than this isn't waited for.
 
 let call: Promise<Call> | null = null;
@@ -26,8 +27,9 @@ const kept: [keyof CallEvents, unknown[]][] = [];
 
 const tell = (name: keyof CallEvents, given: unknown[]) => (to![name] as (...given: unknown[]) => void)(...given);
 
-/** `sound` was made in the tap. `words` and `end` are the card's. */
-export function begin(sound: AudioContext, words: HTMLElement, end: HTMLElement) {
+/** `sound` and `line` were made in the tap. `words` and `end` are the card's. */
+export function begin(sound: AudioContext, line: WebSocket, words: HTMLElement, end: HTMLElement) {
+  bringLine(line);
   const events = new Proxy({} as CallEvents, {
     get: (_, name: keyof CallEvents) => (...given: unknown[]) => {
       if (to) return tell(name, given);

@@ -21,12 +21,13 @@
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
-    <div id="root"></div>
-    <!-- For a call that is started before the page is up (src/first.ts). -->
+    <!-- For a call that is started before the page is up. It and the script (src/first.ts) come before the button, which may be here a
+         second before the rest of this file. -->
     <div class="calling" id="calling" hidden>
       <p role="status"></p>
       <button type="button">End call</button>
     </div>
+    <div id="root"></div>
     <script type="module" src="/src/first.ts"></script>
   </body>
 </html>

@@ -14,7 +14,9 @@ export function Still({ files, className = "", alt = "", away = false }: { files
       <source media={phones} type="image/avif" srcSet={files.phone[0]} />
       <source media={phones} srcSet={files.phone[1]} />
       <source type="image/avif" srcSet={files.wide[0]} />
-      <img className={`still ${className}${here && !away ? " here" : ""}`} src={files.wide[1]} alt={alt} decoding="async" onLoad={() => setHere(true)} />
+      <source srcSet={files.wide[1]} />
+      {/* Without a src of its own: Safari fetches that at once, before the picture has its say. */}
+      <img className={`still ${className}${here && !away ? " here" : ""}`} alt={alt} decoding="async" onLoad={() => setHere(true)} />
     </picture>
   );
 }

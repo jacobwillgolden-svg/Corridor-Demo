@@ -55,6 +55,8 @@ const answers = new Map<string, unknown>();
 const waiting = new Map<RegExp, Promise<void>>();
 const browsers = new Map<string, Browser>();
 let running: Promise<void> | undefined;
+let pauseAfter = "";
+const NOTHING = /^$/; // No path. What waits for this is the second half of the page.
 
 async function start() {
   folder = await mkdtemp(join(tmpdir(), "corridor-page-"));
@@ -71,7 +73,12 @@ async function start() {
     try {
       const found = await readFile(file);
       response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-      response.end(path === "/" ? found.toString().replace("<head>", '<head><script src="/desk.js"></script>') : found);
+      if (path !== "/") return response.end(found);
+      const page = found.toString().replace("<head>", '<head><script src="/desk.js"></script>');
+      const at = pauseAfter ? page.indexOf(pauseAfter) + pauseAfter.length : page.length;
+      response.write(page.slice(0, at));
+      if (at < page.length) await waiting.get(NOTHING);
+      response.end(page.slice(at));
     } catch {
       response.writeHead(404).end();
     }
@@ -98,8 +105,9 @@ async function launch(engine: string): Promise<Browser> {
   return playwright[engine].launch();
 }
 
-/** `hold`: files that aren't sent before `until`. `line`: what the browser says of the connection. */
-type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown>; line?: { saveData?: boolean; effectiveType?: string } };
+/** `hold`: files that aren't sent before `until`. `half`: the page itself stops after these words until then, as when a packet is lost.
+ *  `line`: what the browser says of the connection. */
+type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; half?: string; api?: Record<string, unknown>; line?: { saveData?: boolean; effectiveType?: string } };
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
 export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<Page>) => Promise<void>) {
@@ -109,13 +117,14 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {
-        await run(async ({ size = "phone", hold, until, api = {}, line } = {}) => {
+        await run(async ({ size = "phone", hold, until, half = "", api = {}, line } = {}) => {
           asked.length = 0;
           answers.clear();
           waiting.clear();
           answers.set("/api/rates/PAB", RATES);
           for (const [path, answer] of Object.entries(api)) answers.set(path, answer);
-          if (hold && until) waiting.set(hold, until);
+          pauseAfter = half;
+          if (until) waiting.set(half ? NOTHING : hold!, until);
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
           if (line) await page.addInitScript((told) => Object.defineProperty(Navigator.prototype, "connection", { value: told, configurable: true }), line);
@@ -152,8 +161,8 @@ export const part = (n: number): Message[] => TRANSFER.slice(n ? ENDS[n - 1] : 0
 
 export const says = (page: Page, messages: Message[]) => page.evaluate((given) => (window as any).desk.says(given), messages);
 
-/** Until the page has called the server. */
-export const rings = (page: Page) => settles(page, () => ((window as any).desk.line?.readyState === 1 ? "" : "the page hasn't called the server"));
+/** Until the page has called the server. It connects a little earlier, while the browser asks about the microphone. */
+export const rings = (page: Page) => settles(page, () => ((window as any).desk.line?.readyState === 1 && (window as any).desk.line.onmessage ? "" : "the page hasn't called the server"));
 
 /** Press the button, and he picks up. `ready` changes what the server says first. */
 export async function startCall(page: Page, ready: Message = {}) {

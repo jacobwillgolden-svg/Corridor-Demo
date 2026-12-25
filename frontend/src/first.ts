@@ -4,9 +4,9 @@ import medium from "./fonts/mono-medium.woff2?url";
 import mono from "./fonts/mono-regular.woff2?url";
 import text from "./fonts/text.woff2?url";
 
-/** The page's first lines of script. The build puts them into index.html (plugins/first-screen.ts), so they run before any other
- *  file is here: a tap on the button is answered at once, and what a call needs is fetched before the rest of the page.
- *  Nothing may be imported here that another part uses too, or this would wait for a file as well. */
+/** The page's first lines of script. The build puts them into the head of index.html (plugins/first-screen.ts), so they run before there
+ *  is a button to press and before any other file is here: a tap is answered at once, and what a call needs is fetched before the rest
+ *  of the page. Nothing may be imported here that another part uses too, or this would wait for a file as well. */
 
 /** The files' names, from the build. `call` is what a call needs, `page` all of the first screen, its own part last. */
 declare const FILES: { call: string[]; page: string[]; rules: string[] };
@@ -27,6 +27,10 @@ async function fetched(files: string[]): Promise<any> {
   return (await all()).at(-1);
 }
 
+// Whether he can listen now. The answer is tiny, so it comes before the files, which would hold it up.
+window.hours = fetch("/api/hours");
+window.hours.catch(() => undefined);
+
 const styled = rules.map(
   (href) =>
     new Promise((done) => {
@@ -39,13 +43,16 @@ const styled = rules.map(
 );
 const early: Promise<typeof import("./early")> = fetched(call);
 const app: Promise<typeof import("./main")> = fetched(page);
+const whole = new Promise((done) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", done) : done(null)));
 const drawn = app.then(async ({ start }) => {
-  await Promise.all(styled);
+  await Promise.all([...styled, whole]);
   start();
 });
 
-const card = document.getElementById("calling")!;
-const [words, end] = [card.querySelector("p")!, card.querySelector("button")!];
+/** The card for a call that begins before the page is up. */
+const card = () => document.getElementById("calling")!;
+const words = () => card().querySelector("p")!;
+const end = () => card().querySelector("button")!;
 let tapped = false;
 
 /** Until the page is up (`data-up`), the button is ours. */
@@ -58,17 +65,18 @@ document.addEventListener(
     tapped = true;
     const sound = new AudioContext(); // In the tap itself: a phone gives no sound to one that is made later.
     void sound.resume().catch(() => undefined);
-    words.textContent = "Calling the desk…";
-    card.hidden = false;
-    early.then(({ begin }) => begin(sound, words, end)).catch(broken);
+    const line = new WebSocket(`${window.location.origin.replace("http", "ws")}/ws/call`); // It takes a second on a weak line.
+    words().textContent = "Calling the desk…";
+    card().hidden = false;
+    early.then(({ begin }) => begin(sound, line, words(), end())).catch(broken);
   },
   true,
 );
 
 function broken() {
-  words.textContent = "Not all of the page came through. Check your connection, then load it again.";
-  end.textContent = "Load it again";
-  end.onclick = () => window.location.reload();
+  words().textContent = "Not all of the page came through. Check your connection, then load it again.";
+  end().textContent = "Load it again";
+  end().onclick = () => window.location.reload();
 }
 drawn.catch(() => tapped && broken());
 

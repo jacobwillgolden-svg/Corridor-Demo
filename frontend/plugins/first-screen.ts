@@ -50,8 +50,8 @@ export function firstScreen(): Plugin {
             return `<style>${String(source).trim()}</style>`;
           })
           .replace(/\s*<script type="module"[^>]*><\/script>/, "")
-          .replace('<div id="root"></div>', () => `<div id="root">${module.startPage()}</div>`)
-          .replace("</body>", () => `<script type="module">${code}</script>\n  </body>`);
+          .replace("</head>", () => `<script>(()=>{${code}})()</script>\n  </head>`)
+          .replace('<div id="root"></div>', () => `<div id="root">${module.startPage()}</div>`);
       },
     },
   };

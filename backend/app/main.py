@@ -38,7 +38,7 @@ from app.limits import (
 )
 from app.session import CallSession
 from app.ticker import get_ticker
-from app.transport.browser import BrowserAudioTransport
+from app.transport.browser import BrowserAudioTransport, come_back, hang_up
 
 
 @asynccontextmanager
@@ -149,6 +149,10 @@ async def _serve_call(socket: WebSocket) -> None:
     start = await _first_start(socket)
     if start is None:
         return
+    if start.get("type") == "again":
+        await come_back(socket, start)
+        return
+    hang_up(start.get("after"))  # The call this page had before, if its connection broke for good.
     address = _address(socket)
     if not hermes_runtime.CALLS_ALLOWED:
         await socket.send_json({"type": "denied", "text": "The desk is closed for a moment. Try again soon."})
@@ -159,15 +163,16 @@ async def _serve_call(socket: WebSocket) -> None:
         await socket.close()
         return
     try:
-        await _take_call(socket, address)
+        await _take_call(socket, address, start)
     finally:
         end_call(address)
 
 
 async def _still_there(address: str, call: CallSession) -> bool:
-    """Whether the page of this call still reports. One that was reloaded may be about to end."""
+    """Whether the page of this call still reports. One that was reloaded may be about to end, and one that has been silent for a while
+    isn't waited for again."""
     await asyncio.sleep(min(0.5, STILL_THERE_SECONDS / 4))
-    heard, until = call.heard, time.monotonic() + STILL_THERE_SECONDS
+    heard, until = call.heard, call.heard_at + STILL_THERE_SECONDS
     while live_call(address) is call and time.monotonic() < until:
         if call.heard != heard:
             return True
@@ -185,9 +190,9 @@ async def _on_another_call(address: str) -> bool:
     return False
 
 
-async def _take_call(socket: WebSocket, address: str) -> None:
+async def _take_call(socket: WebSocket, address: str, start: dict) -> None:
     configured = not use_fake_model()
-    transport = BrowserAudioTransport(socket)
+    transport = BrowserAudioTransport(socket, key=start.get("line"))
     if configured and await _on_another_call(address):
         await transport.send_event({"type": "denied", "text": ONE_EACH})
         await transport.close()

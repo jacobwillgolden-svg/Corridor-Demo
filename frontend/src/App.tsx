@@ -126,6 +126,7 @@ function clock(opens: string): string {
 /** Speech to text costs money, so each day has only so much of it. Typing is always open, and a script answers in writing. */
 function closedNotice(why: Closed, opens: string): Notice {
   if (why === "site") return { text: "The call center is closed for today.", next: `It opens again at ${clock(opens)}. You can still type to him and read his answers.` };
+  if (why === "line") return { text: "Your connection is too weak for sound.", next: "The call goes on: type your lines, or tap one, and read his answers here." };
   if (why === "visitor") return { text: "You've used today's free talking time.", next: `You get more at ${clock(opens)}. Until then, type to him and read his answers.` };
   return { text: "He can't listen just now.", next: "Type your lines, or tap one, and read his answers here." };
 }
@@ -141,6 +142,7 @@ type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
 const KEPT: Notice = { text: "He'll take your yes when he has read it all out.", next: "" };
+const AWAY: Notice = { text: "Your connection is weak, and he can't be reached just now.", next: "The call goes on by itself, from where it was." };
 const HELD_BACK: Notice = { text: "Your browser is holding his voice back.", next: "Tap anywhere to hear him." };
 
 export default function App() {
@@ -387,6 +389,7 @@ export default function App() {
             setDecisions((prev) => [...prev, { ...decisionFromStop(text, why), at }]);
           },
           denied: (text) => setNotice({ text, next: "" }),
+          line: (state) => setNotice((now) => (state === "away" ? AWAY : now === AWAY ? null : now)),
           mic: (next) => {
             setMicOn(next === "on");
             setMicAsked(next === "asking");

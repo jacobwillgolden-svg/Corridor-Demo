@@ -41,6 +41,12 @@ export function line(): Line {
   return "good";
 }
 
+/** There and back, in milliseconds. 0: not known. */
+export function trips(): number {
+  look();
+  return trip === Infinity ? 0 : trip;
+}
+
 /** A file that didn't come through is asked for again. */
 export async function fetched<T>(load: () => Promise<T>): Promise<T> {
   for (const wait of [700, 2500]) {
