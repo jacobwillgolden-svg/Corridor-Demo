@@ -207,6 +207,7 @@ a:focus-visible {
   inset: 0;
   width: 100%;
   height: 100svh;
+  margin: 0;
   display: block;
   object-fit: cover;
 }
@@ -1233,6 +1234,27 @@ input::placeholder {
 .end:hover,
 .end:focus-visible {
   background: linear-gradient(180deg, #1f6fe0, #124fac);
+}
+
+/* A price makes the call taller than the window. The scene keeps its place beside it. */
+@media (min-width: 900px) {
+  .hero.in-call {
+    display: grid;
+    overflow: clip;
+  }
+
+  .in-call > :is(.money-globe, .hero-canvas, .fallback, .call-panel) {
+    grid-area: 1 / 1;
+  }
+
+  .in-call > :is(.money-globe, .hero-canvas, .fallback) {
+    position: sticky;
+    inset: 0 auto auto;
+  }
+
+  .in-call > .money-globe {
+    margin: 0 -3% 0 41%;
+  }
 }
 
 .simulated {

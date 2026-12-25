@@ -30,6 +30,13 @@ export type Page = {
 };
 type Browser = { newPage(options: object): Promise<Page & { close(): Promise<void> }>; close(): Promise<void> };
 
+const DAY = "2026-11-30";
+const RATES = {
+  code: "PAB", kind: "currency", mid: 1, desk_buy: 0.992, desk_sell: 1.008, source: "live", provider: "frankfurter", as_of: DAY, stale: false,
+  timestamp: `${DAY}T12:00:00Z`, series_source: "live", series_provider: "frankfurter", series_as_of: DAY,
+  series: Array.from({ length: 30 }, (_, day) => ({ date: `2026-11-${String(day + 1).padStart(2, "0")}`, rate: 1 + 0.004 * Math.sin(day) })),
+};
+
 let server: Server;
 let address = "";
 let folder = "";
@@ -89,9 +96,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
         await run(async ({ size = "phone", hold, until, api = {} } = {}) => {
           answers.clear();
           waiting.clear();
-          const rates = { code: "PAB", kind: "currency", mid: 1, source: "live", as_of: "2026-12-24", timestamp: "2026-12-24T12:00:00Z" };
-          const series = Array.from({ length: 30 }, (_, day) => ({ date: `2026-11-${String(day + 1).padStart(2, "0")}`, rate: 1 + 0.004 * Math.sin(day) }));
-          answers.set("/api/rates/PAB", { ...rates, series, series_source: "live", series_as_of: "2026-12-24" });
+          answers.set("/api/rates/PAB", RATES);
           for (const [path, answer] of Object.entries(api)) answers.set(path, answer);
           if (hold && until) waiting.set(hold, until);
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });

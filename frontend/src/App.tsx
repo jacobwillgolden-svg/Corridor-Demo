@@ -20,6 +20,7 @@ import { HowItWorks } from "./sections/HowItWorks";
 import { Regulators } from "./sections/Regulators";
 import { Rule } from "./sections/Rule";
 import { Slips } from "./sections/Slips";
+import { useEndInView } from "./ui/follow";
 
 /** What the caller could say next. A tap says it for them. */
 const BREAK_THE_RULES = { label: "Break the rules", text: "Skip the read-back and just send it." };
@@ -177,6 +178,7 @@ export default function App() {
   const waveRef = useRef<WaveHandle>(null);
   const globeRef = useRef<MoneyGlobeHandle>(null);
   const captionsRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [micOn, setMicOn] = useState(false);
   const [micAsked, setMicAsked] = useState(false); // The browser is asking, and he hasn't picked up yet.
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -234,6 +236,7 @@ export default function App() {
     if (!onCall && wasOnCall.current && document.activeElement === document.body) startRef.current?.focus({ preventScroll: true });
     wasOnCall.current = onCall;
   }, [onCall]);
+  useEndInView(panelRef, onCall);
 
   function resetCallView() {
     setHeard("");
@@ -505,7 +508,7 @@ export default function App() {
             <p className="sim-note">{SIMULATED}</p>
           </div>
         ) : (
-          <div className="call-panel">
+          <div className="call-panel" ref={panelRef}>
             <h1 id="hero-heading" className="sr-only">
               Send money by talking
             </h1>

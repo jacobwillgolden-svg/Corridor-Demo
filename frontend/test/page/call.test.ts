@@ -1,6 +1,14 @@
 // From frontend/: npm run test:page
 import assert from "node:assert/strict";
-import { inBrowser, part, says, settles, startCall } from "./page.ts";
+import { inBrowser, part, says, settles, SIZES, startCall, type Size } from "./page.ts";
+
+/** What it takes to answer him, as far as it isn't whole on the screen. `besides`: something else that has to be there by now. */
+const offTheScreen = (besides?: string) =>
+  besides && !document.querySelector(besides) ? `no ${besides}` : [".captions", ".suggest button", "#caller-text", ".end"]
+    .map((what) => ({ what, ...document.querySelector(what)!.getBoundingClientRect().toJSON() }))
+    .filter(({ top, bottom }) => top < 0 || bottom > innerHeight + 1)
+    .map(({ what, top, bottom }) => `${what} is at ${Math.round(top)} to ${Math.round(bottom)} of ${innerHeight}`)
+    .join(", ");
 
 inBrowser("a line that is typed is sent, and after hanging up he can be called again", async (open) => {
   const page = await open();
@@ -14,4 +22,33 @@ inBrowser("a line that is typed is sent, and after hanging up he can be called a
     await page.click(".end");
     await settles(page, () => ((window as any).desk.sent.at(-1).type === "hangup" ? "" : "he wasn't told that the call is over"));
   }
+});
+
+for (const size of Object.keys(SIZES) as Size[]) {
+  inBrowser(`his question and the buttons that answer it are on the screen at the read-back, ${size}`, async (open) => {
+    const page = await open({ size });
+    await startCall(page);
+    await says(page, part(0));
+    await settles(page, offTheScreen);
+    assert.equal(await page.evaluate(() => scrollY), 0, "it all fits, so the page stays at its top");
+    for (const n of [1, 2]) {
+      await says(page, part(n));
+      await settles(page, offTheScreen);
+    }
+    await settles(page, offTheScreen, ".quote-chart"); // It comes a moment later, and the call grows once more.
+    const scene = await page.evaluate(() => Math.round(document.querySelector(".hero .fallback")!.getBoundingClientRect().top));
+    if (SIZES[size].width >= 900) assert.equal(scene, 0, "the scene keeps its place beside the call");
+    await says(page, part(3));
+    await settles(page, offTheScreen);
+  });
+}
+
+inBrowser("somebody who reads further down during a call isn't pulled back to it", async (open) => {
+  const page = await open();
+  await startCall(page);
+  await says(page, [...part(0), ...part(1)]);
+  await page.evaluate(() => document.querySelector("#record")!.scrollIntoView({ behavior: "instant" }));
+  await says(page, part(2));
+  await settles(page, () => (document.querySelector(".quote-chart") ? "" : "no rate chart"));
+  assert.ok(await page.evaluate(() => document.querySelector(".call-panel")!.getBoundingClientRect().bottom < 0));
 });
