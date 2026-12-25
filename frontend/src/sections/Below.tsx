@@ -8,7 +8,8 @@ export function Below(props: RestProps) {
   const [Rest, setRest] = useState<ComponentType<RestProps> | null>(null);
   const [lost, setLost] = useState(false);
   const place = useRef<HTMLDivElement>(null);
-  const wanted = useRef("");
+  const wanted = useRef(""); // The part that somebody is on their way to.
+  const pressed = useRef(false); // By a link here, and not by the page's address.
   const fetching = useRef(false);
 
   /** Safari never asks again for a file that has failed, and after a new version of the page its old name leads nowhere. */
@@ -40,6 +41,7 @@ export function Below(props: RestProps) {
       if (!link || document.getElementById(link.hash.slice(1))) return;
       event.preventDefault();
       wanted.current = link.hash;
+      pressed.current = true;
       place.current?.scrollIntoView();
       fetchRest();
     };
@@ -55,11 +57,17 @@ export function Below(props: RestProps) {
   }, []);
 
   useEffect(() => {
+    if (props.onCall) wanted.current = ""; // Nobody is pulled away from a call.
+  }, [props.onCall]);
+
+  useEffect(() => {
     const there = Rest && document.getElementById(wanted.current.slice(1));
-    if (!there) return;
+    if (!there || (!pressed.current && window.scrollY > 0)) return; // Who has scrolled on by now isn't waiting for it.
     // The browser's own jump takes the keyboard along. It needs an address that changes.
-    if (window.location.hash === wanted.current) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    window.location.hash = wanted.current;
+    if (window.location.hash === wanted.current) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      window.location.replace(wanted.current); // Or Back would lead to this page once more.
+    } else window.location.hash = wanted.current;
     there.scrollIntoView({ behavior: "instant" }); // It would glide, and lose its way while the page grows.
   }, [Rest]);
 

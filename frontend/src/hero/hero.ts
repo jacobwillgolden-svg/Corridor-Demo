@@ -25,14 +25,21 @@ export interface Hero {
 const night = '#0a1a30';
 const clamp = T.MathUtils.clamp;
 
-/** `shown` hears when there is something to see, and when a phone has taken the graphics away. With `standing` the chain is up already,
- *  as on the still picture that was there before. It rests between its steps, so that a tap on the button is answered meanwhile. */
-export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => void = () => {}, standing = false): Promise<Hero> {
+/** `shown` hears when there is something to see, and when a phone has taken the graphics away. `standing` is asked at the end: whether the
+ *  chain is up already, as on a still picture that is there by then. It rests between its steps, so that a tap on the button is answered
+ *  meanwhile, and draws nothing before the last one. */
+export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => void = () => {}, standing = () => false): Promise<Hero> {
   await rest();
   const mobile = matchMedia('(pointer: coarse)').matches;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let quality: Quality = mobile ? 'phone' : 'high';
   const renderer = new T.WebGLRenderer({ canvas, antialias: !mobile, alpha: true, powerPreference: 'high-performance' });
+  // A phone takes the graphics away from a page in the background. three.js sets itself up again when they're back.
+  let built = false, lost = false;
+  const onLost = () => { lost = true; if (built) { pause(); shown(false); } };
+  const onRestored = () => { lost = false; if (built) { resize(); wake(); shown(true); } };
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
   await rest();
   renderer.setClearColor(night, 0);
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -157,11 +164,11 @@ export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean)
   scene.add(callLight);
   const toward = new T.Vector3(), inverse = new T.Quaternion();
   let speech = 0, speechStart = 0, releaseStart = -100, releaseCount = 0, pulseStart = -100;
-  let calling = false, reveal = standing ? 1 : 0, opening = !standing, callLevel = 0;
+  let calling = false, reveal = 0, opening = true, callLevel = 0;
   const pendingLocks: number[] = [];
   let growth = 0, lockStart = -100, forming = 0, gatherAge = 1;
   const piece = new T.Vector3(), next = new T.Vector3();
-  let time = 0, frame = 0, last = 0, visible = true, disposed = false, lost = false, scroll = 0, scrollTarget = 0, lastScroll = window.scrollY;
+  let time = 0, frame = 0, last = 0, visible = true, disposed = false, scroll = 0, scrollTarget = 0, lastScroll = window.scrollY;
   let slow = 0, eased = 0; // How many times the scene was made lighter, because frames came too slowly.
   const pointer = new T.Vector2(10, 10), projected = new T.Vector3(), end = new T.Vector3();
 
@@ -342,12 +349,13 @@ export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean)
     if (!motion.matches || clerk.busy() || (!calling && pendingLocks.length > 0)) frame = requestAnimationFrame(loop);
   }
   function wake() {
-    if (!frame && !disposed && !lost && visible && !document.hidden) { last = 0; frame = requestAnimationFrame(loop); }
+    if (built && !frame && !disposed && !lost && visible && !document.hidden) { last = 0; frame = requestAnimationFrame(loop); }
   }
   function pause() { cancelAnimationFrame(frame); frame = 0; last = 0; }
   const resizeObserver = new ResizeObserver(() => {
     if (disposed || lost || (canvas.clientWidth === stage.width && canvas.clientHeight === stage.height)) return;
     resize();
+    if (!built) return;
     draw(0); // A new size empties the canvas, and waiting for the next frame would show that.
     wake();
   });
@@ -362,11 +370,6 @@ export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean)
   };
   const leave = () => pointer.set(10, 10);
   const onScroll = () => { if (mobile) scrollTarget = clamp(Math.abs(window.scrollY - lastScroll) / 85, 0, 1); lastScroll = window.scrollY; };
-  // A phone takes the graphics away from a page in the background. three.js sets itself up again when they're back.
-  const onLost = () => { pause(); lost = true; shown(false); };
-  const onRestored = () => { lost = false; resize(); wake(); shown(true); };
-  canvas.addEventListener('webglcontextlost', onLost);
-  canvas.addEventListener('webglcontextrestored', onRestored);
   document.addEventListener('visibilitychange', visibility);
   motion.addEventListener('change', onMotion);
   canvas.addEventListener('pointermove', onPointer);
@@ -383,9 +386,12 @@ export async function createHero(canvas: HTMLCanvasElement, shown: (on: boolean)
     renderer.initTexture(picture);
   }
   await rest();
-  await renderer.compileAsync(scene, camera);
+  // Without the graphics there's no end to it.
+  if (!lost) await Promise.race([renderer.compileAsync(scene, camera), new Promise((done) => canvas.addEventListener('webglcontextlost', done, { once: true }))]);
+  if (standing()) { reveal = 1; opening = false; }
+  built = true;
   wake();
-  shown(true);
+  shown(!lost);
   return {
     get quality() { return quality; },
     set quality(value) { quality = value; resize(); wake(); },

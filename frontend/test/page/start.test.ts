@@ -185,6 +185,39 @@ inBrowser("a link further down goes there also before that part is here, with th
   assert.ok(await page.evaluate(() => document.activeElement!.getBoundingClientRect().top > -50), "the next stop of the keyboard is from there on");
 });
 
+inBrowser("a link from elsewhere to a part of the page goes there, and one press of Back leaves again", async (open) => {
+  const page = await open({ part: "api/hours" });
+  await page.evaluate(() => void (location.href = "/#regulators"));
+  await settles(page, () => {
+    const top = document.querySelector("#regulators")?.getBoundingClientRect().top;
+    return location.hash === "#regulators" && top !== undefined && Math.abs(top) < 120 ? "" : `at ${location.href}, ${top}`;
+  }, undefined, 8);
+  await page.evaluate(() => history.back());
+  await settles(page, () => (location.pathname === "/api/hours" ? "" : `Back leads to ${location.href}`));
+});
+
+for (const [what, calls] of [["is on a call", true], ["has scrolled on", false]] as const) {
+  inBrowser(`somebody who ${what} by then isn't pulled to the part of the page that the address names`, async (open) => {
+    let arrives = () => {};
+    const page = await open({ part: "#regulators", hold: /assets\/Rest-/, until: new Promise((done) => (arrives = done)) });
+    try {
+      if (calls) {
+        await startCall(page);
+        await says(page, part(0));
+      } else {
+        await settles(page, () => (document.documentElement.dataset.up === "" ? "" : "the page doesn't come up"));
+        await page.evaluate(() => scrollTo({ top: 200, behavior: "instant" }));
+      }
+    } finally {
+      arrives();
+    }
+    const at = await page.evaluate(() => scrollY);
+    await settles(page, () => (document.querySelector("#regulators") ? "" : "the rest of the page isn't there"), undefined, 8);
+    await pause(300);
+    assert.equal(await page.evaluate(() => scrollY), at);
+  });
+}
+
 inBrowser("the first screen doesn't change when the rest of the page comes to it", async (open) => {
   for (const size of ["phone", "laptop"] as Size[]) {
     let arrives = () => {};

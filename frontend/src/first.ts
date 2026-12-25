@@ -128,7 +128,7 @@ drawn.catch(async () => {
 function letters() {
   const add = (family: string, file: string, more: FontFaceDescriptors) =>
     document.fonts.add(new FontFace(family, `url(${file})`, { display: "swap", ...more }));
-  add("Inter", text, { weight: "400 700", unicodeRange: "U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20BF,U+2190-2193,U+21C5" });
+  add("Inter", text, { weight: "400 700", unicodeRange: "U+0020-007E,U+00A0,U+00B7,U+00D7,U+039E,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20BF,U+2190-2193,U+21C5" });
   add("Inter", accents, { weight: "400 700", unicodeRange: "U+00A1-00B6,U+00B8-00D6,U+00D8-00FF,U+0100-017F,U+20A6,U+20AA,U+20AC,U+20B9,U+2122" });
   add("Corridor Mono", mono, { weight: "400" });
   add("Corridor Mono", medium, { weight: "500" });

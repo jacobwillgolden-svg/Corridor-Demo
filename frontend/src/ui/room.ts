@@ -30,7 +30,7 @@ function look() {
   const near = (ms: number) => (trip = Math.min(trip, ms));
   let size = 0, took = 0, until = 0;
   for (const file of [...files, ...(page ? [page] : [])].sort((a, b) => a.responseStart - b.responseStart)) {
-    if (file.connectEnd > file.connectStart) near((file.secureConnectionStart || file.connectEnd) - file.connectStart);
+    if (file.connectEnd > file.connectStart) near((file.secureConnectionStart || file.connectEnd) - file.connectStart || file.connectEnd - file.connectStart); // HTTP/3 does both at once.
     else if (file !== page) near(file.responseStart - file.requestStart);
     if (!came(file)) continue; // The page hadn't changed, so only the way was measured.
     size += file.encodedBodySize;
@@ -116,21 +116,22 @@ export function onceFree(act: () => void, when: "soon" | "late" = "soon"): () =>
 }
 
 const SLOW_START_MS = 50; // A good phone brings the page to life in 30.
+const CALLING_MS = 6_000;
 let startedAt = 0;
 let slowPhone = false;
-let calling = false;
+let calledAt = -Infinity;
 
 /** How long the page takes to come to life tells how fast this phone is. */
 export const starts = () => void (startedAt = performance.now());
 export const isUp = () => void (slowPhone = performance.now() - startedAt > SLOW_START_MS);
 
 /** He is being called, until he is heard. */
-export const called = (on: boolean) => void (calling = on);
+export const called = (on: boolean) => void (calledAt = on ? performance.now() : -Infinity);
 
-/** Between the steps of building a scene. Meanwhile a tap is answered, and on a slow phone a call that begins goes first. */
+/** Between the steps of building a scene. Meanwhile a tap is answered, and on a slow phone a call that begins goes first, for a while. */
 export async function rest() {
   await breath();
-  while (slowPhone && calling) await new Promise((done) => window.setTimeout(done, 150));
+  while (slowPhone && performance.now() - calledAt < CALLING_MS) await new Promise((done) => window.setTimeout(done, 150));
 }
 
 /** While a call is on, a weak line is the call's alone. */

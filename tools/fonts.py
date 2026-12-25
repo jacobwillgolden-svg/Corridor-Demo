@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WHOLE, SMALL = ROOT / "design/fonts", ROOT / "frontend/src/fonts"
 
 # What the page and the clerk write: English, prices, arrows and marks. In src/first.ts too.
-PLAIN = "U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20BF,U+2190-2193,U+21C5"
+PLAIN = "U+0020-007E,U+00A0,U+00B7,U+00D7,U+039E,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20BF,U+2190-2193,U+21C5"
 # What a visitor may type besides: names from all over Europe and Latin America, and other money. Fetched only when one is there.
 ACCENTS = "U+00A1-00B6,U+00B8-00D6,U+00D8-00FF,U+0100-017F,U+20A6,U+20AA,U+20AC,U+20B9,U+2122"
 HEADLINE = "Send money by talking"

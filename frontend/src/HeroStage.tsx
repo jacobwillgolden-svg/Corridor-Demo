@@ -63,7 +63,7 @@ export const HeroStage = forwardRef<HeroHandle>(function HeroStage(_, ref) {
       .then(async ({ createHero }) => {
         await entered();
         if (gone || !canvasRef.current) return;
-        const hero = await createHero(canvasRef.current, (on) => !gone && setDrawn(on), pictured.current);
+        const hero = await createHero(canvasRef.current, (on) => !gone && setDrawn(on), () => pictured.current && !now.current.call);
         if (gone) return hero.dispose();
         heroRef.current = hero;
         hero.mood(now.current.mood);

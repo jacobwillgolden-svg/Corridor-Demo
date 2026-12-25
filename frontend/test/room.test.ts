@@ -1,6 +1,6 @@
 /** How the page judges a connection by its own files. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 type File = { name?: string; at?: number; connect?: number; answer: number; kB: number; ms: number; cached?: number };
 
@@ -64,6 +64,37 @@ test("Safari says next to nothing of what it had in its cache", async () => {
   assert.equal(await judged([], undefined, [page(1_729), cached, hours(611)]), "poor");
   assert.equal(await judged([], undefined, [page(950), cached, hours(310)]), "weak");
   assert.equal(await judged([], undefined, [page(190), cached, hours(62)]), "good");
+});
+
+test("a connection over HTTP/3, which greets and locks in one go, isn't near because of that", async () => {
+  const over3 = (list: File[]) => files(list).map((file) => ({ ...file, secureConnectionStart: file.connectStart }));
+  assert.equal(await judged([], undefined, over3([{ ...PAGE, at: 20, connect: 150, answer: 310, ms: 5 }])), "weak");
+  assert.equal(await judged([], undefined, over3([{ ...PAGE, at: 20, connect: 30, answer: 65, ms: 5 }])), "good");
+});
+
+test("on a slow phone the building of a scene lets a call go first, but not for ever", async () => {
+  Object.assign(globalThis, { window: globalThis });
+  let now = 1_000;
+  const clock = mock.method(performance, "now", () => now);
+  const { called, isUp, rest, starts } = (await import(`../src/ui/room.ts?${++cases}`)) as typeof import("../src/ui/room.ts");
+  const comesUpIn = (ms: number) => (starts(), (now += ms), isUp());
+  const goesOn = () => Promise.race([rest().then(() => true), new Promise((later) => setTimeout(later, 60, false))]);
+  try {
+    comesUpIn(30);
+    called(true);
+    assert.equal(await goesOn(), true, "a good phone does both");
+    comesUpIn(200);
+    called(true);
+    assert.equal(await goesOn(), false);
+    called(false);
+    assert.equal(await goesOn(), true, "he was heard");
+    called(true);
+    now += 7_000;
+    assert.equal(await goesOn(), true, "nobody picks up");
+  } finally {
+    called(false);
+    clock.mock.restore();
+  }
 });
 
 test("files that came together are counted once", async () => {
