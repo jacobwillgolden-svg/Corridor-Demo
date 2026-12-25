@@ -523,6 +523,9 @@ export default function App() {
             {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} /> : null}
             <div
               className="captions"
+              role="group"
+              aria-label="What was just said"
+              tabIndex={0} // A long answer scrolls in here, and the keyboard has to reach its start.
               ref={captionsRef}
               onScroll={(event) => event.currentTarget.classList.toggle("clipped", event.currentTarget.scrollTop > 0)}
             >

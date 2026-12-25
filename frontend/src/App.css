@@ -92,6 +92,7 @@ button:focus-visible {
 
 button:focus-visible,
 input:focus-visible,
+.captions:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--live);
   outline-offset: 2px;

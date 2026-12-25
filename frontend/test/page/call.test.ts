@@ -126,3 +126,15 @@ inBrowser("the page asks for the microphone only until it has an answer, and giv
   await says(page, part(0));
   await settles(page, () => (document.querySelector(".state")?.textContent === "Your turn" ? "" : "it isn't the caller's turn after the greeting"));
 });
+
+inBrowser("the start of a long answer can be reached with the keyboard", async (open) => {
+  const page = await open();
+  await startCall(page);
+  await says(page, [...part(0), ...part(1), ...part(2)]);
+  await settles(page, () => (document.querySelector(".captions")!.scrollTop > 0 ? "" : "the answer fits in its box"));
+  await page.evaluate(() => (document.querySelector("#caller-text") as HTMLElement).focus());
+  for (let tabs = 0; tabs < 12 && !(await page.evaluate(() => document.activeElement?.className.startsWith("captions"))); tabs++) await page.keyboard.press("Shift+Tab");
+  assert.ok(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "the box with his words can't be reached, or has no name");
+  await page.keyboard.press("Home");
+  await settles(page, () => (document.querySelector(".captions")!.scrollTop < 1 ? "" : "it doesn't scroll back to the start"));
+});
