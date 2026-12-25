@@ -75,7 +75,7 @@ const AT_REST = { pill: "", told: "Today, 1.0000 PAB", at: 100, coloured: 100, g
 inBrowser("a finger that goes along the graph shows each day's value above it, and today's when it's lifted", async (open) => {
   const page = await atTheReadBack(open);
   const [plot, card] = await page.evaluate(() => [".rate-plot", ".quote"].map((what) => document.querySelector(what)!.getBoundingClientRect().height));
-  assert.ok(plot >= 80, `a graph of ${plot} pixels in a card of ${card}`);
+  assert.ok(plot >= card / 4, `a graph of ${plot} pixels in a card of ${card}, and there is a slip on it as well`);
   await page.evaluate(() => Object.defineProperty(navigator, "vibrate", { value: () => ((window as any).ticks = ((window as any).ticks ?? 0) + 1), configurable: true }));
   assert.deepEqual(await page.evaluate(shown), AT_REST);
   await page.evaluate(finger, [["pointerdown", 0.6, 0.9], ["pointermove", 0.5, 0.9], ["pointermove", 0.41, 1.3], ["pointermove", 0.415, 1.3]]);

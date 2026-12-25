@@ -236,8 +236,8 @@ export function graphWords({ points }: Graph, detail: RateDetail): string {
 }
 
 export const SOURCES = {
-  coin: { name: "Powered by CoinPaprika", link: "https://coinpaprika.com" }, // Its terms ask for these words.
-  currency: { name: "Frankfurter", link: "https://frankfurter.dev" },
+  coin: { by: "", name: "Powered by CoinPaprika", link: "https://coinpaprika.com" }, // Its terms ask for these words.
+  currency: { by: "via ", name: "Frankfurter", link: "https://frankfurter.dev" },
 } as const;
 
 /** Where the rate on the card comes from, and what of it is made up. Of a made-up history the graph itself says so. */

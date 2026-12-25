@@ -224,6 +224,7 @@ export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
         <p className="quote-note">
           {note.source ? (
             <>
+              {note.source.by}
               <a href={note.source.link} target="_blank" rel="noreferrer">
                 {note.source.name}
                 <span className="sr-only">, in a new tab</span>

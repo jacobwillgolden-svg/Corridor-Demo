@@ -702,7 +702,8 @@ input::placeholder {
   --rest: 47rem; /* The height of everything else that should be on the screen with the graph: the rest of the card, his words, the buttons. */
   --wallet: 0rem; /* The line on the wallet it goes to, and the one on a slip: not on every card. */
   --slip: 0rem;
-  --plot: clamp(5.25rem, calc(100svh - var(--rest) - var(--wallet) - var(--slip)), 11.5rem);
+  --least: 5.25rem;
+  --plot: clamp(var(--least), calc(100svh - var(--rest) - var(--wallet) - var(--slip)), 11.5rem);
   --side: 14px;
   padding: 12px var(--side);
   border: 1px solid var(--line);
@@ -979,7 +980,7 @@ input::placeholder {
 }
 
 .quote-rate-line {
-  font-size: 1.6rem;
+  font-size: 1.8rem;
   line-height: 1.2;
   letter-spacing: -0.035em;
   color: var(--muted);
@@ -1148,8 +1149,8 @@ input::placeholder {
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 1.25rem;
+  height: 1.25rem;
   border-radius: 50%;
   background: rgba(0, 196, 255, 0.18);
   border: 1px solid rgba(0, 196, 255, 0.45);
@@ -1318,7 +1319,7 @@ input::placeholder {
 
 @media (min-width: 900px) and (max-height: 820px) {
   .quote {
-    --rest: 40.5rem;
+    --rest: 40.75rem;
     padding-top: 10px;
   }
 
@@ -1374,7 +1375,7 @@ input::placeholder {
   }
 
   .quote-rate-line {
-    font-size: 1.5rem;
+    font-size: min(1.65rem, 6.7vw);
   }
 
   .quote-box {
@@ -1386,7 +1387,7 @@ input::placeholder {
   }
 
   .quote-box-amount {
-    font-size: 1.4rem;
+    font-size: 1.3rem;
   }
 
   .quote .quote-word {
@@ -1409,13 +1410,19 @@ input::placeholder {
   }
 }
 
+/* An iPhone, with Safari's bars. The first of the buttons under his words says the same as the line that goes, and the graph has its room. */
 @media (max-width: 899px) and (max-height: 740px) {
   .quote {
-    --rest: 34.1rem;
+    --rest: 31.6rem;
   }
 
-  .quote .quote-way {
+  .quote .quote-way,
+  .quote-ready .quote-word {
     display: none;
+  }
+
+  .quote-ready:has(.quote-word) {
+    padding-bottom: 9px;
   }
 }
 
@@ -1447,26 +1454,22 @@ input::placeholder {
 }
 
 /* "Both are on your screen," he says of the ID, so its card is. The graph has its size once he knows who calls. */
-@media (max-height: 655px) {
+@media (max-height: 740px) {
   .caller-card ~ .quote {
     --slip: 2.6rem;
-    --plot: clamp(3.6rem, calc(100svh - var(--rest) - var(--wallet) - var(--slip)), 11.5rem);
+    --least: 3rem;
   }
 }
 
-/* A small phone. The first of the buttons under his words says the same as the line that goes. */
+/* A small phone. */
 @media (max-width: 899px) and (max-height: 600px) {
   .quote {
     --rest: 29.8rem;
     padding-top: 6px;
   }
 
-  .quote-ready .quote-word {
-    display: none;
-  }
-
-  .quote-ready:has(.quote-word) {
-    padding-bottom: 9px;
+  .quote:has(.quote-gets) {
+    --least: 4.25rem;
   }
 
   .rate-ranges {
@@ -1482,7 +1485,7 @@ input::placeholder {
   }
 
   .quote-rate-line {
-    font-size: 1.35rem;
+    font-size: 1.5rem;
   }
 
   .quote-stack {

@@ -139,8 +139,8 @@ daily counts. Set `GEMINI_API_KEY` as a secret on the host, never in the repo.
 
 With thanks to [The Sovereign Chain](https://thesovereignchain.com/), whose work on cross-border payments inspired this
 project. The walkthrough of the five checks is inspired by CorgiMix's AttuneDH. Country outlines are from Natural Earth
-(public domain). Currency rates come from [Frankfurter](https://frankfurter.dev), coin prices are
-[powered by CoinPaprika](https://coinpaprika.com).
+(public domain). Currency rates come from [Frankfurter](https://frankfurter.dev), and coin prices
+are [powered by CoinPaprika](https://coinpaprika.com).
 
 ## License
 
