@@ -202,3 +202,14 @@ inBrowser("a notice changes a status that was there before it, on the start page
   await settles(page, reads, "That call reached its time limit.");
   assert.equal(await page.evaluate(() => document.querySelectorAll("[role=status]").length), 1, "and it's read out once");
 });
+
+inBrowser("a phone's keyboard makes room when the price comes", async (open) => {
+  const page = await open();
+  await startCall(page);
+  await says(page, [...part(0), ...part(1)]);
+  await page.evaluate(() => (document.querySelector("#caller-text") as HTMLElement).focus());
+  await says(page, part(2));
+  await settles(page, offTheScreen, ".quote-chart");
+  const mouse = await page.evaluate(() => matchMedia("(pointer: fine)").matches); // Then no keyboard covers the page, and the caller types on.
+  assert.equal(await page.evaluate(() => document.activeElement?.id === "caller-text"), mouse);
+});

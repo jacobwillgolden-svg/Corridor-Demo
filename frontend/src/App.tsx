@@ -354,6 +354,7 @@ export default function App() {
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
             if (name === "get_quote" && result.allowed) {
+              if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
               heroRef.current?.shred();
               if (lastCaller.current) heroRef.current?.say(lastCaller.current);
               const nextQuote = quoteFromTool(event);
