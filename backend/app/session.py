@@ -182,6 +182,8 @@ class CallSession:
         self.enough = asyncio.Event()  # They have said all that one call has room for.
         self.warned = False  # About his words. The next time, he ends the call.
         self.hung_up = asyncio.Event()  # By him.
+        self.lost = asyncio.Event()  # Its page went silent, and the caller is calling again.
+        self.heard = 0  # Messages from the page. The number only has to change.
         self.closing = False
         self.tasks: set[asyncio.Task] = set()
         self.trace: tracing.CallTrace | tracing.NoTrace = tracing.OFF
@@ -214,13 +216,18 @@ class CallSession:
             browser = asyncio.create_task(self._from_browser())
             enough = asyncio.create_task(self.enough.wait())
             hung_up = asyncio.create_task(self.hung_up.wait())
+            lost = asyncio.create_task(self.lost.wait())
             done, _ = await asyncio.wait(
-                [browser, enough, hung_up], timeout=self.call_seconds, return_when=asyncio.FIRST_COMPLETED
+                [browser, enough, hung_up, lost], timeout=self.call_seconds, return_when=asyncio.FIRST_COMPLETED
             )
             enough.cancel()
             hung_up.cancel()
+            lost.cancel()
             if hung_up in done:
                 why = "manners"
+                browser.cancel()
+            elif lost in done:
+                why = "line"
                 browser.cancel()
             elif browser not in done:
                 why = "enough" if enough in done else "time"
@@ -347,6 +354,7 @@ class CallSession:
                 return "line"  # Nobody hung up. A phone that was locked is back later, and has to say what happened.
             if message is None:
                 return "over"
+            self.heard += 1
             await asyncio.sleep(0)  # Messages that are here already are read without a pause, so the other calls get their turn.
             now = time.monotonic()
             room, last = min(MESSAGES_AT_ONCE, room + (now - last) * MESSAGES_A_SECOND) - 1, now

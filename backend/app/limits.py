@@ -12,7 +12,7 @@ from app.config import DAILY_CAPS_FILE, FREE_TALK_SECONDS_EACH, FREE_TALK_SECOND
 from app.daily import DailyCap, Store, VoiceBudget
 
 _LOCK = threading.Lock()
-_LIVE = 0
+_LIVE: dict[str, object] = {}  # Who is on a live call: address and call. One each.
 _CALLS: dict[str, int] = defaultdict(int)
 _STORE = Store(DAILY_CAPS_FILE)
 tts = VoiceBudget(_STORE)
@@ -44,7 +44,7 @@ def origin_allowed(origin: str | None, host: str | None) -> bool:
 
 def live_allowed() -> tuple[bool, str]:
     with _LOCK:
-        if _LIVE >= MAX_LIVE_CALLS:
+        if len(_LIVE) >= MAX_LIVE_CALLS:
             return False, "The line is full. Try again in a moment."
     return (False, "Live minutes for today are used up.") if _LIVE_CAP.refusal() else (True, "")
 
@@ -65,24 +65,33 @@ def end_call(address: str) -> None:
             del _CALLS[address]
 
 
-def begin_live() -> None:
-    global _LIVE
+def live_call(address: str) -> object | None:
     with _LOCK:
-        _LIVE += 1
+        return _LIVE.get(address)
 
 
-def end_live(seconds: float) -> None:
-    global _LIVE
+def begin_live(address: str, call: object) -> None:
     with _LOCK:
-        _LIVE = max(0, _LIVE - 1)
+        _LIVE[address] = call
+
+
+def free_live(address: str, call: object) -> None:
+    """The visitor's next call may have the place by now, and keeps it."""
+    with _LOCK:
+        if _LIVE.get(address) is call:
+            del _LIVE[address]
+
+
+def end_live(address: str, call: object, seconds: float) -> None:
+    free_live(address, call)
     _LIVE_CAP.use(seconds)
 
 
 def reset_for_tests() -> None:
-    global _LIVE, tts
+    global tts
     tts = VoiceBudget(Store(None))
     with _LOCK:
         _CALLS.clear()
-        _LIVE = 0
+        _LIVE.clear()
     for cap in (_LIVE_CAP, _TALK_CAP):
         cap.store, cap._day, cap._used, cap._by = Store(None), "", 0.0, {}

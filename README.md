@@ -98,7 +98,7 @@ All settings are environment variables. `.env.example` lists the common ones.
 | `FAKE_MODEL` | off | `1` forces the local fake even when a key is set, and fixed demo rates with it. |
 | `LIVE_RATES` | on | `0` uses fixed demo rates and makes no rate requests. |
 | `LIVE_MINUTES_PER_DAY` | 60 | Minutes of live Gemini calls a day, for all visitors together. |
-| `MAX_LIVE_CALLS` / `MAX_CALLS` | 2 / 12 | Calls at once, live and in total. |
+| `MAX_LIVE_CALLS` / `MAX_CALLS` | 2 / 12 | Calls at once, live and in total. Each visitor has one live call at a time. |
 | `FREE_TALK_SECONDS_PER_DAY` / `_EACH` | 600 / 120 | Speech-to-text seconds a day on scripted calls, in total and per visitor. |
 | `CALL_SECONDS` | 300 | Length of one call. |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | empty | Traces calls in Langfuse. Off unless both are set. |

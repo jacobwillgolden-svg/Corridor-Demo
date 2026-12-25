@@ -17,7 +17,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
 from app import stock, tracing
-from app.config import CALL_SECONDS, FRONTEND_DIST, use_fake_model
+from app.config import CALL_SECONDS, FRONTEND_DIST, STILL_THERE_SECONDS, use_fake_model
 from app.backup import gemini_out
 from app.fake_gemini import start_fake
 from app.gemini import warm_up
@@ -28,7 +28,9 @@ from app.limits import (
     begin_live,
     end_call,
     end_live,
+    free_live,
     live_allowed,
+    live_call,
     origin_allowed,
     talk_refused,
 )
@@ -113,6 +115,9 @@ def hours(request: Request) -> Response:
     return JSONResponse({"mic": not closed, "why": closed, "opens": opens_at()}, headers={"Cache-Control": "no-store"})
 
 
+ONE_EACH = "There's already a call from your connection, maybe in another tab. End that one, then call again."
+
+
 async def _first_start(socket: WebSocket) -> dict | None:
     try:
         message = await asyncio.wait_for(socket.receive(), timeout=10)
@@ -157,18 +162,44 @@ async def _serve_call(socket: WebSocket) -> None:
         end_call(address)
 
 
+async def _still_there(address: str, call: CallSession) -> bool:
+    """Whether the page of this call still reports. One that was reloaded may be about to end."""
+    await asyncio.sleep(min(0.5, STILL_THERE_SECONDS / 4))
+    heard, until = call.heard, time.monotonic() + STILL_THERE_SECONDS
+    while live_call(address) is call and time.monotonic() < until:
+        if call.heard != heard:
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
+async def _on_another_call(address: str) -> bool:
+    """A visitor has one live call at a time. One whose page is gone makes room for the next at once."""
+    while call := live_call(address):
+        if await _still_there(address, call):
+            return True
+        call.lost.set()
+        free_live(address, call)
+    return False
+
+
 async def _take_call(socket: WebSocket, address: str) -> None:
     configured = not use_fake_model()
-    wants_live = _next_is_live()
+    transport = BrowserAudioTransport(socket)
+    if configured and await _on_another_call(address):
+        await transport.send_event({"type": "denied", "text": ONE_EACH})
+        await transport.close()
+        return
+    session = CallSession(transport, call_seconds=CALL_SECONDS, address=address)
+    wants_live = _next_is_live()  # Nothing is waited for from here to begin_live, so two calls can't both find it free.
     if wants_live:
-        begin_live()
+        begin_live(address, session)
     started = time.monotonic()
-    session = CallSession(BrowserAudioTransport(socket), call_seconds=CALL_SECONDS, address=address)
     try:
         await session.run(live=wants_live, backup=configured and not wants_live)
     finally:
         if wants_live:
-            end_live(time.monotonic() - started)
+            end_live(address, session, time.monotonic() - started)
 
 
 @app.websocket("/ws/call")

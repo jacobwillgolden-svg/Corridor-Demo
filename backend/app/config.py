@@ -79,6 +79,7 @@ MAX_CALLS = _int("MAX_CALLS", 12)
 TURN_TIMEOUT_SECONDS = _float("TURN_TIMEOUT_SECONDS", 6.0)
 VOICE_TIMEOUT_SECONDS = _float("VOICE_TIMEOUT_SECONDS", 4.0)
 MAX_CALLS_EACH = _int("MAX_CALLS_EACH", 4)  # From one address at once.
+STILL_THERE_SECONDS = _float("STILL_THERE_SECONDS", 7.0)  # A page on a call reports every 4 seconds. Silent for this long, it's gone.
 LOCKED_SECONDS = _float("LOCKED_SECONDS", 120.0)  # After three wrong IDs, also for the same visitor's next call.
 QUIET_SECONDS = _float("QUIET_SECONDS", 45.0)  # The page reports every few seconds. After this, nobody is there.
 MAX_TURNS = _int("MAX_TURNS", 60)  # Things said in one call. Each one costs a few Gemini requests.
