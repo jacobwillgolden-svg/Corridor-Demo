@@ -282,7 +282,6 @@ export default function App() {
             setMicAsked(false);
             setMode(next);
             setStage("greeting");
-            setCallState("listening");
             if (closed === "site" || closed === "visitor") setNotice(closedNotice(closed, opens));
             else if (next === "backup") {
               setNotice({ text: "Live AI is unavailable. A script will answer.", next: `${closed ? "Type your lines, or tap one" : "Talk or type"}, and read his answers here. The rules are the same.` });

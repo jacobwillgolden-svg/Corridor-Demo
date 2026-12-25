@@ -1,6 +1,6 @@
 // From frontend/: npm run test:page
 import assert from "node:assert/strict";
-import { inBrowser, part, says, settles, SIZES, startCall, type Size } from "./page.ts";
+import { inBrowser, part, rings, says, settles, SIZES, startCall, type Size } from "./page.ts";
 
 /** What it takes to answer him, as far as it isn't whole on the screen. `besides`: something else that has to be there by now. */
 const offTheScreen = (besides?: string) =>
@@ -105,4 +105,24 @@ inBrowser("sound that the browser holds back until a touch is asked for, and the
   await settles(page, asks);
   await page.evaluate(() => (window as any).touch());
   await settles(page, () => (document.querySelector(".call-panel .notice") ? "the line is still there with the sound on" : ""));
+});
+
+inBrowser("the page asks for the microphone only until it has an answer, and gives the turn only after his greeting", async (open) => {
+  const page = await open();
+  const shows = (what: string[]) => {
+    const now = [".caption-text", ".state"].map((one) => document.querySelector(one)?.textContent);
+    return now.join() === what.join() ? "" : `the page says "${now.join('" and "')}", not "${what.join('" and "')}"`;
+  };
+  await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+  await page.evaluate(() => ((window as any).desk.microphone = "asking"));
+  await page.click(".start-row .primary");
+  await settles(page, shows, ["Allow the microphone, and he picks up.", "Waiting"]);
+  await page.evaluate(() => (window as any).desk.allow());
+  await settles(page, shows, ["Calling the desk…", "Waiting"]);
+  await rings(page);
+  await says(page, [{ type: "state", state: "listening" }, { type: "ready", mode: "live", mic: true }]);
+  await settles(page, () => (document.querySelector(".live")?.textContent === "Live" ? "" : "he hasn't picked up"));
+  await settles(page, shows, ["Calling the desk…", "Waiting"]);
+  await says(page, part(0));
+  await settles(page, () => (document.querySelector(".state")?.textContent === "Your turn" ? "" : "it isn't the caller's turn after the greeting"));
 });

@@ -112,6 +112,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   const early: string[] = []; // Typed before he picked up.
   let keptYes = "";
   let speaking = false; // By the server: between two sentences the page has nothing to play.
+  let greeted = false; // Until then it's his turn, whatever the server calls it.
   let frame = 0;
   let giveUp = 0;
   let unanswered = 0; // Counted in pings, not time: a page that was busy for a while has not lost the line.
@@ -323,7 +324,8 @@ export function startCall(events: CallEvents, talk = true): Call {
         events.stopped(text, String(said.why ?? ""));
         break;
       case "state":
-        if (STATES.includes(String(said.state))) events.state(said.state as CallState);
+        greeted ||= said.state !== "listening";
+        if (greeted && STATES.includes(String(said.state))) events.state(said.state as CallState);
         speaking = said.state === "speaking";
         if (said.state !== "listening") break;
         if (sound.state !== "running") {
@@ -386,6 +388,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     const stream = await opened;
     window.clearTimeout(unasked);
     if (over || socket) return;
+    events.mic("off"); // Answered. It opens once he has picked up.
     if (stream) {
       await sound.resume().catch(() => undefined);
       await new Promise((done) => window.setTimeout(done, SETTLE_MS));

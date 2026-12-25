@@ -133,10 +133,13 @@ export const part = (n: number): Message[] => TRANSFER.slice(n ? ENDS[n - 1] : 0
 
 export const says = (page: Page, messages: Message[]) => page.evaluate((given) => (window as any).desk.says(given), messages);
 
+/** Until the page has called the server. */
+export const rings = (page: Page) => settles(page, () => ((window as any).desk.line?.readyState === 1 ? "" : "the page hasn't called the server"));
+
 /** Press the button, and he picks up. `ready` changes what the server says first. */
 export async function startCall(page: Page, ready: Message = {}) {
   await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
   await page.click(".start-row .primary");
-  await settles(page, () => ((window as any).desk.line?.readyState === 1 ? "" : "the page hasn't called the server"));
+  await rings(page);
   await says(page, [{ type: "ready", seconds: 300, quote_seconds: 90, mode: "live", mic: true, closed: "", opens: "2026-12-26T00:00:00Z", ...ready }]);
 }
