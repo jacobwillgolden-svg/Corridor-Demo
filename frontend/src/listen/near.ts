@@ -11,6 +11,8 @@ export type Frame = {
   his: number;
   /** His voice can still be in the microphone. */
   lingers: boolean;
+  /** The frame itself, while he speaks. Then a breath into the microphone mustn't stop him. */
+  over?: Int16Array;
 };
 
 export type Near = {
@@ -27,7 +29,26 @@ const SOFTEST = 0.012; // Under this nobody can be understood anyway.
 const NOISY = 5; // Less than 14 decibels between them and the room,
 const SILENCE = 0.02; // unless it's a low voice in a quiet room.
 const MAYBE_A_WORD = 8; // Frames. A word begins softly, and that isn't the room.
+const PITCH = 0.55; // How much one swing of a voice is like the next.
 const FIRST_FRAMES = 10; // The clerk hasn't greeted anybody yet, so what there is to hear is the room. A song used to open the caller's turn.
+
+/** Whether a frame has a pitch, as a voice has. A breath, a rubbing cable or a chair has none. */
+export function voiced(frame: Int16Array): boolean {
+  const some = Float32Array.from({ length: (frame.length >> 1) - 1 }, (_, i) => (frame[2 * i + 2] + frame[2 * i + 3] - frame[2 * i] - frame[2 * i + 1]) / 65536);
+  const alike = (lag: number) => {
+    let both = 0;
+    let one = 1e-9;
+    let other = 1e-9;
+    for (let i = lag; i < some.length; i++) {
+      both += some[i] * some[i - lag];
+      one += some[i] * some[i];
+      other += some[i - lag] * some[i - lag];
+    }
+    return both / Math.sqrt(one * other);
+  };
+  for (let lag = 20; lag <= 110; lag++) if (alike(lag) > PITCH) return true; // 73 to 400 Hz, at 8000 samples a second.
+  return false;
+}
 
 export function nearVoice(): Near {
   let noise = 0.02; // How loud the room is, for as long as there is only loudness to go by.
@@ -39,7 +60,7 @@ export function nearVoice(): Near {
 
   return {
     voice: (level, sure) => (sure === undefined || sure > GOES_ON ? without(level) : 0),
-    frame({ level, sure, talking, his, lingers }) {
+    frame({ level, sure, talking, his, lingers, over }) {
       const beatsHim = his === 0 || without(level) > his;
       let near: boolean;
       if (frames < FIRST_FRAMES && !lingers) {
@@ -48,7 +69,7 @@ export function nearVoice(): Near {
         near = false;
       } else if (sure !== undefined) near = sure > (talking ? GOES_ON : BEGINS) && level > SOFTEST && beatsHim;
       // Less is enough to go on speaking than to begin: a sentence gets quieter towards its end.
-      else near = level > Math.max(talking ? 0.025 : 0.035, noise * (talking ? 2 : 3.2)) && beatsHim;
+      else near = level > Math.max(talking ? 0.025 : 0.035, noise * (talking ? 2 : 3.2)) && beatsHim && (!over || voiced(over));
       // Neither his voice nor the caller's is the room's noise.
       if (!lingers) noise += (level - noise) * (near || talking ? 0.005 : 0.05);
       if (near || lingers) lately.length = 0;

@@ -14,7 +14,8 @@ export type Ears = {
 
 const LATE = 8; // Frames that may wait for an answer. After a third of a second the page goes on without, for the rest of the call.
 
-export function ears(give: (frame: Frame, sure?: number) => void): Ears {
+/** `tell` hears what became of the networks, for the record of the call. */
+export function ears(give: (frame: Frame, sure?: number) => void, tell: (state: "used" | "not on this device" | "too slow") => void = () => undefined): Ears {
   let worker: Worker | null = null;
   let ready = false;
   let waiting: Frame[] = [];
@@ -34,7 +35,9 @@ export function ears(give: (frame: Frame, sure?: number) => void): Ears {
       if (!ready) return give(frame);
       waiting.push(frame);
       ask({ pcm: frame.pcm });
-      if (waiting.length > LATE) without();
+      if (waiting.length <= LATE) return;
+      without();
+      tell("too slow");
     },
     load() {
       if (worker) return;
@@ -45,6 +48,7 @@ export function ears(give: (frame: Frame, sure?: number) => void): Ears {
           if ("ready" in data) {
             ready = data.ready;
             if (!ready) stop();
+            tell(ready ? "used" : "not on this device");
             return;
           }
           const frame = waiting.shift();
@@ -53,6 +57,7 @@ export function ears(give: (frame: Frame, sure?: number) => void): Ears {
         ask({ speech: new URL("./speech.bin", import.meta.url).href, closest: new URL("./closest.bin", import.meta.url).href });
       } catch {
         without();
+        tell("not on this device");
       }
     },
     close() {

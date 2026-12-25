@@ -235,7 +235,7 @@ class FakeGemini:
                         return
                     import base64
 
-                    pcm = tone_pcm(0.2)
+                    pcm = tone_pcm(0.2) * (1 + len(body["contents"][0]["parts"][0]["text"]) // 3)  # As long as a voice takes: 15 letters a second.
                     self._json(
                         200,
                         {

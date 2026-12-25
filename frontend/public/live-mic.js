@@ -41,10 +41,12 @@ class LiveMic extends AudioWorkletProcessor {
     this.filled = 0;
     this.sum = 0;
     this.kept = VOICE.map(() => [0, 0]);
+    this.time = 0; // Seconds, by the microphone's own clock.
   }
 
-  process(inputs) {
+  process(inputs, outputs) {
     const channel = inputs[0] && inputs[0][0];
+    this.time += (channel || outputs[0][0]).length / sampleRate;
     if (!channel) return true;
     const past = this.past;
     past.copyWithin(0, channel.length, channel.length + 2 * REACH);
@@ -75,7 +77,7 @@ class LiveMic extends AudioWorkletProcessor {
     this.sum += voice * voice;
     if (this.filled < FRAME) return;
     const level = Math.sqrt(this.sum / FRAME) * 10; // As loud as all of a voice would be at 8.
-    this.port.postMessage({ pcm: this.frame.buffer, level }, [this.frame.buffer]);
+    this.port.postMessage({ pcm: this.frame.buffer, level, at: this.time }, [this.frame.buffer]);
     this.frame = new Int16Array(FRAME);
     this.filled = 0;
     this.sum = 0;

@@ -150,11 +150,14 @@ class Player extends Node {
   onended: (() => void) | null = null;
   #start = Infinity;
   #stop = Infinity;
+  #record: Played | null = null;
   start(at = 0) {
     this.#start = Math.max(at, this.sound.currentTime);
+    if (this.buffer) this.sound.world.played.push((this.#record = { samples: this.buffer.samples, rate: this.buffer.sampleRate, from: this.#start, to: Infinity }));
   }
   stop(at = 0) {
     this.#stop = Math.min(this.#stop, Math.max(at, this.sound.currentTime));
+    if (this.#record) this.#record.to = Math.max(this.#record.from, this.#stop);
   }
   override work(samples: Float32Array, at: number) {
     if (!this.buffer || this.#start === Infinity) return;
@@ -272,6 +275,9 @@ class Sound {
   };
 }
 
+/** One piece of sound that was put into the speaker's queue. `to` is when it was stopped, if it was. */
+export type Played = { samples: Float32Array; rate: number; from: number; to: number };
+
 export type Room = {
   /** 128 samples of what is in the air at the microphone without the clerk, from sample `at` on. */
   air: (at: number, into: Float32Array) => void;
@@ -282,6 +288,8 @@ export type Room = {
   late?: number;
   /** Seconds until something the page fetches is there. */
   fetches?: number;
+  /** Whether the page is busy with something else just now, such as drawing. The sound goes on, and what it is told waits. */
+  busy?: (seconds: number) => boolean;
 };
 
 export type Desk = {
@@ -299,8 +307,8 @@ export class World {
   room: Room;
   late: number;
   desk: Desk = { hears: () => undefined };
-  /** Everything the microphone took, for the record. */
-  taken: Float32Array[] = [];
+  /** Everything he said, piece by piece. */
+  played: Played[] = [];
   #speaker: Float32Array;
   #line: { onmessage?: (event: { data: unknown }) => void } | null = null;
   #loading: Promise<unknown> | null = null; // Code that the page has asked for. No time goes by until it's there.
@@ -439,7 +447,7 @@ export class World {
       for (let i = 0; i < QUANTUM; i++) out[i] += from[i];
     }
     for (let i = 0; i < QUANTUM; i++) this.#speaker[(this.at + i) & mask] = out[i];
-    if (this.clock.due()) await new Promise<void>((done) => setImmediate(done));
+    if (!this.room.busy?.(this.seconds) && this.clock.due()) await new Promise<void>((done) => setImmediate(done));
     if (this.#loading) {
       await this.#loading;
       this.#loading = null;

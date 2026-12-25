@@ -157,7 +157,7 @@ async def _serve_call(socket: WebSocket) -> None:
         await socket.close()
         return
     try:
-        await _take_call(socket, address)
+        await _take_call(socket, address, small=start.get("sound") == "small")
     finally:
         end_call(address)
 
@@ -183,9 +183,9 @@ async def _on_another_call(address: str) -> bool:
     return False
 
 
-async def _take_call(socket: WebSocket, address: str) -> None:
+async def _take_call(socket: WebSocket, address: str, small: bool) -> None:
     configured = not use_fake_model()
-    transport = BrowserAudioTransport(socket)
+    transport = BrowserAudioTransport(socket, small)
     if configured and await _on_another_call(address):
         await transport.send_event({"type": "denied", "text": ONE_EACH})
         await transport.close()

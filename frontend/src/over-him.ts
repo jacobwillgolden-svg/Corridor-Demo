@@ -4,18 +4,23 @@
  * whose speaker sits next to its microphone. Only what is clearly louder than that can be somebody else. */
 
 const FRAME_SECONDS = 0.04;
-const HEARD_LATE = 8; // Frames. What he says now is in the microphone up to 0.3 s later.
+const HEARD_LATE = 8; // Frames. What he says now is in the microphone up to 0.3 s later,
+const MOSTLY_LATE = 5; // and mostly sooner.
 const LEARN = 25; // His first second on a call is only listened to.
 const CLEARLY = 1.8; // About 5 dB over the most that can be his.
 const SOUNDING = 0.02;
 const WORTH_LEARNING = 0.15; // Under his softest sounds the room is louder than what comes back of him.
 const MOST = 6;
+const ON_TRIAL = 25; // Frames until the server has said what a sound was.
 
 export type HisEcho = {
   /** One 40 ms frame: how loud the microphone and his voice are. Gives what a sound must beat to be somebody else's. */
   frame: (mic: number, voice: number, somebodyElse: boolean) => number;
   /** Whether his voice can still be in the microphone. */
   lingers: () => boolean;
+  /** Something is heard over him, and he gets quieter (`on`). From here on it counts as his own voice, and somebody else must be louder
+   * than that would now be. Afterwards: whether it was somebody else. */
+  suspect: (on: boolean, caller?: boolean) => void;
   /** What was taken for a caller wasn't one. */
   wrong: () => void;
 };
@@ -27,13 +32,18 @@ export function hisEcho(late: () => number = () => 0): HisEcho {
   let share = 0;
   let heard = 0;
   let most = 0;
+  let quieter = false;
+  let before = 0; // The share, before a sound that may have been his own.
+  let raised = 0;
+  let trial = 0;
 
-  const loudest = () => Math.max(0, ...his);
+  const loudest = () => Math.max(0, ...(quieter ? his.slice(HEARD_LATE - MOSTLY_LATE) : his));
 
   return {
     frame(mic, voice, somebodyElse) {
       his.push(voice);
       while (his.length > HEARD_LATE + Math.round(late() / FRAME_SECONDS)) his.shift();
+      if (trial && --trial === 0) share = before; // Nobody has said that it was his.
       const peak = loudest();
       if (peak < SOUNDING) return 0;
       const limit = share * peak * CLEARLY;
@@ -57,9 +67,19 @@ export function hisEcho(late: () => number = () => 0): HisEcho {
       }
       return limit;
     },
-    lingers: () => loudest() >= SOUNDING,
+    lingers: () => Math.max(0, ...his) >= SOUNDING,
+    suspect(on, caller = false) {
+      quieter = on;
+      if (on) {
+        if (!trial) before = share;
+        trial = 0;
+        share = raised = Math.max(share, ...shares);
+      } else if (caller) share = before;
+      else trial = ON_TRIAL;
+    },
     wrong() {
-      share = Math.max(share, ...shares);
+      share = Math.max(share, trial ? raised : 0, ...shares);
+      trial = 0;
       most = share;
     },
   };

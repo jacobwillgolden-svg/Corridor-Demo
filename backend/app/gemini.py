@@ -19,7 +19,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from weakref import WeakValueDictionary
 
-from app import backup, limits, said_before, spoken
+from app import backup, limits, said_before, spoken, whole_voice
 from app.config import (
     FAIL_LINE,
     FAKE_MODEL_HOST,
@@ -229,7 +229,8 @@ def _cached(line: str) -> bytes | None:
         kept = _spoken.get(line)
         if kept:
             _spoken.move_to_end(line)
-    return kept or said_before.find(line)
+    kept = kept or said_before.find(line)
+    return kept if kept and whole_voice.whole(as_read(line), kept) else None  # One from before may have been cut short.
 
 
 def speak_stream(text: str, live: bool = False, *, greeting: bool = False, kept_only: bool = False) -> Iterator[bytes]:
@@ -275,6 +276,9 @@ def _synthesize(line: str, greeting: bool) -> Iterator[bytes]:
         pieces.append(speak(line, True, new_call=greeting))
         yield pieces[0]
     audio = b"".join(pieces)
+    if not whole_voice.whole(as_read(line), audio):
+        log.warning("the voice stopped after %.1f s of a line of %d letters, and said it was finished", whole_voice.seconds(audio), len(line))
+        raise RuntimeError("voice broke off")
     said_before.keep(line, audio)
     with _VOICES:
         _spoken[line] = audio
@@ -382,15 +386,13 @@ def _audio_from_generate(body: dict[str, Any]) -> bytes:
     if not candidates:
         return b""
     parts = ((candidates[0] or {}).get("content") or {}).get("parts") or []
+    sound = b""  # Mostly there's one part. When there were two, the second one was missing from his line.
     for part in parts:
         inline = (part or {}).get("inlineData") or (part or {}).get("inline_data") or {}
-        data = inline.get("data")
-        if data:
+        if data := inline.get("data"):
             raw = base64.b64decode(data)
-            if raw[:4] == b"RIFF":
-                return _pcm_from_wav(raw)
-            return raw
-    return b""
+            sound += _pcm_from_wav(raw) if raw[:4] == b"RIFF" else raw
+    return sound
 
 
 def _pcm_from_wav(raw: bytes) -> bytes:

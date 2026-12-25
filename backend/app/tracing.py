@@ -206,7 +206,7 @@ def _step(kind: str, name: str, start: float, end: float | None = None, **rest: 
 
 _TURNS = {"greeting": "Greeting", "fixed": "Fixed line", "caller": "Turn"}
 _INSTEAD = {"The guard": "a replacement, since the guard stopped the first answer", "The script": "the script"}
-_CAUSES = {"answered", "replaced", "failed", "backup", "carry_on", "cut"}
+_CAUSES = {"answered", "replaced", "failed", "backup", "carry_on", "cut", "unsure", "broke_off"}
 
 
 def build(trace: CallTrace) -> dict[str, Any]:
@@ -275,6 +275,10 @@ def _explain(turn: dict[str, Any], kind: str, data: dict[str, Any]) -> None:
         why.append("Gemini can't be used now, so the script answers for the rest of the call")
     elif kind == "carry_on":
         why.append(f"The clerk went on talking: {data['why']}")
+    elif kind == "unsure":
+        why.append(f"It was loud around the caller, so he asked again instead of acting on {data['what']}")
+    elif kind == "broke_off":
+        why.append(f"His voice broke off after {data['after']} s, and he said the rest again")
     elif kind == "cut":
         turn["metadata"]["cut_off_by_caller"] = True
 

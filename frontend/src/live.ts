@@ -1,7 +1,10 @@
 import { audioContext } from "./audio";
+import { callRecord, deviceOf, type CallRecord } from "./call-record";
 import { ears, type Ears } from "./listen/ears";
 import { nearVoice } from "./listen/near";
+import { overHim } from "./listen/over";
 import { hisEcho } from "./over-him";
+import { unpacked } from "./small-sound";
 import { voiceOut } from "./voice-out";
 
 export type CallState = "listening" | "hearing" | "thinking" | "speaking";
@@ -42,7 +45,8 @@ export type CallEvents = {
   state: (state: CallState) => void;
   turn: () => void;
   denied: (text: string) => void;
-  ended: (why: Ending) => void;
+  /** `record` says how well his lines came through. */
+  ended: (why: Ending, record: CallRecord) => void;
   /** Whether the browser is asking for the microphone, it is open, refused, or stopped in the middle. */
   mic: (mic: "asking" | "on" | "off" | "refused" | "stopped") => void;
   /** Loudness, 0 to 1, about 25 and 60 times a second. */
@@ -61,8 +65,10 @@ const OUT_RATE = 24000;
 const FRAME_MS = 40;
 const SILENCE_FRAMES = Math.round(600 / FRAME_MS);
 const START_FRAMES = 3;
-const OVER_HIM_FRAMES = 4; // A moment longer over his voice. Then he stops, and the words decide whether he goes on.
-const OVER_HIM_WITHIN = 6; // Words dip in the middle: "yes, send".
+const OVER_HIM_FRAMES = 4; // A moment longer when the end of his line can still be in the microphone,
+const OVER_HIM_WITHIN = 6; // and words dip in the middle: "yes, send".
+const KEPT_FRAMES = 32; // As long as it can take to see who spoke over him.
+const MOST_ASIDES = 40; // On one call. Each short sound over him is written down, and that costs a little.
 const BEFORE_FRAMES = 14; // Kept from before the caller was clearly speaking, so the first word is whole.
 const BLIP_FRAMES = 2; // What a frame of sound takes back from the silence after a line, in a loud room. A word starts it afresh, a drum doesn't.
 const BEFORE_OVER_HIM = 3; // Less of it with his own voice in it, or "Shall I send it?" could pass for the caller's "send it".
@@ -78,6 +84,8 @@ const PING_MS = 4_000;
 const BACK_MS = 5_000;
 const QUIET_MS = 4_000;
 const LOST_PINGS = 3; // A dead connection can stay "open" for minutes, so the page asks.
+const PULSE_MS = 500;
+const STILL = 3; // Looks at a clock that doesn't move.
 // A yes and nothing else. "Yes, but make it 300" cuts in like any other line.
 const YES_WORDS = "yes|yeah|yep|yup|ok|okay|sure|correct|confirm|go ahead|send it|swap it|do it|absolutely";
 const A_YES = new RegExp(`^\\W*(?:${YES_WORDS})\\b(?:\\W|\\b(?:${YES_WORDS}|please|now|and|thanks|thank you)\\b)*$`, "i");
@@ -99,13 +107,18 @@ export function startCall(events: CallEvents, talk = true): Call {
   soundFor(talk ? "play-and-record" : "playback");
   const sound = audioContext();
   void sound.resume().catch(() => undefined);
+  // The microphone gets one of its own. Beside a worklet an iPhone works his voice out on a slower thread, and it comes out torn.
+  let micSound = talk ? audioContext() : null;
+  void micSound?.resume().catch(() => undefined);
   const voice = voiceOut(sound, OUT_RATE);
   let socket: WebSocket | null = null; // Not before the microphone is settled: a phone is silent while it asks, and he would greet nobody.
 
   let over = false;
   let ready = false;
   let hungUp = false;
+  let leaving = false; // The line is gone, and he finishes his sentence.
   let awaitingPlayed = false;
+  let turn: unknown; // Which one, or a late "played" would count for his next line.
   let deaf = false; // After cutting him off: what he was still saying is dropped until the server says it stopped.
   let closeMic: (() => void) | null = null;
   let ear: Ears | null = null; // The networks that tell the caller from the room.
@@ -115,6 +128,9 @@ export function startCall(events: CallEvents, talk = true): Call {
   let held = false; // Somebody spoke over him: he is quiet, and keeps his place until it's known who has the floor.
   let holding = 0;
   let talking = false; // The caller, by the microphone.
+  let small = false; // His voice comes in four bits a sample.
+  const record = callRecord(() => performance.now() / 1000, (line) => send({ type: "record", ...line }));
+  record.record.device = deviceOf(navigator.userAgent);
   const early: string[] = []; // Typed before he picked up.
   let keptYes = "";
   let speaking = false; // By the server: between two sentences the page has nothing to play.
@@ -124,9 +140,10 @@ export function startCall(events: CallEvents, talk = true): Call {
   let unanswered = 0; // Counted in pings, not time: a page that was busy for a while has not lost the line.
   const pings = window.setInterval(() => {
     if (!ready) return;
-    if (unanswered >= LOST_PINGS) return finish("line");
+    if (unanswered >= LOST_PINGS) return lineLost();
     unanswered += 1;
     send({ type: "ping" });
+    record.ping();
   }, PING_MS);
 
   function send(message: Record<string, unknown> | ArrayBuffer) {
@@ -138,7 +155,8 @@ export function startCall(events: CallEvents, talk = true): Call {
   function sendPlayed() {
     if (!awaitingPlayed || voice.busy()) return;
     awaitingPlayed = false;
-    send({ type: "played" });
+    record.ends("all", 0, voice.holes());
+    send({ type: "played", turn });
     sayYes();
   }
   voice.onIdle(sendPlayed);
@@ -164,6 +182,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   function carryOn() {
     if (!held || talking) return; // Talking again already: the words to come decide.
     letGo();
+    record.wentOn();
     voice.carryOn();
   }
 
@@ -172,6 +191,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (keptYes) events.kept(false);
     keptYes = "";
     if (!speaking && !voice.busy() && !awaitingPlayed) return;
+    record.ends("typed", voice.rest(), voice.holes());
     voice.flush();
     awaitingPlayed = false;
     deaf = true;
@@ -190,7 +210,24 @@ export function startCall(events: CallEvents, talk = true): Call {
   const soundAgain = () => {
     if (sound.state === "running") heard();
     else if (!over && !document.hidden) void sound.resume().catch(() => undefined);
+    if (micSound && micSound.state !== "running" && !over && !document.hidden) void micSound.resume().catch(() => undefined);
   };
+  const soundChanged = () => {
+    record.sound(sound.state);
+    soundAgain();
+  };
+
+  // After an alarm or a locked screen an iPhone can say that the sound runs while its clock stands still. It helps to stop it and start it.
+  let clock = 0;
+  let still = 0;
+  const pulse = window.setInterval(() => {
+    still = sound.currentTime !== clock || sound.state !== "running" || !voice.busy() || document.hidden ? 0 : still + 1;
+    clock = sound.currentTime;
+    if (still < STILL) return;
+    still = 0;
+    record.stuck();
+    void sound.suspend().then(() => sound.resume()).catch(() => undefined);
+  }, PULSE_MS);
 
   let heldBack = 0;
   const speaks = () => {
@@ -203,7 +240,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     heldBack = 0;
     events.heldBack(false);
   };
-  sound.addEventListener("statechange", soundAgain);
+  sound.addEventListener("statechange", soundChanged);
   document.addEventListener("visibilitychange", soundAgain);
   document.addEventListener("pointerdown", soundAgain); // Some phones give it back only to a touch.
 
@@ -214,7 +251,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (over || !ready || document.hidden) return;
     unanswered = 1;
     send({ type: "ping" });
-    checking = window.setTimeout(() => unanswered && finish("line"), BACK_MS);
+    checking = window.setTimeout(() => unanswered && lineLost(), BACK_MS);
   };
   document.addEventListener("visibilitychange", lineThere);
 
@@ -239,17 +276,31 @@ export function startCall(events: CallEvents, talk = true): Call {
     window.clearTimeout(holding);
     window.clearTimeout(heldBack);
     void awake?.release().catch(() => undefined);
-    sound.removeEventListener("statechange", soundAgain);
+    sound.removeEventListener("statechange", soundChanged);
     window.clearTimeout(giveUp);
     window.clearInterval(pings);
+    window.clearInterval(pulse);
     cancelAnimationFrame(frame);
     stopMic();
+    record.ends(hungUp ? "hung up" : why === "line" ? "line lost" : "over", voice.rest(), voice.holes());
     voice.flush();
     void sound.close().catch(() => undefined);
+    void micSound?.close().catch(() => undefined);
     if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close();
     void opened?.then((stream) => stream?.getTracks().forEach((track) => track.stop()));
     events.voiceLevel(0);
-    events.ended(why);
+    events.ended(why, record.record);
+  }
+
+  /** What's here of his sentence is still heard. The line can't bring any more of it. */
+  function lineLost() {
+    if (over || leaving) return;
+    if (!voice.busy() || sound.state !== "running") return finish("line");
+    leaving = true;
+    stopMic();
+    carryOn();
+    voice.then(() => finish("line"));
+    window.setTimeout(() => finish("line"), voice.rest() * 1000 + 1000);
   }
 
   function mouth() {
@@ -265,6 +316,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         ready = true;
         window.clearTimeout(giveUp);
         const mode = asMode(said.mode);
+        small = said.sound === "small";
         events.ready(mode, Number(said.quote_seconds) || 90, said.mic ? "" : asClosed(said.closed) || "off", String(said.opens ?? ""));
         if (said.mic) void openMic();
         else {
@@ -275,10 +327,14 @@ export function startCall(events: CallEvents, talk = true): Call {
         early.splice(0).forEach((line) => send({ type: "text", text: line }));
         break;
       }
+      case "pong":
+        record.pong();
+        break;
       case "mode":
         events.mode(asMode(said.mode));
         if (said.mode !== "live") {
           stopMic();
+          carryOn(); // Nobody will tell him now who has the floor.
           events.mic("off");
         }
         break;
@@ -287,6 +343,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         break;
       case "mic":
         stopMic();
+        carryOn();
         events.mic("off");
         events.closed(asClosed(said.closed) || "off", String(said.opens ?? ""));
         break;
@@ -297,7 +354,9 @@ export function startCall(events: CallEvents, talk = true): Call {
         events.lost(said.noisy === true);
         break;
       case "agent":
-        if (!deaf) voice.then(() => events.agent(text));
+        if (deaf) break;
+        record.begins(text.length, voice.holes());
+        voice.then(() => events.agent(text));
         break;
       case "voice":
         if (!deaf && text) voice.line(text);
@@ -306,18 +365,21 @@ export function startCall(events: CallEvents, talk = true): Call {
         letGo();
         if (keptYes) events.kept(false);
         keptYes = "";
+        record.ends("cut", voice.rest(), voice.holes());
         voice.flush();
         awaitingPlayed = false;
         deaf = false;
         break;
       case "carry_on":
         if (said.nobody) echo.wrong();
-        if (held && said.yes) keptYes = String(said.yes); // Said over his last words, so it's passed on once he has finished.
+        if (said.yes) keptYes = String(said.yes); // Said over his last words, so it's passed on once he has finished.
         carryOn();
+        if (!voice.busy() && !awaitingPlayed) sayYes();
         break;
       case "turn":
         if (deaf) break;
         awaitingPlayed = true;
+        turn = said.turn;
         ear?.load(); // His greeting is here and still to be heard, so the line is free for a while.
         voice.then(events.turn);
         break;
@@ -335,12 +397,14 @@ export function startCall(events: CallEvents, talk = true): Call {
         break;
       case "state":
         greeted ||= said.state !== "listening";
+        if (said.state === "hearing" && !talking) break; // A short sound over him, which is only written down.
         if (greeted && STATES.includes(String(said.state))) events.state(said.state as CallState);
         speaking = said.state === "speaking";
         if (said.state !== "listening") break;
         if (sound.state !== "running") {
           // The phone stopped the sound, and the server stopped waiting for it. What's left of it isn't an answer now.
           letGo();
+          record.ends("sound stopped", voice.rest(), voice.holes());
           voice.flush();
           awaitingPlayed = false;
           if (keptYes) events.kept(false);
@@ -364,12 +428,17 @@ export function startCall(events: CallEvents, talk = true): Call {
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     socket = new WebSocket(`${protocol}://${window.location.host}/ws/call`);
     socket.binaryType = "arraybuffer";
-    socket.onopen = () => send({ type: "start" });
+    socket.onopen = () => send({ type: "start", sound: "small" });
     socket.onmessage = (event) => {
       if (over) return;
       unanswered = 0;
+      record.message();
       if (event.data instanceof ArrayBuffer) {
-        if (!deaf) voice.pcm(new Uint8Array(event.data));
+        const samples = small ? unpacked(event.data) : new Int16Array(event.data, 0, event.data.byteLength >> 1);
+        if (!deaf) {
+          record.came(samples.length / OUT_RATE);
+          voice.pcm(samples);
+        }
         speaks();
         return;
       }
@@ -381,7 +450,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       }
       if (said && typeof said === "object") receive(said as Record<string, unknown>);
     };
-    socket.onclose = () => finish(hungUp ? "over" : ready ? "line" : "start");
+    socket.onclose = () => (hungUp || !ready ? finish(hungUp ? "over" : "start") : lineLost());
   }
 
   function askForMic(): Promise<MediaStream> {
@@ -417,13 +486,15 @@ export function startCall(events: CallEvents, talk = true): Call {
 
   async function openMic() {
     micWanted = true;
+    micSound ??= audioContext();
+    void micSound.resume().catch(() => undefined);
     let stream: MediaStream | null = null;
     try {
       const first = opened;
       stream = first ? await first : await askForMic();
       opened = null; // Asked for once. "Turn it on again" asks afresh.
       if (!stream) throw new Error("refused");
-      if (micWanted && !over) await sound.audioWorklet.addModule("/live-mic.js");
+      if (micWanted && !over) await micSound!.audioWorklet.addModule("/live-mic.js");
       if (!micWanted || over) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -438,13 +509,15 @@ export function startCall(events: CallEvents, talk = true): Call {
   }
 
   function listen(stream: MediaStream): () => void {
-    const mic = new AudioWorkletNode(sound, "live-mic");
-    const input = sound.createMediaStreamSource(stream);
-    const mute = sound.createGain();
+    const own = micSound!;
+    const mic = new AudioWorkletNode(own, "live-mic");
+    const input = own.createMediaStreamSource(stream);
+    const mute = own.createGain();
     mute.gain.value = 0;
     input.connect(mic);
     mic.connect(mute);
-    mute.connect(sound.destination);
+    mute.connect(own.destination);
+    record.record.mic = own.sampleRate;
 
     let loudFrames = 0;
     let silentFrames = 0;
@@ -454,6 +527,22 @@ export function startCall(events: CallEvents, talk = true): Call {
     const near = nearVoice();
     let wasHim = false;
     let words = false; // Something was still to be heard once his own voice was gone.
+    let asides = 0;
+    let now = { level: 0, limit: 0, his: 0, sure: -1 };
+    let then = now; // When he got quieter, for the record.
+    const doubt = overHim((on) => {
+      voice.duck(on);
+      if (!on) return;
+      then = now;
+      echo.suspect(true);
+    }, () => Math.round(((sound.outputLatency || 0) * 1000) / FRAME_MS));
+
+    /** One short word over him, or a scrap of his own voice. It's written down while he goes on, and a "stop" stops him. */
+    const aside = (since: number) => {
+      if (++asides > MOST_ASIDES) return;
+      before.slice(-(since + BEFORE_OVER_HIM)).forEach((frame) => send(frame.pcm));
+      send({ type: "speech_end", left: awaitingPlayed ? voice.rest() : MORE_TO_COME, aside: true });
+    };
 
     const endOfSpeech = () => {
       const noisy = near.noisy() ? { noisy: true } : {};
@@ -469,8 +558,9 @@ export function startCall(events: CallEvents, talk = true): Call {
 
     const heard = (ear = ears(({ pcm, level, his }, sure) => {
       const hisTurn = speaking || voice.busy(); // Between two sentences there's nothing to play, but it's still his turn.
-      const somebodyElse = echo.frame(near.voice(level, sure), his, talking);
-      const loud = near.frame({ level, sure, talking, his: somebodyElse, lingers: echo.lingers() });
+      const limit = echo.frame(near.voice(level, sure), his, talking);
+      const loud = near.frame({ level, sure, talking, his: limit, lingers: echo.lingers(), over: hisTurn ? new Int16Array(pcm) : undefined });
+      now = { level, limit, his, sure: sure ?? -1 };
       loudFrames = loud ? loudFrames + 1 : 0;
       events.micLevel(Math.min(1, level * 4));
 
@@ -483,19 +573,31 @@ export function startCall(events: CallEvents, talk = true): Call {
       if (!talking) {
         // Nothing is sent until the caller speaks: not the silence, and not his own voice from the speakers.
         before.push({ pcm, loud, his: !loud && echo.lingers() });
-        if (before.length > BEFORE_FRAMES) before.shift();
-        const lately = before.slice(-OVER_HIM_WITHIN);
-        const overHim = echo.lingers() && !held;
-        if (overHim ? !loud || lately.filter((frame) => frame.loud).length < OVER_HIM_FRAMES : loudFrames < START_FRAMES) return;
-        if (hisTurn) hold();
+        if (before.length > KEPT_FRAMES) before.shift();
+        const overHis = (hisTurn || echo.lingers()) && !held; // His voice can be in it.
+        let since = loudFrames; // How many frames ago they began.
+        if (hisTurn && !held) {
+          const found = doubt.frame(loud);
+          if (found.is === "nobody" || found.is === "unsure") return;
+          since = found.since;
+          echo.suspect(false, found.is === "caller");
+          record.stops({ was: found.is, ...then, took: (since * FRAME_MS) / 1000 }, voice.rest());
+          if (found.is === "scrap") return aside(since);
+          hold();
+        } else {
+          doubt.forget();
+          const lately = before.slice(-OVER_HIM_WITHIN);
+          if (overHis ? !loud || lately.filter((frame) => frame.loud).length < OVER_HIM_FRAMES : loudFrames < START_FRAMES) return;
+          if (overHis) since = lately.length - lately.findIndex((frame) => frame.loud);
+        }
         window.clearTimeout(holding); // They go on before it's known what they said first.
         talking = true;
         words = false;
         silentFrames = 0;
-        const began = before.length - (overHim ? lately.length - lately.findIndex((frame) => frame.loud) : loudFrames);
-        const lastHis = before.slice(0, Math.max(0, began)).findLastIndex((frame) => frame.his);
-        const first = before.slice(Math.max(0, lastHis + 1 - (overHim ? BEFORE_OVER_HIM : 0)));
-        hisToo = overHim;
+        const began = Math.max(0, before.length - since);
+        const lastHis = before.slice(0, began).findLastIndex((frame) => frame.his);
+        const first = before.slice(Math.max(0, lastHis + 1 - (overHis ? BEFORE_OVER_HIM : 0), overHis ? 0 : before.length - BEFORE_FRAMES));
+        hisToo = overHis;
         sentFrames = first.length;
         first.forEach((frame) => send(frame.pcm));
         before = [];
@@ -509,9 +611,15 @@ export function startCall(events: CallEvents, talk = true): Call {
       if (loud && !echo.lingers()) words = true;
       const enough = held && !words ? NOTHING_FRAMES : SILENCE_FRAMES;
       if (silentFrames >= enough || sentFrames >= LONGEST_FRAMES) endOfSpeech();
-    }));
+    }, (state) => record.networks(state)));
     if (greeted) ear.load(); // Turned on again in the middle of a call.
-    mic.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; level: number }>) => heard.hear({ ...event.data, his: voice.level() });
+    // How loud he was in the very moment of the frame. A page that is busy gets its frames late, and then all at once.
+    const apart: number[] = []; // How far the two sounds' clocks are apart. A message can be late, but never early.
+    mic.port.onmessage = ({ data: { pcm, level, at } }: MessageEvent<{ pcm: ArrayBuffer; level: number; at: number }>) => {
+      apart.push(sound.currentTime - at);
+      if (apart.length > 50) apart.shift();
+      heard.hear({ pcm, level, his: voice.levelAt(at + Math.min(...apart)) });
+    };
     // Unplugged, taken back in the browser's settings, or muted by the phone for a call of its own.
     const gone = () => {
       if (over || !closeMic) return;
@@ -527,6 +635,7 @@ export function startCall(events: CallEvents, talk = true): Call {
 
     return () => {
       talking = false;
+      doubt.forget();
       window.clearTimeout(quiet);
       mic.port.onmessage = null;
       heard.close();

@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { NAME, RECORDED } from "./brand";
 import { CallerCard } from "./call/CallerCard";
+import { HisVoice } from "./call/HisVoice";
 import { LastDecision } from "./call/LastDecision";
 import { QuoteCard, type QuoteState } from "./call/QuoteCard";
 import { Wallet } from "./call/Wallet";
 import { Steps, stepOf } from "./call/Steps";
 import { Waveform, type WaveHandle } from "./call/Waveform";
+import type { CallRecord } from "./call-record";
 import {
   balancesFromTool, decisionFromStop, decisionFromTool, isStranger, isSwap, offerFromTool, quoteFromTool, readyFromTool,
   type Balances, type Decision, type QuoteView, type ReadyView,
@@ -193,6 +195,7 @@ export default function App() {
   const [micAsked, setMicAsked] = useState(false); // The browser is asking, and he hasn't picked up yet.
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  const [hisVoice, setHisVoice] = useState<CallRecord | null>(null);
   const [hours, setHours] = useState<{ closed: Closed | ""; opens: string }>({ closed: "", opens: "" });
   const voiceName = mode ? VOICES[mode] : "";
   const waits = stage === "readback" || stage === "awaiting_yes";
@@ -409,8 +412,9 @@ export default function App() {
             waveRef.current?.voice(level);
             heroRef.current?.voice(level);
           },
-          ended: (why) => {
+          ended: (why, record) => {
             callRef.current = null;
+            setHisVoice(record);
             turned.current = performance.now();
             setOnCall(false);
             setCallState("idle");
@@ -528,6 +532,7 @@ export default function App() {
               </a>
             </div>
             {noticeBox}
+            {hisVoice ? <HisVoice record={hisVoice} /> : null}
             <p className="sim-note">{SIMULATED}</p>
           </div>
         ) : (

@@ -20,6 +20,7 @@ def desk(monkeypatch):
     monkeypatch.setattr(gemini, "_resting", {})
     monkeypatch.setattr(gemini, "_post", lambda *args: pytest.fail("unexpected HTTP request"))
     monkeypatch.setattr(gemini, "_stream_pcm", lambda line, live, model: iter([model.encode()]))
+    monkeypatch.setattr(gemini.whole_voice, "whole", lambda line, sound: True)  # A sound is only a word here.
     call = CallSession(MemoryTransport())
     call.live = True
     call.log.start_call(call.call_id, "gemini", "test")

@@ -1,0 +1,29 @@
+.his-voice {
+  max-width: 34rem;
+  margin-top: var(--space-3);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.his-voice summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.his-voice ol {
+  max-height: 40vh;
+  margin: 0;
+  padding-left: 1.6rem;
+  overflow-y: auto;
+}
+
+.his-voice li + li {
+  margin-top: var(--space-2);
+}
+
+.his-voice button {
+  min-height: 44px;
+  margin-top: var(--space-3);
+}

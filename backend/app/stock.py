@@ -55,7 +55,9 @@ LINES = (
     # When he can't follow.
     config.MISHEARD,
     config.CANT_HEAR,
-    *loud.LINES,
+    loud.COME_CLOSER,
+    loud.WHOLE_YES,
+    loud.TYPE_IT,
     config.ENGLISH,
     FIXED_LINE,
 )
