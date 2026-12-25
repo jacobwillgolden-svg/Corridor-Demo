@@ -1,6 +1,6 @@
-"""All five coins on one picture, on the page's dark ground: large, then at the sizes the page shows them.
+"""The coins in both shapes on one picture, on the page's dark ground: large, then at the sizes the page shows them.
 
-Reads .local/coins/<coin>.png and <coin>-small.png (coins.py) and writes .local/coins/all-five.png.
+Reads .local/coins/<coin>-<shape>.png and <coin>-<shape>-small.png (coins.py) and writes .local/coins/all-five.png.
 """
 from pathlib import Path
 
@@ -8,49 +8,38 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parents[2] / ".local" / "coins"
 COINS = {"usd": "$250", "usdt": "120 USDT", "usdc": "300 USDC", "btc": "0.0042 BTC", "eth": "0.15 ETH"}
-NAMES = {"usd": "Dollar", "usdt": "USDT", "usdc": "USDC", "btc": "BTC", "eth": "ETH"}
-TODAY = {"usd": ("$", "#4ade80"), "usdt": ("T", "#4fc3a1"), "usdc": ("U", "#4d9fff"), "btc": ("\u20bf", "#e0a15a"),
-         "eth": ("\u039e", "#a9b4ff")}  # the flat marks on the page now
-GROUND, TEXT, MUTED, LINE = "#050b16", "#dceeff", "#9dbbd8", "#12304a"
-LARGE, GAP, EDGE = 300, 24, 48
-
-pictures = {name: Image.open(HERE / f"{name}.png").convert("RGBA") for name in COINS}
-smalls = {name: Image.open(HERE / f"{name}-small.png").convert("RGBA") for name in COINS}
+GROUND, TEXT, MUTED = "#050b16", "#dceeff", "#9dbbd8"
+LARGE, GAP, EDGE, LEFT = 260, 20, 40, 110
 
 
 def font(size, bold=False):
     return ImageFont.truetype("seguisb.ttf" if bold else "segoeui.ttf", size)
 
 
-def small(name, size):
-    return (smalls if size <= 48 else pictures)[name].resize((size, size), Image.Resampling.LANCZOS)
+def picture(kind, size):
+    path = HERE / f"{kind}{'-small' if size <= 48 else ''}.png"
+    return Image.open(path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
 
 
-wide = EDGE * 2 + LARGE * 5 + GAP * 4
-sheet = Image.new("RGBA", (wide, 620), GROUND)
+tall = 470
+sheet = Image.new("RGBA", (EDGE + LEFT + 5 * (LARGE + GAP) + EDGE, tall * 2 + 20), GROUND)
 draw = ImageDraw.Draw(sheet)
-for k, name in enumerate(COINS):
-    x = EDGE + k * (LARGE + GAP)
-    sheet.alpha_composite(small(name, LARGE), (x, 36))
-    draw.text((x + LARGE / 2, 352), NAMES[name], font=font(20), fill=MUTED, anchor="mm")
-y = 410
-right = 1000
-draw.text((right, y + 9), "18 px now", font=font(16), fill=MUTED, anchor="lm")
-for k, (name, (mark, tint)) in enumerate(TODAY.items()):
-    dot = Image.new("RGBA", (144, 144))
-    pen = ImageDraw.Draw(dot)
-    pen.ellipse((0, 0, 143, 143), fill=tint)
-    pen.text((72, 72), mark, font=font(82, True), fill="#04101f", anchor="mm")
-    x = right + 100 + k * 105
-    sheet.alpha_composite(dot.resize((18, 18), Image.Resampling.LANCZOS), (x, y))
-    draw.text((x + 25, y + 9), COINS[name].split()[0], font=font(15, True), fill=TEXT, anchor="lm")
-for size in (18, 24, 36):
-    draw.text((EDGE, y + size / 2), f"{size} px", font=font(16), fill=MUTED, anchor="lm")
-    x = EDGE + 90
-    for name, held in COINS.items():
-        sheet.alpha_composite(small(name, size), (x, y))
-        draw.text((x + size + 7, y + size / 2), held, font=font(15, True), fill=TEXT, anchor="lm")
-        x += size + 7 + int(draw.textlength(held, font=font(15, True))) + 22
-    y += size + 28
+for row, (letter, shape, words) in enumerate((("A", "round", "Round"), ("B", "hex", "Hexagons,\nround dollar"))):
+    top = 24 + row * tall
+    draw.text((EDGE, top + 90), letter, font=font(44, True), fill=TEXT)
+    draw.text((EDGE, top + 148), words, font=font(15), fill=MUTED)
+    for k, name in enumerate(COINS):
+        kind = f"{name}-{'round' if name == 'usd' else shape}"
+        sheet.alpha_composite(picture(kind, LARGE), (EDGE + LEFT + k * (LARGE + GAP), top))
+    y = top + LARGE + 22
+    for size in (18, 24, 36):
+        draw.text((EDGE, y + size / 2), f"{size} px", font=font(15), fill=MUTED, anchor="lm")
+        x = EDGE + LEFT
+        for name, held in COINS.items():
+            kind = f"{name}-{'round' if name == 'usd' else shape}"
+            sheet.alpha_composite(picture(kind, size), (x, y))
+            draw.text((x + size + 7, y + size / 2), held, font=font(15, True), fill=TEXT, anchor="lm")
+            x += size + 7 + int(draw.textlength(held, font=font(15, True))) + 24
+        y += size + 20
 sheet.convert("RGB").save(HERE / "all-five.png")
 print(HERE / "all-five.png", sheet.size)

@@ -1,15 +1,13 @@
-"""The five coins: one shape, five metals and marks. Makes each coin's picture and its small model.
+"""The five coins, in two shapes: each coin's pictures and its small 3D model.
 
-    python tools/coins/font.py                    (once: the letters' font, for Blender)
-    blender -b --factory-startup --python-exit-code 1 -P tools/coins/coins.py -- [px] [samples] [coin ...]
-    python tools/coins/sheet.py                   (all five on one picture)
+    blender -b --factory-startup --python-exit-code 1 -P tools/coins/coins.py -- [px] [samples] [coin-shape ...]
+    python tools/coins/sheet.py                   (all of them on one picture)
 
-Writes .local/coins/<coin>.png, <coin>-small.png and <coin>.glb. The small picture is a cut of its own for a line of
-text: a bigger mark, a thin rim, no beads and no pattern, nearly face on. The marks are our own, drawn in the page's font, not any company's logo.
+Writes .local/coins/<coin>-<shape>.png, <coin>-<shape>-small.png and <coin>-<shape>.glb. The small picture is for a line
+of text: the mark is bigger and it is seen face on. The marks are the coins' own, from a public-domain set (marks.py).
 
-A coin is 1 in radius and faces +Z with +Y up, as three.js has it. Only its front half is made: the model shows the
-same half again, turned round, for the back. No textures: the pattern in the field is in the mesh, so it glints as the
-coin turns.
+A coin faces +Z with +Y up, as three.js has it. Only its front half is made: the model shows the same half again, turned
+round, for the back. No textures: the colours are in the mesh.
 """
 import json
 import math
@@ -21,264 +19,256 @@ import time
 import bpy
 from mathutils import Euler, Vector
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, ".local", "coins")
-FONT = os.path.join(OUT, "mark.ttf")
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(os.path.dirname(os.path.dirname(HERE)), ".local", "coins")
+with open(os.path.join(HERE, "marks.json"), encoding="utf-8") as file:
+    MARKS = json.load(file)
 
-# mark, how tall it stands, the metal (rim, mark, beads, edge), the field behind the mark, the field's pattern
+# the face's colour at the upper left and the lower right, and how wide the mark is, of the set's 32
 COINS = {
-    "usd": ("$", 1.02, "#e4ebf2", "#1f8a4c", "rays"),
-    "usdt": ("T", 0.94, "#8af0d6", "#07493e", "rings"),
-    "usdc": ("U", 0.94, "#74b4ff", "#173f94", "twist"),
-    "btc": ("\u20bf", 1.04, "#ffc06a", "#7d3f12", "rays"),
-    "eth": ("\u039e", 0.90, "#dfe3ff", "#343c86", "facets"),
+    "usd": ("#86dc48", "#6fc634", 0.069),
+    "usdt": ("#6ac6c6", "#469a9c", 0.0575),
+    "usdc": ("#3f74c6", "#5290e2", 0.053),
+    "btc": ("#ffd22c", "#ffab33", 0.0585),
+    "eth": ("#7f86c2", "#494e80", 0.0505),
 }
-AROUND = 96  # segments round the face
-REEDS = 80  # grooves on the edge
-BEADS = 44
-FIELD = 0.045  # the field's height over the coin's middle
-HALF = 0.1  # half the edge's height
+KINDS = [f"{name}-{shape}" for shape in ("round", "hex") for name in COINS if (name, shape) != ("usd", "hex")]
+HALF = 0.115  # half the coin's thickness
+SOFT = 0.055  # how far the bevel comes in
+LINE = 0.026  # the light line inside it
+DISH = 0.016  # how far the face sinks to its middle, so that light slides over it as it turns
+RAISED = 0.034  # the mark, over the face
+SHINE = 0.6  # of what plastic reflects: more lays a pale veil over the colours
+WHITE = (1, 1, 1)
+DARK = (0, 0, 0.01)
 
-METAL, GROUND = 0, 1
 
-
-def colour(text):
+def linear(text):
     """#rrggbb as linear light."""
     values = [int(text[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-    return [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values]
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values)
 
 
-class Shape:
+def mix(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def outline(shape, inset):
+    """The coin's edge, `inset` of the way in: points and the way out from each."""
+    if shape == "round":
+        turns = [2 * math.pi * k / 96 for k in range(96)]
+        return [((0.93 - inset) * math.cos(a), (0.93 - inset) * math.sin(a)) for a in turns]
+    points, bend = [], 0.2  # a hexagon standing on a corner, its corners rounded
+    for corner in range(6):
+        middle = math.radians(90 + 60 * corner)
+        out = 1.03 - bend / math.cos(math.radians(30))
+        for k in range(11):
+            a = middle + math.radians(-30 + 6 * k)
+            points.append((out * math.cos(middle) + (bend - inset) * math.cos(a), out * math.sin(middle) + (bend - inset) * math.sin(a)))
+    return points
+
+
+class Mesh:
     def __init__(self):
-        self.verts, self.faces, self.metals, self.smooth = [], [], [], []
+        self.verts, self.colours, self.faces, self.smooth = [], [], [], []
 
-    def face(self, corners, metal, smooth=True):
-        self.faces.append(corners)
-        self.metals.append(metal)
-        self.smooth.append(smooth)
+    def add(self, point, colour):
+        self.verts.append(point)
+        self.colours.append(colour)
+        return len(self.verts) - 1
 
-    def rings(self, profile, metal, centre=False, lift=None):
-        """Turns (radius, height) pairs, from the middle outward, about Z."""
-        rows = []
-        for row, (r, z) in enumerate(profile):
-            rows.append(len(self.verts))
-            for i in range(AROUND):
-                a = 2 * math.pi * i / AROUND
-                self.verts.append((r * math.cos(a), r * math.sin(a), z + (lift(i, row) if lift else 0)))
-        for a, b in zip(rows, rows[1:]):
-            for i in range(AROUND):
-                j = (i + 1) % AROUND
-                self.face((a + i, b + i, b + j, a + j), metal)
-        if centre:
-            self.verts.append((0, 0, profile[0][1]))
-            for i in range(AROUND):
-                self.face((len(self.verts) - 1, rows[0] + i, rows[0] + (i + 1) % AROUND), metal)
-
-
-def field_lift(pattern):
-    """The field's low relief. Four steps to a wave, so that its slopes and not only its tops catch the light."""
-    wave = (0, 1, 0, -1)
-    if pattern == "rays":
-        return lambda i, row: 0.007 * wave[i % 4] * min(1, row / 3)
-    if pattern == "twist":
-        return lambda i, row: 0.007 * wave[(i + row) % 4] * min(1, row / 3)
-    if pattern == "rings":
-        return lambda i, row: 0.006 * wave[row % 4]
-    # facets: eight flat sides, meeting in ridges
-    side = AROUND // 8
-    return lambda i, row: 0.03 * (abs((i % side) - side / 2) / (side / 2) - 0.5) * row / 8
-
-
-def build(name, small=False):
-    mark, tall, _, _, pattern = COINS[name]
-    shape = Shape()
-    if small:
-        tall *= 1.24
-    # The field, under the mark.
-    steps = 12 if pattern == "rings" else 8
-    reach = 0.84 if small else 0.70
-    shape.rings([(0.04 + (reach - 0.04) * k / steps, FIELD) for k in range(steps + 1)], GROUND, True,
-                None if small else field_lift(pattern))
-    # The ledge the beads sit on, then the rim: up, over a soft crown, and down to the edge.
-    ledge = [(0.84, FIELD - 0.012)] if small else [(0.70, FIELD - 0.012), (0.715, FIELD + 0.012), (0.815, FIELD + 0.012)]
-    crown = [(0.86, 0.112), (0.88, 0.124)] if small else [(0.838, 0.112), (0.862, 0.124)]
-    shape.rings([*ledge, *crown, (0.91, 0.130), (0.958, 0.126), (0.984, 0.115), (0.997, HALF), (0.965, HALF - 0.01)], METAL)
-    for k in range(0 if small else BEADS):
-        a = 2 * math.pi * k / BEADS
-        x, y, size = 0.766 * math.cos(a), 0.766 * math.sin(a), 0.031
-        first = len(shape.verts)
-        for r, z in ((1, 0), (0.72, 0.62)):
-            for i in range(6):
-                b = a + 2 * math.pi * i / 6
-                shape.verts.append((x + size * r * math.cos(b), y + size * r * math.sin(b), FIELD + 0.01 + size * z))
-        shape.verts.append((x, y, FIELD + 0.01 + size * 0.92))
-        for i in range(6):
-            j = (i + 1) % 6
-            shape.face((first + i, first + j, first + 6 + j, first + 6 + i), METAL)
-            shape.face((first + 6 + i, first + 6 + j, first + 12), METAL)
-    # The top half of the reeded edge: each groove a flat-sided notch.
-    n = REEDS * 2
-    first = len(shape.verts)
-    for i in range(n):
-        a = 2 * math.pi * i / n
-        r = 0.994 if i % 2 else 0.962
-        for z in (0, HALF):
-            shape.verts.append((r * math.cos(a), r * math.sin(a), z))
-    for i in range(n):
-        j = (i + 1) % n
-        shape.face((first + 2 * i, first + 2 * j, first + 2 * j + 1, first + 2 * i + 1), METAL, False)
-
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(shape.verts, [], shape.faces)
-    mesh.polygons.foreach_set("material_index", shape.metals)
-    mesh.polygons.foreach_set("use_smooth", shape.smooth)
-    half = bpy.data.objects.new(name, mesh)
-
-    # The mark: a letter with a chamfered shoulder, standing as high as the rim.
-    curve = bpy.data.curves.new("mark", "FONT")
-    curve.body = mark
-    curve.font = bpy.data.fonts.load(FONT, check_existing=True)
-    curve.align_x, curve.align_y = "CENTER", "CENTER"
-    curve.resolution_u = 3
-    curve.extrude, curve.bevel_depth, curve.bevel_resolution, curve.offset = 0.03, 0.022, 1, -0.012
-    text = bpy.data.objects.new("mark", curve)
-    bpy.context.scene.collection.objects.link(text)
-    bpy.context.view_layer.update()
-    letter = bpy.data.meshes.new_from_object(text.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    bpy.data.objects.remove(text)
-    xs, ys, zs = zip(*(v.co for v in letter.vertices))
-    k = tall / (max(ys) - min(ys))
-    middle = Vector(((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, max(zs)))
-    for v in letter.vertices:
-        v.co = Vector(((v.co.x - middle.x) * k, (v.co.y - middle.y) * k, 0.128 + (v.co.z - middle.z)))
-    # Its underside is inside the coin: nobody sees it.
-    keep = [p for p in letter.polygons if max(letter.vertices[i].co.z for i in p.vertices) > FIELD + 0.012]
-    top = bpy.data.meshes.new("mark")
-    top.from_pydata([v.co for v in letter.vertices], [], [tuple(p.vertices) for p in keep])
-    top.polygons.foreach_set("use_smooth", [True] * len(keep))
-    face = bpy.data.objects.new("mark", top)
-
-    for ob in (half, face):
+    def object(self, name, sharp):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.verts, [], self.faces)
+        mesh.polygons.foreach_set("use_smooth", self.smooth)
+        paint = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+        paint.data.foreach_set("color", [c for colour in self.colours for c in (*colour, 1)])
+        mesh.set_sharp_from_angle(angle=math.radians(sharp))
+        ob = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(ob)
-        ob.data.set_sharp_from_angle(angle=math.radians(38))
-    return half, face
+        return ob
 
 
-def metals(name):
-    _, _, metal, field, _ = COINS[name]
-    made = []
-    for key, tint, rough in (("metal", metal, 0.24), ("field", field, 0.4)):
-        material = bpy.data.materials.new(f"{name}-{key}")
-        material.use_nodes = True
-        node = next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        node.inputs["Base Color"].default_value = (*colour(tint), 1)
-        node.inputs["Metallic"].default_value = 1
-        node.inputs["Roughness"].default_value = rough
-        made.append(material)
-    return made
+def body(name, shape):
+    """The front half, without the mark: side, bevel, light line, dished face."""
+    first, last, _ = COINS[name]
+    first, last = linear(first), linear(last)
+
+    def tint(x, y):
+        return mix(first, last, min(1, max(0, 0.5 + (0.45 * x - 0.85 * y) / 1.9)))
+
+    made, rows = Mesh(), []
+    steps = 6
+    # inset, height, how much white is in the colour (under 0: how much dark)
+    profile = [(0, 0, -0.35), (0, HALF - SOFT, -0.25)]
+    profile += [(SOFT * (1 - math.cos(a)), HALF - SOFT + SOFT * math.sin(a), -0.25 + 0.55 * k / steps)
+                for k in range(1, steps + 1) for a in [math.pi / 2 * k / steps]]
+    profile += [(SOFT + LINE * 0.35, HALF, 0.30), (SOFT + LINE, HALF, 0)]
+    for inset, z, white in profile:
+        rows.append([made.add((x, y, z), mix(tint(x, y), WHITE if white > 0 else DARK, abs(white))) for x, y in outline(shape, inset)])
+    for a, b in zip(rows, rows[1:]):
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
+            made.faces.append((a[i], a[j], b[j], b[i]))
+    lip = outline(shape, SOFT + LINE)
+    last_row = rows[-1]
+    for share in (0.8, 0.55, 0.28):
+        row = [made.add((x * share, y * share, HALF - DISH * (1 - share**2)), tint(x * share, y * share)) for x, y in lip]
+        for i in range(len(row)):
+            j = (i + 1) % len(row)
+            made.faces.append((last_row[i], last_row[j], row[j], row[i]))
+        last_row = row
+    centre = made.add((0, 0, HALF - DISH), tint(0, 0))
+    for i in range(len(last_row)):
+        made.faces.append((centre, last_row[i], last_row[(i + 1) % len(last_row)]))
+    made.smooth = [True] * len(made.faces)
+    return made.object(name, 50), tint
 
 
-def write_model(name, parts):
-    """The half coin as a small .glb: heights and widths in 16 bits, directions in 8, no textures."""
-    groups = {METAL: ({}, []), GROUND: ({}, [])}
+def diamond(scale, tint):
+    """Ether's: slopes that meet in a ridge, each side with its own share of white, as its flat drawing has them."""
+    made = Mesh()
+    top, left, right, low, ridge = (16.498, 4), (9, 16.22), (23.995, 16.22), (16.498, 20.573), (16.498, 12.872)
+    left2, right2, notch, foot = (9, 17.617), (24, 17.616), (16.498, 21.968), (16.498, 27.995)
+    edge, high = HALF + RAISED * 0.55, HALF + RAISED * 2.1
+
+    def side(corners, white):
+        points = [((x - 16.498) * scale, (16 - y) * scale, z) for (x, y), z in corners]
+        colour = mix(tint(0, 0), WHITE, white)
+        made.faces.append([made.add(point, colour) for point in points])
+
+    side([(top, edge), (left, edge), (ridge, high)], 1)
+    side([(top, edge), (ridge, high), (right, edge)], 0.72)
+    side([(left, edge), (low, edge), (ridge, high)], 0.62)
+    side([(low, edge), (right, edge), (ridge, high)], 0.34)
+    side([(left2, edge), (foot, edge), (notch, high * 0.93)], 1)
+    side([(foot, edge), (right2, edge), (notch, high * 0.93)], 0.66)
+    for line in ((top, left, low, right), (left2, foot, right2, notch)):
+        for a, b in zip(line, (*line[1:], line[0])):
+            tall = [high * 0.93 if p is notch else edge for p in (a, b)]
+            side([(a, HALF - DISH - 0.004), (b, HALF - DISH - 0.004), (b, tall[1]), (a, tall[0])], 0.7)
+    made.smooth = [False] * len(made.faces)
+    return made.object("mark", 5)
+
+
+def mark(name, scale, tint):
+    if name == "eth":
+        return diamond(scale, tint)
+    curve = bpy.data.curves.new("mark", "CURVE")
+    curve.dimensions, curve.fill_mode = "2D", "BOTH"
+    middle = [(max(c) + min(c)) / 2 for c in zip(*(point for line in MARKS[name] for point in line))]
+    for line in MARKS[name]:
+        spline = curve.splines.new("POLY")
+        spline.points.add(len(line) - 1)
+        spline.use_cyclic_u = True
+        for knot, (x, y) in zip(spline.points, line):
+            knot.co = ((x - middle[0]) * scale, (middle[1] - y) * scale, 0, 1)
+    curve.extrude, curve.bevel_depth, curve.bevel_resolution, curve.offset = RAISED - 0.010, 0.010, 0, -0.006
+    holder = bpy.data.objects.new("mark", curve)
+    bpy.context.scene.collection.objects.link(holder)
+    bpy.context.view_layer.update()
+    letter = bpy.data.meshes.new_from_object(holder.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(holder)
+    made = Mesh()
+    for v in letter.vertices:
+        made.add((v.co.x, v.co.y, v.co.z + HALF), WHITE)
+    # Nobody sees its underside: that is inside the coin.
+    made.faces = [tuple(p.vertices) for p in letter.polygons if max(letter.vertices[i].co.z for i in p.vertices) > 0.001]
+    made.smooth = [True] * len(made.faces)
+    return made.object("mark", 40)
+
+
+def build(kind, small=False):
+    name, shape = kind.split("-")
+    front, tint = body(name, shape)
+    return front, mark(name, COINS[name][2] * (1.2 if small else 1), tint)
+
+
+def write_model(kind, parts):
+    """The half coin as a small .glb: heights, widths and colours in 16 bits, directions in 8."""
+    seen, order = {}, []
     for ob in parts:
         mesh = ob.data
         mesh.calc_loop_triangles()
-        normals = mesh.corner_normals
+        normals, paint = mesh.corner_normals, mesh.color_attributes["Color"].data
         for tri in mesh.loop_triangles:
-            seen, order = groups[mesh.polygons[tri.polygon_index].material_index]
             for loop, vertex in zip(tri.loops, tri.vertices):
-                at = tuple(round(c * 32767 / 1.01) for c in mesh.vertices[vertex].co)
+                at = tuple(round(c / 1.05 * 32767) for c in mesh.vertices[vertex].co)
                 way = tuple(round(c * 127) for c in normals[loop].vector)
-                order.append(seen.setdefault((at, way), len(seen)))
-    data, views, accessors, primitives = b"", [], [], []
-
-    def view(raw, target, stride=None):
-        nonlocal data
+                tint = tuple(round(c * 65535) for c in paint[vertex].color[:3])
+                order.append(seen.setdefault((at, way, tint), len(seen)))
+    ats, count, data, views = [at for at, _, _ in seen], len(seen), b"", []
+    for raw, target, stride in (
+        (b"".join(struct.pack("<4h", *at, 0) for at in ats), 34962, 8),
+        (b"".join(struct.pack("<4b", *way, 0) for _, way, _ in seen), 34962, 4),
+        (b"".join(struct.pack("<4H", *tint, 65535) for _, _, tint in seen), 34962, 8),
+        (struct.pack(f"<{len(order)}H", *order), 34963, None),
+    ):
         views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(raw), "target": target}
                      | ({"byteStride": stride} if stride else {}))
         data += raw + b"\0" * (-len(raw) % 4)
-        return len(views) - 1
-
-    for metal, (seen, order) in groups.items():
-        ats = [at for at, _ in seen]
-        count = len(accessors)
-        accessors += [
-            {"bufferView": view(b"".join(struct.pack("<4h", *at, 0) for at in ats), 34962, 8), "componentType": 5122,
-             "normalized": True, "count": len(ats), "type": "VEC3",
-             "min": [min(c) for c in zip(*ats)], "max": [max(c) for c in zip(*ats)]},
-            {"bufferView": view(b"".join(struct.pack("<4b", *way, 0) for _, way in seen), 34962, 4),
-             "componentType": 5120, "normalized": True, "count": len(ats), "type": "VEC3"},
-            {"bufferView": view(struct.pack(f"<{len(order)}H", *order), 34963), "componentType": 5123,
-             "count": len(order), "type": "SCALAR"},
-        ]
-        primitives.append({"attributes": {"POSITION": count, "NORMAL": count + 1}, "indices": count + 2, "material": metal})
-    _, _, metal, field, _ = COINS[name]
-    k = 1.01
+    k = 1.05
     model = {
         "asset": {"version": "2.0"},
-        "extensionsUsed": ["KHR_mesh_quantization"],
-        "extensionsRequired": ["KHR_mesh_quantization"],
-        "scene": 0,
-        "scenes": [{"nodes": [0]}],
-        "nodes": [{"name": name, "children": [1, 2]}, {"mesh": 0, "scale": [k, k, k]},
+        "extensionsUsed": ["KHR_mesh_quantization", "KHR_materials_specular"], "extensionsRequired": ["KHR_mesh_quantization"],
+        "scene": 0, "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": kind, "children": [1, 2]}, {"mesh": 0, "scale": [k, k, k]},
                   {"mesh": 0, "scale": [k, k, k], "rotation": [0, 1, 0, 0]}],
-        "meshes": [{"primitives": primitives}],
-        "materials": [{"name": key, "pbrMetallicRoughness": {
-            "baseColorFactor": [round(c, 4) for c in colour(tint)] + [1], "metallicFactor": 1, "roughnessFactor": rough}}
-            for key, tint, rough in (("metal", metal, 0.24), ("field", field, 0.4))],
-        "buffers": [{"byteLength": len(data)}],
-        "bufferViews": views,
-        "accessors": accessors,
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2}, "indices": 3, "material": 0}]}],
+        "materials": [{"name": "coin", "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.35},
+                       "extensions": {"KHR_materials_specular": {"specularFactor": SHINE}}}],
+        "buffers": [{"byteLength": len(data)}], "bufferViews": views,
+        "accessors": [
+            {"bufferView": 0, "componentType": 5122, "normalized": True, "count": count, "type": "VEC3",
+             "min": [min(c) for c in zip(*ats)], "max": [max(c) for c in zip(*ats)]},
+            {"bufferView": 1, "componentType": 5120, "normalized": True, "count": count, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5123, "normalized": True, "count": count, "type": "VEC4"},
+            {"bufferView": 3, "componentType": 5123, "count": len(order), "type": "SCALAR"},
+        ],
     }
     text = json.dumps(model, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     whole = struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(data))
     whole += struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data
-    with open(os.path.join(OUT, f"{name}.glb"), "wb") as file:
+    with open(os.path.join(OUT, f"{kind}.glb"), "wb") as file:
         file.write(whole)
-    print(f"{name}.glb {len(whole) / 1000:.1f} kB, {sum(len(o) for _, o in groups.values()) // 3} triangles a side", flush=True)
+    print(f"{kind}.glb {len(whole) / 1000:.1f} kB, {len(order) // 3} triangles a side", flush=True)
 
 
 def light(scene):
-    """A dark room with soft boxes: metal is only as good as what it has to reflect."""
+    """Soft and even, a little stronger from the upper left."""
     world = bpy.data.worlds.new("room")
     scene.world = world
     world.use_nodes = True
-    nodes, links = world.node_tree.nodes, world.node_tree.links
-    back = next(n for n in nodes if n.type == "BACKGROUND")
-    where, split = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeSeparateXYZ")
-    ramp = nodes.new("ShaderNodeValToRGB")
-    links.new(where.outputs["Generated"], split.inputs[0])
-    links.new(split.outputs["Y"], ramp.inputs[0])
-    links.new(ramp.outputs["Color"], back.inputs[0])
-    stops = ramp.color_ramp.elements
-    stops[0].position, stops[0].color = 0.0, (0.10, 0.13, 0.18, 1)
-    stops[1].position, stops[1].color = 0.75, (0.50, 0.55, 0.62, 1)
-    for at, size, power, tint in (
-        ((-3.2, 3.6, 4.6), (3.2, 2.2), 290, (1, 0.97, 0.92)),  # the key, upper left
-        ((4.2, 0.6, 2.4), (0.8, 4.5), 130, (0.80, 0.90, 1)),  # a strip on the right, along the rim
-        ((0.4, -4.4, 3.0), (4.0, 0.7), 70, (0.75, 0.88, 1)),  # a low one, for the bottom edge
-    ):
+    back = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
+    back.inputs[0].default_value = (0.92, 0.95, 1, 1)
+    back.inputs[1].default_value = 0.57
+    for at, size, power in (((-3.4, 4.2, 4.4), (3.4, 3.4), 235), ((4.6, -1.0, 1.6), (0.8, 4.0), 70)):
         lamp = bpy.data.lights.new("box", "AREA")
-        lamp.shape, lamp.size, lamp.size_y, lamp.energy, lamp.color = "RECTANGLE", *size, power, tint
+        lamp.shape, lamp.size, lamp.size_y, lamp.energy = "RECTANGLE", *size, power
         ob = bpy.data.objects.new("box", lamp)
         ob.location = at
         ob.rotation_euler = (-Vector(at)).to_track_quat("-Z", "Y").to_euler()
         scene.collection.objects.link(ob)
-    # From behind the camera, for the small pictures only: their letters have to be bright all the way down.
-    lamp = bpy.data.lights.new("front", "AREA")
-    lamp.shape, lamp.size, lamp.energy = "SQUARE", 7, 520
-    front = bpy.data.objects.new("front", lamp)
-    front.location = (0, -0.6, 7)
-    scene.collection.objects.link(front)
-    return front
+
+
+def satin():
+    material = bpy.data.materials.new("coin")
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    node, paint = next(n for n in nodes if n.type == "BSDF_PRINCIPLED"), nodes.new("ShaderNodeVertexColor")
+    paint.layer_name = "Color"
+    material.node_tree.links.new(paint.outputs["Color"], node.inputs["Base Color"])
+    node.inputs["Roughness"].default_value = 0.35
+    node.inputs["Specular IOR Level"].default_value = SHINE / 2
+    return material
 
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    px, samples = int(args[0]) if args else 640, int(args[1]) if len(args) > 1 else 64
+    px, samples = int(args[0]) if args else 600, int(args[1]) if len(args) > 1 else 48
     start = time.time()
+    os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -286,42 +276,38 @@ def main():
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     scene.render.threads_mode, scene.render.threads = "FIXED", 6
-    scene.render.resolution_x = scene.render.resolution_y = px
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.view_settings.view_transform = "Standard"
-    front = light(scene)
+    light(scene)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     camera.data.angle = math.radians(24)
-    camera.location = (0, 0, 5.05)
     scene.collection.objects.link(camera)
     scene.camera = camera
-    for name in args[2:] or COINS:
-        made = metals(name)
+    material = satin()
+    for kind in args[2:] or KINDS:
         for small in (False, True):
-            parts = build(name, small)
+            parts = build(kind, small)
             if not small:
-                write_model(name, parts)
+                write_model(kind, parts)
             holder = bpy.data.objects.new("holder", None)
             scene.collection.objects.link(holder)
-            for ob in parts:
-                for material in made:
-                    ob.data.materials.append(material)
-                ob.parent = holder
             back = bpy.data.objects.new("back", parts[0].data)
             back.rotation_euler = (0, math.pi, 0)
-            back.parent = holder
             scene.collection.objects.link(back)
-            holder.rotation_euler = Euler([math.radians(a) for a in ((-5, -13, 0) if small else (-13, -28, 0))])
-            front.hide_render = not small
-            camera.location.z = 4.95 if small else 5.05
+            for ob in (*parts, back):
+                ob.parent = holder
+            for ob in parts:
+                ob.data.materials.append(material)
+            holder.rotation_euler = Euler([math.radians(a) for a in ((0, 0, 0) if small else (-10, -28, 0))])
+            camera.location = (0, 0, (4.75 if "round" in kind else 5.1) if small else 5.0 if "round" in kind else 5.25)
             scene.render.resolution_x = scene.render.resolution_y = 192 if small else px
-            scene.render.filepath = os.path.join(OUT, f"{name}{'-small' if small else ''}.png")
+            scene.render.filepath = os.path.join(OUT, f"{kind}{'-small' if small else ''}.png")
             bpy.ops.render.render(write_still=True)
             for ob in (*parts, back, holder):
                 bpy.data.objects.remove(ob)
-        print(f"{name} {time.time() - start:.0f}s", flush=True)
+        print(f"{kind} {time.time() - start:.0f}s", flush=True)
 
 
 main()
