@@ -172,6 +172,7 @@ class CallSession:
         self.line_turn = 0
         self.sounded = 0  # Bytes of his voice in this turn.
         self.asides = 0
+        self.maybe_yes = False  # Something like a yes was heard over his last words, and it may have been he himself.
         self.heard_lines = 0
         self.ears = Ears()
         self.turn_index = 0
@@ -394,7 +395,7 @@ class CallSession:
                 self._heard_line(message)
                 continue
             if kind == "speech_end" and message.get("aside") is True and len(self.pcm_buf) <= ASIDE_BYTES:
-                self._aside(message.get("left"))
+                self._aside(message.get("left"), message.get("noisy") is True)
                 continue
             if kind in {"text", "speech_end"} and not self._room_for_a_turn():
                 self.pcm_buf.clear()
@@ -424,14 +425,14 @@ class CallSession:
                 await self._barge_in()
         return "over"
 
-    def _aside(self, left: Any) -> None:
+    def _aside(self, left: Any, noisy: bool) -> None:
         """A short sound over him, and he went on. It counts as nothing they said, or a rubbing cable would use up the call."""
         self.asides += 1
         if self.asides > MOST_ASIDES or len(self.tasks) >= 8:
             self.pcm_buf.clear()
             self.ears.forget()
             return
-        self._start(self._speech_ended_audio(left if left is not None else 0, aside=True))
+        self._start(self._speech_ended_audio(left if left is not None else 0, noisy, aside=True))
 
     def _heard_line(self, message: dict[str, Any]) -> None:
         """How a line of his came through, by the page. So that after a call that went badly the cause can be read, not guessed."""
@@ -517,7 +518,9 @@ class CallSession:
 
     async def _unsure(self, text: str, pcm: bytes) -> str:
         """In a loud room, what he asks instead of acting on a yes or a number that may be the music's."""
-        if self.policy.prepared and self.policy.readback_played and self._agrees(text) and not loud.whole_yes(text):
+        # What the money rules would take for a yes. "I do" and "let's go" are in every other song.
+        agrees = self._agrees(text) or self.policy._clear_yes(text)
+        if self.policy.prepared and self.policy.readback_played and agrees and not loud.whole_yes(text):
             self.trace.note("unsure", what="a yes")
             return loud.WHOLE_YES_SWAP if self.policy.prepared.kind in SWAPS else loud.WHOLE_YES
         if not loud.has_a_number(text):
@@ -547,15 +550,19 @@ class CallSession:
         # A "no" or "wait" always stops him, even if he has just said the word himself. Not in a scrap of sound: that may be he.
         sure = not aside and (not self.policy.prepared or _TURNS_DOWN.search(text))
         own = text if sure else " ".join(text.split()[_his_words(text, self.line, least=1):])
+        # The "Sure." in a song, or in a scrap of his own "Shall I send it?", sends no money.
+        plain_yes_counts = not noisy and not (aside and self.policy.prepared)
         if not re.search(r"\w", own):
             await self._carry_on("a noise")
         elif reading_back and (_A_YES.fullmatch(text) or _LISTENING.fullmatch(text)):
             # The yes counts once he has said it all. Only one said over his last words is kept till then.
-            kept = own if left <= NEARLY_DONE_SECONDS and _A_YES.fullmatch(own) and (loud.whole_yes(own) or not noisy) else ""
+            at_the_end = left <= NEARLY_DONE_SECONDS and bool(_A_YES.fullmatch(own))
+            kept = own if at_the_end and (loud.whole_yes(own) or plain_yes_counts) else ""
+            self.maybe_yes = at_the_end and not kept and not noisy
             await self._carry_on("a yes over the read-back", kept)
         elif (self.speaking or left > NEARLY_DONE_SECONDS) and (_LISTENING.fullmatch(text) or _A_YES.fullmatch(text)):
             # A yes near the end of his question is an answer, once he has asked it.
-            answer = left <= NEARLY_DONE_SECONDS and _A_YES.fullmatch(text) and (loud.whole_yes(text) or not noisy)
+            answer = left <= NEARLY_DONE_SECONDS and _A_YES.fullmatch(text) and (loud.whole_yes(text) or plain_yes_counts)
             await self._carry_on("listening", text if answer else "")
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
             await self._carry_on("are you there")
@@ -1052,6 +1059,9 @@ class CallSession:
         self.speaking = False
         self.muted = False
         await self._state("listening")
+        maybe_yes, self.maybe_yes = self.maybe_yes, False
+        if maybe_yes and heard and self.policy.prepared:
+            self._start(self._say_fixed(loud.WAS_THAT_A_YES_SWAP if self.policy.prepared.kind in SWAPS else loud.WAS_THAT_A_YES))
 
     async def _barge_in(self) -> None:
         again, self.muted = self.muted, True

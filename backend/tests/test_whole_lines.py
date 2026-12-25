@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app import gemini, heard, limits, said_before, whole_voice
+from app import gemini, heard, limits, loud, said_before, whole_voice
 from app.db import EventLog
 from app.session import MOST_ASIDES, CallSession
 from app.transport.browser import BrowserAudioTransport
@@ -73,6 +73,27 @@ async def test_a_yes_over_his_last_word_still_counts_once_he_has_finished(google
     caller = await _at_the_read_back()
     await _aside(caller, hears, "Yes, send it.", left=0.4)
     assert caller.seen("carry_on")[-1]["yes"] == "Yes, send it." and not caller.session.state.transfers()
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words", ["Sure.", "Yes.", "Okay."])
+async def test_a_short_yes_over_his_question_may_be_himself_so_he_asks(google, hears, words):  # noqa: F811
+    """A scrap of his own "Shall I send it?" is written down as "Sure.", and that would send the money."""
+    caller = await _at_the_read_back()
+    await _aside(caller, hears, words, left=0.9)
+    assert caller.seen("carry_on")[-1]["yes"] == "" and not caller.session.state.transfers()
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(0.3)
+    assert caller.seen("agent")[-1]["text"] == loud.WAS_THAT_A_YES and not caller.session.state.transfers()
+    # He goes on about it, and again something like a yes is in the microphone.
+    await _speaking(caller, "How long does it take?")
+    await _aside(caller, hears, words, left=0.9)
+    assert caller.seen("carry_on")[-1]["yes"] == "" and not caller.session.state.transfers()
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(0.3)
+    caller.turns = len(caller.seen("turn"))  # He has asked again, unbidden.
+    await caller.says("Yes, send it.")
+    assert len(caller.session.state.transfers()) == 1, "said when it's their turn, it counts"
     await caller.hang_up()
 
 

@@ -542,7 +542,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     const aside = (since: number) => {
       if (++asides > MOST_ASIDES) return;
       before.slice(-(since + BEFORE_OVER_HIM)).forEach((frame) => send(frame.pcm));
-      send({ type: "speech_end", left: awaitingPlayed ? voice.rest() : MORE_TO_COME, aside: true });
+      send({ type: "speech_end", left: awaitingPlayed ? voice.rest() : MORE_TO_COME, aside: true, ...(near.noisy() ? { noisy: true } : {}) });
     };
 
     const endOfSpeech = () => {

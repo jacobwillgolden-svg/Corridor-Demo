@@ -50,7 +50,7 @@ async def _waiting_for_a_yes():
     return caller
 
 
-@pytest.mark.parametrize("sung", ["Yeah.", "Yeah, yeah, yeah.", "Oh yeah.", "Do it.", "Sure."])
+@pytest.mark.parametrize("sung", ["Yeah.", "Yeah, yeah, yeah.", "Oh yeah.", "Do it.", "Sure.", "I do.", "Let's go.", "Of course.", "Absolutely."])
 async def test_a_songs_yeah_sends_no_money(google, ear, sung):  # noqa: F811
     caller = await _waiting_for_a_yes()
     assert await _in_the_noise(caller, ear, sung) == loud.WHOLE_YES

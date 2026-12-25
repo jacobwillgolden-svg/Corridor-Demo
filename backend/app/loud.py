@@ -17,6 +17,8 @@ from app.script import NOT_FOLLOWED, NOT_FOLLOWED_AGAIN
 COME_CLOSER = "It's loud where you are. Come closer to the microphone and say it once more, or type it to me."
 WHOLE_YES = "It's loud there, so a plain yes won't do. Say: yes, send it. Or tap the button."
 WHOLE_YES_SWAP = "It's loud there, so a plain yes won't do. Say: yes, swap it. Or tap the button."
+WAS_THAT_A_YES = "Was that a yes? Then say: yes, send it. Or tap the button."
+WAS_THAT_A_YES_SWAP = "Was that a yes? Then say: yes, swap it. Or tap the button."
 WHICH_NUMBER = "The noise got into that number. Say it once more, or type it to me."
 TYPE_IT = "I still can't make it out. Type it to me, and I'll carry on."
 LINES = (COME_CLOSER, WHOLE_YES, WHOLE_YES_SWAP, WHICH_NUMBER, TYPE_IT)
