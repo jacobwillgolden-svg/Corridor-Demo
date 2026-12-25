@@ -137,9 +137,9 @@ daily counts. Set `GEMINI_API_KEY` as a secret on the host, never in the repo.
 
 ## Credits
 
-Inspired by [The Sovereign Chain](https://thesovereignchain.com/). What the clerk says about coins and networks is
-written in our own words; no text from that site is used. The walkthrough of the five checks is inspired by
-CorgiMix's AttuneDH. Country outlines are from Natural Earth (public domain).
+With thanks to [The Sovereign Chain](https://thesovereignchain.com/), whose work on cross-border payments inspired this
+project. The walkthrough of the five checks is inspired by CorgiMix's AttuneDH. Country outlines are from Natural Earth
+(public domain).
 
 ## License
 

@@ -38,12 +38,12 @@ export function Footer() {
         project. Country outlines: Natural Earth, public domain.
       </p>
       <p>
-        Inspired by{" "}
+        With thanks to{" "}
         <a href="https://thesovereignchain.com/" target="_blank" rel="noreferrer">
           The Sovereign Chain
           <span className="sr-only">, in a new tab</span>
         </a>
-        . What the clerk says about coins and networks is written in our own words; no text from that site is used.
+        , whose work on cross-border payments inspired this page.
       </p>
       <p>
         <a href="#call">Back to the call</a>
