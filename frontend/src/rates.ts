@@ -12,14 +12,8 @@ export interface RateDetail {
   code: string;
   kind: RateKind;
   mid: number;
-  desk_buy: number;
-  desk_sell: number;
-  source: RateSource;
-  provider: string;
-  as_of: string;
   timestamp: string;
   series_source: RateSource;
-  series_provider: string;
   series_as_of: string;
   history_days: number; // How far back there are real values. The server makes up a month at most, and never a year.
   history_coming: boolean; // It's made up, and the real one is on its way.
@@ -130,8 +124,7 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
   }
   if (series.length < 2 || series.length > 366 || series.at(-1)?.date !== series_as_of) return null;
   return {
-    code, kind, mid, desk_buy, desk_sell, source, provider: String(provider), as_of, timestamp,
-    series_source, series_provider: String(series_provider), series_as_of,
+    code, kind, mid, timestamp, series_source, series_as_of,
     history_days: positive(history_days) ? history_days : 0, history_coming: history_coming === true, series,
   };
 }
@@ -164,7 +157,7 @@ const FILL = 2 / 3; // The most of the height that the line takes.
 const EDGE = 0.8; // How near it may come to the outer lines, from the middle one.
 const OFF = 0.3; // How far the middle line may stand from the middle of the rates, for a rounder number.
 // The first digit of the step between two lines, and what the middle line is a multiple of when a multiple of the step is too far off.
-const STEPS = [[1, 0.5], [2, 1], [3, 1], [5, 1]];
+const STEPS = [[1, 0.5], [2, 1], [3, 3], [5, 5]];
 
 /** Three lines with round numbers, chosen so that the rates lie around the middle one. The lowest never stands under zero. */
 export function scaleOf(rates: number[]): { top: number; step: number; ticks: [string, string, string] } {
@@ -188,6 +181,7 @@ export function scaleOf(rates: number[]): { top: number; step: number; ticks: [s
         if (high > (1 + EDGE) * step) continue;
         grid = centre = step; // From zero up: it doubled or more.
       }
+      if (lead === 3 && centre !== step) continue; // "6 3 0" is round, "61 58 55" isn't.
       const places = Math.max(0, -Math.floor(Math.log10(grid) + 1e-9));
       const tick = (rate: number) => (Math.abs(rate) < step / 1e6 ? "0" : digits(rate, places));
       return { top: centre + step, step, ticks: [tick(centre + step), tick(centre), tick(centre - step)] };

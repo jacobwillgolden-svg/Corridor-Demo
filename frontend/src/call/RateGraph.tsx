@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import {
   dayText,
   graphOf,
@@ -19,6 +19,7 @@ const COMING_MS = 1_000; // The server has asked for the history already.
 const LATE_MS = 10_000; // No answer by then is none.
 const HOLD_MS = 90; // A finger that rests this long sees the day under it.
 const SIDEWAYS_PX = 8; // From here on it's the graph's, no longer the page's. A thumb that swipes up can begin with less, and Safari scrolls from 10.
+const PILL_PX = 42; // The value and its distance to the graph and to the edge of the window.
 const TICK_MS = 8; // On Android. Safari gives a page no way to do it.
 
 async function ask(code: string, days: number, gone: AbortSignal): Promise<RateDetail | null> {
@@ -53,8 +54,11 @@ export function useRates(code: string, open: boolean): RateDetail | null | undef
         timer = window.setTimeout(load, COMING_MS);
         return;
       }
-      if (detail) here.current = code;
-      if (detail || here.current !== code) setGot({ code, detail }); // One that is missed leaves what there was.
+      // One that is missed leaves what there was.
+      if (detail || here.current !== code) {
+        here.current = detail ? code : "";
+        setGot({ code, detail });
+      }
       if (open || !detail) timer = window.setTimeout(load, detail ? POLL_MS : RETRY_MS);
     }
     void load();
@@ -80,7 +84,9 @@ export function RateGraph({ code, detail }: { code: string; detail: RateDetail |
     if (days <= MONTH || year !== undefined) return;
     const gone = new AbortController();
     void ask(code, days, gone.signal).then((found) => {
-      if (!gone.signal.aborted) setYear(found && found.history_days > MONTH ? found : null);
+      if (gone.signal.aborted) return;
+      setYear(found && found.history_days > MONTH ? found : null);
+      setAt(null); // It was a day of the month.
     });
     return () => gone.abort();
   }, [code, days, year]);
@@ -100,6 +106,11 @@ export function RateGraph({ code, detail }: { code: string; detail: RateDetail |
   const ranges = rangesOf(detail ?? null);
   const last = graph ? graph.points.length - 1 : 0;
   const point = graph?.points[Math.min(at ?? last, last)];
+
+  // The value stays in the window, also when the head of the graph is above it.
+  useLayoutEffect(() => {
+    if (at !== null) plot.current!.style.setProperty("--lower", `${Math.max(0, PILL_PX - plot.current!.getBoundingClientRect().top)}px`);
+  }, [at]);
 
   // Once it goes along the graph, the finger may wander up and down without scrolling the page.
   useEffect(() => {
@@ -224,7 +235,7 @@ export function RateGraph({ code, detail }: { code: string; detail: RateDetail |
       </p>
       {from === null ? (
         <p className="rate-none" role="status">
-          {detail === null ? "The graph didn't come. Your price stays as it is." : "The year didn't come."}
+          {detail === null ? "The graph didn't load." : "The year didn't load. Press 1 year to try again."}
         </p>
       ) : null}
     </div>

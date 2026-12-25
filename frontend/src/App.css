@@ -889,7 +889,7 @@ input::placeholder {
   bottom: calc(100% + 7px);
   left: calc(var(--x) * 1%);
   z-index: 1;
-  translate: calc(var(--x) * -1%);
+  translate: calc(var(--x) * -1%) var(--lower, 0);
   padding: 4px 11px;
   border-radius: 99px;
   background: #f2f5f8;
@@ -961,6 +961,7 @@ input::placeholder {
   text-align: center;
   text-wrap: balance;
   color: var(--muted);
+  pointer-events: none; /* It lies over the buttons as well. */
 }
 
 /* The year is on its way. The month stands there meanwhile. */
@@ -1317,7 +1318,7 @@ input::placeholder {
 
 @media (min-width: 900px) and (max-height: 820px) {
   .quote {
-    --rest: 41rem;
+    --rest: 40.5rem;
     padding-top: 10px;
   }
 
@@ -1345,7 +1346,7 @@ input::placeholder {
 
 @media (min-width: 900px) and (max-height: 700px) {
   .quote {
-    --rest: 34.4rem;
+    --rest: 33.9rem;
   }
 
   .quote .quote-way,
@@ -1402,7 +1403,7 @@ input::placeholder {
 }
 
 /* Once it has gone, there's the wallet to show again. A smaller phone never does, and keeps the graph. */
-@media (max-width: 899px) and (min-height: 741px) {
+@media (min-width: 900px), (min-height: 741px) {
   .quote-sent .quote-chart {
     display: none;
   }
@@ -1439,12 +1440,24 @@ input::placeholder {
     column-gap: 6px;
     font-size: 0.83rem;
   }
+
+  .quote-coin .quote-note {
+    min-height: 2.7em; /* Two lines, whatever it says. */
+  }
+}
+
+/* "Both are on your screen," he says of the ID, so its card is. The graph has its size once he knows who calls. */
+@media (max-height: 655px) {
+  .caller-card ~ .quote {
+    --slip: 2.6rem;
+    --plot: clamp(3.6rem, calc(100svh - var(--rest) - var(--wallet) - var(--slip)), 11.5rem);
+  }
 }
 
 /* A small phone. The first of the buttons under his words says the same as the line that goes. */
 @media (max-width: 899px) and (max-height: 600px) {
   .quote {
-    --rest: 29.1rem;
+    --rest: 29.8rem;
     padding-top: 6px;
   }
 
@@ -2332,8 +2345,9 @@ select {
 /* ---------- Short windows ---------- */
 
 @media (min-width: 900px) and (max-height: 960px) {
-  .call-dock {
-    --words: 5rem;
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 4.5rem; /* Three lines. */
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
@@ -2925,13 +2939,6 @@ select {
   .call-dock,
   .quote ~ .call-dock {
     --words: 4.3rem;
-  }
-}
-
-@media (max-width: 899px) and (max-height: 600px) {
-  .call-dock,
-  .quote ~ .call-dock {
-    --words: 3.6rem;
   }
 }
 

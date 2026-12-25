@@ -155,8 +155,6 @@ type Props = {
   quote: QuoteView;
   state: QuoteState;
   ready: ReadyView | null;
-  /** Whether we know who is calling. A price from before that is looked up again, so its rate isn't locked. */
-  known: boolean;
   /** The caller wants another amount than this one, in dollars. The card doesn't change it: only a new quote does. */
   onAmount: (figure: string) => void;
 };
@@ -187,7 +185,7 @@ function Box({ side, onChange }: { side: BoxSide; onChange?: () => void }) {
   );
 }
 
-export function QuoteCard({ quote: quoted, state, ready, known, onAmount }: Props) {
+export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
   const quote: QuoteView = ready?.on ? { ...quoted, ...ready.on } : quoted;
   const network = quote.kind === "send_coin";
   const code = (quote.kind ? quote.coin : quote.receiveCurrency || quote.currency).toUpperCase();
@@ -209,7 +207,8 @@ export function QuoteCard({ quote: quoted, state, ready, known, onAmount }: Prop
           <p className={`quote-rate-line${worth.length > 10 ? " quote-rate-long" : ""}`}>
             {one}= <strong>{worth}</strong>
           </p>
-          {open && known ? (
+          {/* Any earlier it may be looked up again: once he knows who calls, or when the money comes from the bank. */}
+          {state === "ready" ? (
             <p className="quote-lock">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="4" y="10.5" width="16" height="10.5" rx="2.5" />

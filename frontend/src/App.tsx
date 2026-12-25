@@ -361,7 +361,10 @@ export default function App() {
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
             if (name === "get_quote" && result.allowed) {
-              if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
+              if (!window.matchMedia("(pointer: fine)").matches) {
+                inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
+                setDraft((line) => (line.startsWith("Make it ") ? "" : line)); // Half an amount, cut off by the new price.
+              }
               heroRef.current?.shred();
               if (lastCaller.current) heroRef.current?.say(lastCaller.current);
               const nextQuote = quoteFromTool(event);
@@ -445,14 +448,15 @@ export default function App() {
   }
 
   function sendLine(text: string) {
-    const figureKeys = inputRef.current?.inputMode === "decimal";
-    const line = (figureKeys ? text.replace(/(\d),(\d\d?)(?!\d)/, "$1.$2") : text).trim(); // On many phones their key for the cents is a comma.
+    // On many phones the key for the cents is a comma: "Make it 1250,50 dollars."
+    const cents = (_: string, make: string, whole: string, rest: string) => `${make}${whole.replace(/[.,]/g, "")}.${rest}`;
+    const line = text.replace(/^(Make it )([\d.,]*\d)[.,](\d\d?)(?!\d)/, cents).trim();
     if (!line || !callRef.current) return;
     callRef.current.sendText(line);
     setDraft("");
     // The suggestion that was pressed is about to go. On a phone, focus would open the keyboard.
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
-    else if (figureKeys) inputRef.current?.blur(); // A figure is all those keys are for.
+    else if (inputRef.current?.inputMode === "decimal") inputRef.current.blur(); // A figure is all those keys are for.
   }
 
   /** A tap on the amount in the card. What the caller could say stands in the text box, with the figure ready to be typed over. It
@@ -464,6 +468,7 @@ export default function App() {
     box.inputMode = "decimal"; // On a phone, the keys for a figure. Until the box is left.
     box.focus();
     box.setSelectionRange("Make it ".length, "Make it ".length + figure.length);
+    box.scrollLeft = 0; // Chromium shows the end of a line that is too long.
   }
 
   function trySlip(text: string) {
@@ -549,7 +554,7 @@ export default function App() {
             <Steps at={step} />
             <Waveform ref={waveRef} />
             {known ? balances ? <Wallet balances={balances} bank={bank} short={offered} /> : null : <CallerCard small={quote !== null} />}
-            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} known={known} onAmount={changeAmount} /> : null}
+            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} onAmount={changeAmount} /> : null}
             <LastDecision step={decisions.filter((step) => step.at > closedAt).at(-1)} number={decisions.length} />
             {noticeBox}
             <div className="call-dock">
