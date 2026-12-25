@@ -17,8 +17,7 @@ const PING_MS = 2_000;
 const PATIENCE_MS = 2_500; // For a sign of life after a ping. Where the way is long, four times there and back.
 const SLEPT_MS = 3_000; // The page's clock stood still for so long. The phone was asleep, and the connection may not have lived through it.
 const TELL_MS = 1_000; // A shorter break isn't worth a word.
-const ANOTHER_TRY_MS = 2_000; // One lost packet can hold up a new connection for seconds. Another may be there first.
-const TRY_MS = 8_000;
+const TRY_MS = 3_000; // For a new connection. One lost packet can hold it up for longer than the next one takes. That has half as long again.
 const GIVE_UP_MS = 75_000; // He waits 45 seconds. For a while after that the page still learns how the call ended.
 
 const FAR_MS = 200; // There and back. From here on the sound is made small.
@@ -66,7 +65,8 @@ export class Line {
   private weak: boolean;
   private key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   private socket: WebSocket | null = null;
-  private tries = new Map<WebSocket, number>(); // Connections that aren't open yet, and since when.
+  private trying: WebSocket | null = null; // A connection that isn't open yet. Never two, since browsers let the second wait for the first.
+  private triedAt = 0;
   private failed = 0;
   private nextTry = 0;
   private begun = false; // "start" was said, and may have been heard.
@@ -144,25 +144,26 @@ export class Line {
       return this.tryLater();
     }
     socket.binaryType = "arraybuffer";
-    this.tries.set(socket, performance.now());
+    this.trying = socket;
+    this.triedAt = performance.now();
     socket.onopen = () => this.opened(socket);
     socket.onclose = () => {
-      if (this.tries.delete(socket)) this.tryLater();
+      if (socket === this.trying) this.tryLater();
       else if (socket === this.socket) this.broke();
     };
     if (socket.readyState === OPEN) queueMicrotask(() => this.opened(socket));
   }
 
   private tryLater() {
+    this.trying = null;
     this.failed += 1;
     this.nextTry = performance.now() + Math.min(3_000, 250 * 2 ** this.failed);
   }
 
   private opened(socket: WebSocket) {
-    if (!this.tries.delete(socket)) return;
-    if (this.socket && !this.doubted) return shut(socket); // The other one lives.
+    if (socket !== this.trying) return;
+    this.trying = null;
     if (this.socket) shut(this.socket);
-    this.dropTries();
     this.socket = socket;
     this.settled = this.doubted = false;
     this.failed = this.pingedAt = 0;
@@ -204,12 +205,13 @@ export class Line {
     } else if (this.socket && now - this.openedAt > patience) this.doubt(); // No answer to "again".
     if (this.awaySince && now - this.awaySince > TELL_MS) this.say("away");
 
-    for (const [socket, since] of [...this.tries]) if (now - since > TRY_MS) this.drop(socket);
-    const next = this.tries.size ? Math.max(...this.tries.values()) + Math.max(ANOTHER_TRY_MS, 5 * this.trip) : this.nextTry;
-    if ((!this.socket || this.doubted) && this.tries.size < 2 && now >= next) {
-      if (this.tries.size) this.letGo(); // Some iPhones give a page no second connection while its first is open.
-      this.dial();
+    if (this.trying && now - this.triedAt > Math.max(TRY_MS, 6 * this.trip) * 1.5 ** Math.min(this.failed, 4)) {
+      this.dropTry();
+      this.letGo(); // Some iPhones give a page no other connection while the one before is open.
+      this.failed += 1;
+      this.nextTry = 0;
     }
+    if ((!this.socket || this.doubted) && !this.trying && now >= this.nextTry) this.dial();
 
     const oldest = this.unsure.find((item) => "sound" in item) as { at: number } | undefined;
     if (oldest && now - oldest.at > STUCK_MS && !this.awaySince) this.goSilent();
@@ -233,7 +235,7 @@ export class Line {
 
   private isBack() {
     this.doubted = false;
-    this.dropTries();
+    this.dropTry();
     if (!this.awaySince) return;
     this.awaySince = 0;
     const silence = performance.now() - this.until;
@@ -260,7 +262,8 @@ export class Line {
   private changed = () => {
     if (this.readyState !== OPEN || !this.known) return;
     this.awakeAt = performance.now();
-    this.nextTry = 0;
+    this.dropTry();
+    this.failed = this.nextTry = 0;
     this.away();
     this.doubted = !!this.socket;
     if (this.settled) this.ping();
@@ -286,7 +289,7 @@ export class Line {
     window.removeEventListener("pageshow", this.look);
     window.removeEventListener("pagehide", this.leave);
     document.removeEventListener("visibilitychange", this.look);
-    this.dropTries();
+    this.dropTry();
     if (this.socket) shut(this.socket, 1000);
     this.socket = null;
   }
@@ -298,13 +301,9 @@ export class Line {
     this.settled = false;
   }
 
-  private drop(socket: WebSocket) {
-    this.tries.delete(socket);
-    shut(socket);
-  }
-
-  private dropTries() {
-    for (const socket of [...this.tries.keys()]) this.drop(socket);
+  private dropTry() {
+    if (this.trying) shut(this.trying);
+    this.trying = null;
   }
 
   // ---- What we say ----

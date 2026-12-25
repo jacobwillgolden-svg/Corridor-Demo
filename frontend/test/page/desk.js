@@ -1,10 +1,18 @@
 // Runs in the page before the page's own code. It stands in for the server and the microphone, so a test decides what the page is told.
 (() => {
-  const desk = (window.desk = { line: null, sent: [], microphone: "allowed" });
+  // `network`: without it nothing gets through, and a new connection doesn't open. `knows`: whether he still has the call of a page that
+  // comes back.
+  const desk = (window.desk = { line: null, sent: [], microphone: "allowed", network: true, knows: true });
+  let taken = 0;
 
   const receive = (data) => desk.line.onmessage({ data });
   desk.says = (messages) => messages.forEach((message) => receive(JSON.stringify(message)));
   desk.speaks = (seconds) => receive(new Int16Array(24000 * seconds).fill(2000).buffer);
+  desk.breaks = () => {
+    desk.network = false;
+    desk.line.readyState = 3;
+    desk.line.onclose?.();
+  };
 
   window.WebSocket = class {
     static CONNECTING = 0;
@@ -13,15 +21,18 @@
     constructor() {
       desk.line = this;
       setTimeout(() => {
+        if (!desk.network) return;
         this.readyState = 1;
         this.onopen?.();
       });
     }
     send(data) {
-      if (typeof data !== "string") return;
-      const message = JSON.parse(data);
-      if (message.type === "ping") receive('{"type":"pong"}');
-      else desk.sent.push(message);
+      const message = typeof data === "string" ? JSON.parse(data) : { type: "sound" };
+      if (!desk.network) return;
+      if (message.type === "ping") return receive('{"type":"pong"}');
+      if (message.type === "again") return receive(JSON.stringify(desk.knows ? { type: "line", got: taken } : { type: "gone" }));
+      if (message.type !== "start") taken += 1;
+      if (message.type !== "sound") desk.sent.push(message);
     }
     close() {
       this.readyState = 3;

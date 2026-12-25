@@ -220,20 +220,30 @@ test("a phone that comes back to the network doesn't wait for its next try", () 
   assert.equal(Socket.all.length, before + 1);
 });
 
-test("a try that hangs gets company, and the dead connection is let go first", () => {
-  const { line } = call();
+test("a try that hangs makes way for another, each with more patience, and never two at once", () => {
+  call();
   const dead = last().opens();
   dead.hears({ type: "ready" });
-  pass(5_000);
-  const hangs = last();
-  assert.notEqual(hangs, dead);
-  assert.equal(dead.code, 0);
-  pass(2_100);
-  const company = last();
-  assert.notEqual(company, hangs);
-  assert.equal(dead.code, 4000, "some iPhones give a page no second connection while its first is open");
-  hangs.opens().hears({ type: "line", got: 0 });
-  assert.equal(company.code, 4000);
+  dead.breaks();
+  const began: number[] = [];
+  for (let known = 1; clock < 42_000; pass(50)) {
+    if (Socket.all.length > known) began.push(clock), (known = Socket.all.length);
+    assert.ok(Socket.all.filter((one) => one.readyState === 0).length <= 1);
+  }
+  const waits = began.slice(1).map((at, i) => (at - began[i]) / 1000);
+  assert.ok(waits.length === 4 && waits[0] <= 3.5 && waits[3] <= 11 && waits.every((one, i) => one > (waits[i - 1] ?? 2.9)), `${waits}`);
+  last().opens().hears({ type: "line", got: 0 });
+  assert.equal(kinds(last())[0], "again");
+});
+
+test("a connection that looks open and is dead is closed before the second try", () => {
+  call();
+  const dead = last().opens();
+  dead.hears({ type: "ready" });
+  while (Socket.all.length < 2) pass(50);
+  assert.equal(dead.code, 0, "it may still answer");
+  while (Socket.all.length < 3) pass(50);
+  assert.equal(dead.code, 4000, "some iPhones give a page no other connection while the one before is open");
 });
 
 test("when he has forgotten the call it's over, and one he never heard of is begun again", () => {
