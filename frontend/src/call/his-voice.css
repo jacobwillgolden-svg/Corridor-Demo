@@ -4,6 +4,7 @@
   color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.45;
+  pointer-events: auto; /* The rest of the words over the picture let a touch through. */
 }
 
 .his-voice summary {

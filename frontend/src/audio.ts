@@ -1,3 +1,5 @@
+import { seamless } from "./seamless.ts"; // With its ending, for the tests that run without a bundler.
+
 export type PcmPlayer = {
   push: (samples: Int16Array) => void;
   /** All of his line is here, so there's nothing more to wait for. */
@@ -65,6 +67,7 @@ export function pcmPlayer(context: AudioContext, rate: number): PcmPlayer {
   let past: { loud: Float32Array; from: number; to: number }[] = []; // How loud he was, for the last second or two.
   let volumes = [{ from: 0, by: 1 }];
   const holes = { count: 0, seconds: 0 };
+  const joined = seamless(rate, context.sampleRate);
   const meter = context.createAnalyser();
   meter.fftSize = 2048;
   const volume = context.createGain();
@@ -110,15 +113,18 @@ export function pcmPlayer(context: AudioContext, rate: number): PcmPlayer {
   }
 
   function play(samples: Int16Array) {
-    const buffer = context.createBuffer(1, samples.length, rate);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) {
-      channel[i] = samples[i] / 32768;
+    if (next < context.currentTime + 0.02) {
+      joined.afresh();
+      next = Math.ceil((context.currentTime + 0.02) * context.sampleRate) / context.sampleRate;
     }
+    const sound = joined.next(samples);
+    if (!sound.length) return;
+    const buffer = context.createBuffer(1, sound.length, context.sampleRate);
+    buffer.getChannelData(0).set(sound);
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(meter);
-    const startAt = Math.max(context.currentTime + 0.02, next);
+    const startAt = next;
     source.start(startAt);
     next = startAt + buffer.duration;
     const recent = context.currentTime - 2 * BACK_SECONDS;

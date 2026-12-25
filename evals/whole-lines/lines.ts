@@ -135,7 +135,8 @@ function gainControl() {
 }
 
 /** Which sample of the line a piece in the speaker's queue begins with: under 0 if the end of the line before is in it too. */
-function placeOf(piece: Played, line: Int16Array): number | null {
+function placeOf({ samples, rate }: Played, line: Int16Array): number | null {
+  const piece = { samples: rate === HIS_RATE ? samples : samples.filter((_, i) => i % (rate / HIS_RATE) === 0) }; // The speaker's rate is twice his.
   for (let look = 0; look < 20; look++) {
     let first = Math.floor((look * piece.samples.length) / 20);
     while (first < piece.samples.length && Math.abs(piece.samples[first]) < 0.005) first++;
@@ -161,7 +162,8 @@ function whatWasHeard(name: string, half: Int16Array, played: Played[], begun: n
     const count = Math.min(piece.samples.length, Math.max(0, Math.round((Math.min(piece.to, until) - piece.from) * piece.rate)));
     if (count <= 0) continue;
     spans.push([piece.from, piece.from + count / piece.rate]);
-    for (let i = Math.max(0, place ?? half.length); i < Math.min(half.length, (place ?? 0) + count); i++) {
+    const his = Math.round((count * HIS_RATE) / piece.rate);
+    for (let i = Math.max(0, place ?? half.length); i < Math.min(half.length, (place ?? 0) + his); i++) {
       if (got[i]) again++;
       got[i] = 1;
     }

@@ -194,3 +194,19 @@ test("which phone it was", () => {
   assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1"), "iPhone, iOS 18.6, Safari 27.1");
   assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36"), "Android 15");
 });
+
+test("the pieces of his voice are joined without a seam, at any rate of the speaker", async () => {
+  const { seamless } = await import("../src/seamless.ts");
+  const line = Int16Array.from({ length: 24000 }, (_, i) => 9000 * Math.sin((2 * Math.PI * 333 * i) / 24000));
+  for (const rate of [48000, 44100, 24000, 16000]) {
+    const [one, many] = [seamless(24000, rate), seamless(24000, rate)];
+    const whole = one.next(line);
+    const cuts = [0, 700, 6000, 6001, 6003, 12007, 24000];
+    const parts = cuts.slice(1).flatMap((to, i) => [...many.next(line.subarray(cuts[i], to))]);
+    assert.ok(Math.abs(parts.length - rate) <= 3 && Math.abs(parts.length - whole.length) <= 1, `${parts.length} at ${rate}`);
+    assert.ok(parts.every((sample, i) => Math.abs(sample - (whole[i] ?? sample)) < 1e-6), "in pieces as in one");
+    const late = 1 / 24000; // The curve needs one sample ahead.
+    const apart = parts.map((sample, i) => Math.abs(sample - (9000 / 32768) * Math.sin(2 * Math.PI * 333 * (i / rate - 2 * late))));
+    assert.ok(Math.max(...apart.slice(10)) < 0.002, String(Math.max(...apart.slice(10))));
+  }
+});

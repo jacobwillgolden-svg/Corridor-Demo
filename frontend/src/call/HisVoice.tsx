@@ -20,7 +20,7 @@ export function HisVoice({ record }: { record: CallRecord }) {
   return (
     <details className="his-voice">
       <summary>
-        How his voice came through: {whole} of {record.lines.length} lines to the end
+        How his voice came through: {whole} of {record.lines.length} whole
       </summary>
       <ol>
         {record.lines.map((line) => (
