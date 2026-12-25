@@ -1,19 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { coins, isSwap, money, type QuoteView, type ReadyView } from "../decisions";
-import {
-  chartGeometry,
-  EASE_MS,
-  formatArrival,
-  formatShortDate,
-  quoteRateText,
-  formatRateNumber,
-  interpolate,
-  parseRateDetail,
-  POLL_MS,
-  rateLabel,
-  type RateDetail,
-} from "../rates";
-import { isStill, useCount } from "../ui/motion";
+import { formatArrival, formatRateLine, rateNote } from "../rates";
+import { useCount } from "../ui/motion";
+import { RateGraph, useRates } from "./RateGraph";
 
 export type QuoteState = "open" | "ready" | "sent" | "expired" | "held";
 
@@ -64,51 +53,25 @@ function CountedValue({ value, show }: { value: number; show: (value: number) =>
   );
 }
 
-/** Smoothly eases the displayed exchange rate via requestAnimationFrame (ease-out cubic). */
-function useEasedRate(target: number): number {
-  const [shown, setShown] = useState(target);
-  const shownRef = useRef(target);
-
-  useEffect(() => {
-    if (target === 0) {
-      shownRef.current = 0;
-      setShown(0);
-      return;
-    }
-    if (isStill() || shownRef.current <= 0 || shownRef.current === target) {
-      shownRef.current = target;
-      setShown(target);
-      return;
-    }
-    const start = performance.now();
-    const from = shownRef.current;
-    let frame = 0;
-    const step = (now: number) => {
-      const t = Math.min(1, Math.max(0, (now - start) / EASE_MS));
-      const next = interpolate(from, target, t);
-      shownRef.current = next;
-      setShown(next);
-      if (t < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target]);
-
-  return shown;
-}
-
 type BoxSide = {
   label: string;
   amountNode: ReactNode;
   codeLabel: string;
   rawText: string;
+  beside?: string; // What the fee makes of it, what it is worth, or where it goes.
   who?: string;
   under?: ReactNode;
 };
 
+const figure = (value: number, cents = 2) => value.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: cents });
+
+/** As it stands in a sentence: "in the Philippines". */
+const spoken = (country: string) => (/^(Philippines|United)\b/.test(country) ? `the ${country}` : country);
+
 function buildSides(quote: QuoteView, ready: ReadyView | null): [BoxSide, BoxSide] {
   const to = ready?.to ?? "";
   const gets = to ? `${firstName(to)} gets` : "They get";
+  const withFee = `${figure(quote.amount + quote.fee)} with the fee`;
 
   if (quote.kind === "send_coin") {
     const sent = coins(quote.coinAmount, quote.coin);
@@ -137,234 +100,169 @@ function buildSides(quote: QuoteView, ready: ReadyView | null): [BoxSide, BoxSid
 
   if (quote.kind) {
     const dollars = money(quote.amount, "USD");
-    const paid = money(quote.amount + quote.fee, "USD");
     const received = money(quote.amount - quote.fee, "USD");
     const coinText = coins(quote.coinAmount, quote.coin);
     const coinParts = splitMoney(coinText);
     const fromText = coins(quote.fromAmount, quote.fromCoin);
     const fromParts = splitMoney(fromText);
 
-
     if (quote.kind === "buy_coin") {
       return [
-        { label: "You pay", amountNode: paid.slice(1), codeLabel: "USD", rawText: dollars },
+        { label: "You pay", amountNode: dollars.slice(1), codeLabel: "USD", rawText: dollars, beside: withFee },
         { label: "You get", amountNode: coinParts.num, codeLabel: coinParts.code, rawText: coinText },
       ];
     }
     if (quote.kind === "sell_coin") {
       return [
-        { label: "You sell", amountNode: coinParts.num, codeLabel: coinParts.code, rawText: coinText },
-        { label: "You get", amountNode: received.slice(1), codeLabel: "USD", rawText: received },
+        { label: "You sell", amountNode: coinParts.num, codeLabel: coinParts.code, rawText: coinText, beside: `worth ${dollars}` },
+        { label: "You get", amountNode: received.slice(1), codeLabel: "USD", rawText: received, beside: "after the fee" },
       ];
     }
     return [
-      { label: "You swap", amountNode: fromParts.num, codeLabel: fromParts.code, rawText: fromText },
+      { label: "You swap", amountNode: fromParts.num, codeLabel: fromParts.code, rawText: fromText, beside: `worth ${dollars}` },
       { label: "You get", amountNode: coinParts.num, codeLabel: coinParts.code, rawText: coinText },
     ];
   }
 
-  const sentFull = money(quote.amount, quote.currency);
   const receiveCode = quote.receiveCurrency || quote.currency;
-  const arrivesFull = money(quote.receiveAmount, receiveCode);
+  const cents = quote.receiveAmount >= 100_000 && Number.isInteger(quote.receiveAmount) ? 0 : 2; // "39,018,600", as he says it.
   return [
     {
-      label: `You send ${sentFull} · Total paid`,
-      amountNode: (
-        <CountedValue
-          value={quote.amount + quote.fee}
-          show={(v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        />
-      ),
+      label: "You send",
+      amountNode: <CountedValue value={quote.amount} show={(value) => figure(value)} />,
       codeLabel: quote.currency,
-      rawText: sentFull,
+      rawText: money(quote.amount, quote.currency),
+      beside: withFee,
     },
     {
       label: gets,
-      amountNode: (
-        <CountedValue
-          value={quote.receiveAmount}
-          show={(v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        />
-      ),
+      amountNode: <CountedValue value={quote.receiveAmount} show={(value) => figure(value, cents)} />,
       codeLabel: receiveCode,
-      rawText: arrivesFull,
+      rawText: money(quote.receiveAmount, receiveCode),
       who: to,
-      under: quote.destination ? `Paid out in ${quote.destination}` : undefined,
+      beside: quote.destination ? `in ${spoken(quote.destination)}` : undefined,
     },
   ];
 }
 
 function askLine(quote: QuoteView, ready: ReadyView | null, send: BoxSide): string {
   if (isSwap(quote.kind)) return `Say yes to swap ${send.rawText}`;
-  const to = ready?.to ? firstName(ready.to) : quote.destination;
+  const to = ready?.to ? firstName(ready.to) : spoken(quote.destination);
   return `Say yes to send ${send.rawText}${to ? ` to ${to}` : ""}`;
 }
 
-function feeText(fee: number, currency: string): string {
-  const num = fee.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `${num} ${currency || "USD"}`;
-}
+type Props = {
+  quote: QuoteView;
+  state: QuoteState;
+  ready: ReadyView | null;
+  /** The caller wants another amount than this one, in dollars. The card doesn't change it: only a new quote does. */
+  onAmount: (figure: string) => void;
+};
 
-type Props = { quote: QuoteView; state: QuoteState; ready: ReadyView | null };
-
-function RateChart({ code, active }: { code: string; active: boolean }) {
-  const gradientId = useId();
-  const [detail, setDetail] = useState<RateDetail | null>(null);
-
-  useEffect(() => {
-    if (!active || !code || code === "USD") return;
-    let timer: number | undefined;
-    const controller = new AbortController();
-    async function load() {
-      let next: RateDetail | null = null;
-      try {
-        const res = await fetch(`/api/rates/${encodeURIComponent(code)}`, {
-          cache: "no-store", signal: controller.signal,
-        });
-        if (res.ok) next = parseRateDetail(await res.json());
-      } catch {
-        // The locked quote remains usable even when the current rate is unavailable.
-      }
-      if (controller.signal.aborted) return;
-      setDetail(next?.code === code ? next : null);
-      timer = window.setTimeout(load, POLL_MS);
-    }
-    void load();
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [code, active]);
-
-  const easedRate = useEasedRate(detail?.mid ?? 0);
-  if (!detail) return null;
-  const current = easedRate || detail.mid;
-  const label = rateLabel(detail);
-  const chart = chartGeometry(detail.series, current, 280, 76, detail.timestamp.slice(0, 10));
-  if (!chart) return null;
+function Box({ side, onChange }: { side: BoxSide; onChange?: () => void }) {
   return (
-    <div className="quote-chart">
-      <div className="quote-rate-row quote-current">
-        <span>
-          {active ? "Current mid" : "Mid at last check"} · {detail.kind === "coin" ? "$" : ""}
-          <span aria-hidden="true">{formatRateNumber(current, detail.mid)}</span>
-          <span className="sr-only">{formatRateNumber(detail.mid)}</span>
-          {detail.kind === "coin" ? ` / ${code}` : ` ${code} / USD`}
-        </span>
-        {label.badge ? <span className="quote-source-badge quote-badge-last">{label.badge}</span> : null}
+    <div className="quote-box">
+      <span className="quote-box-label">
+        {side.who ? (
+          <span className="quote-who" aria-hidden="true">
+            {initials(side.who)}
+          </span>
+        ) : null}
+        {side.label}
+        {onChange ? (
+          <svg className="quote-pen" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z" />
+          </svg>
+        ) : null}
+        {side.beside ? <span className="quote-box-beside">{side.beside}</span> : null}
+      </span>
+      <div className="quote-box-row">
+        <span className="quote-box-amount">{side.amountNode}</span>
+        <span className="quote-box-code">{side.codeLabel}</span>
       </div>
-      <div className="quote-chart-grid">
-        <svg
-          className="quote-chart-svg"
-          viewBox="0 0 280 76"
-          preserveAspectRatio="none"
-          role="img"
-          aria-label={`30-day ${code} rate chart. ${label.text}`}
-        >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--live)" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="var(--live)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <line x1="0" y1={chart.yTop} x2="276" y2={chart.yTop} className="quote-gridline" />
-          <line x1="0" y1={chart.yMid} x2="276" y2={chart.yMid} className="quote-gridline" />
-          <line x1="0" y1={chart.yBottom} x2="276" y2={chart.yBottom} className="quote-gridline" />
-          <line x1="276" y1={chart.yTop} x2="276" y2={chart.yBottom} className="quote-axis-line" />
-          <path d={chart.areaD} fill={`url(#${gradientId})`} />
-          <path d={chart.pathD} className="quote-chart-line" />
-          <circle cx={chart.lastPoint.x} cy={chart.lastPoint.y} r="7" className="quote-chart-halo" />
-          <circle cx={chart.lastPoint.x} cy={chart.lastPoint.y} r="3" className="quote-chart-dot" />
-        </svg>
-        <div className="quote-chart-axis" aria-hidden="true">
-          {chart.ticks.map((tick, idx) => (
-            <span key={idx}>{formatRateNumber(tick, detail.mid)}</span>
-          ))}
-        </div>
-        <div className="quote-chart-dates" aria-hidden="true">
-          <span>{chart.startLabel}</span>
-          <span>{chart.endLabel}</span>
-        </div>
-      </div>
-      <p className="quote-source-note">{label.text}</p>
+      {onChange ? <button type="button" className="quote-change" aria-label="Change the amount" onClick={onChange} /> : null}
     </div>
   );
 }
 
-export function QuoteCard({ quote: quoted, state, ready }: Props) {
+export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
   const quote: QuoteView = ready?.on ? { ...quoted, ...ready.on } : quoted;
   const network = quote.kind === "send_coin";
-  const swap = isSwap(quote.kind);
-  const rateCode = (quote.kind ? quote.coin : quote.receiveCurrency || quote.currency).toUpperCase();
-  const active = state === "open" || state === "ready";
-  const { headline: rateHeadline, note: rateNote } = quoteRateText(quote);
-  const source = quote.rateSource === "last" ? `LAST ${formatShortDate(quote.rateAsOf)}`
-    : quote.rateSource === "simulated" ? "Simulated rate"
-    : quote.rateSource === "live" ? (quote.kind ? "Powered by CoinPaprika" : "Frankfurter") : "";
+  const code = (quote.kind ? quote.coin : quote.receiveCurrency || quote.currency).toUpperCase();
+  const open = state === "open" || state === "ready";
+  const detail = useRates(code, open);
+  const [one, worth] = formatRateLine(quote.currency, quote.receiveCurrency, quote.rate, quote.kind, quote.coin).split("= ");
+  const note = rateNote(quote, detail ?? null);
   const [send, get] = buildSides(quote, ready);
-  const word = state === "ready" ? askLine(quote, ready, send) : (swap && SWAP_WORDS[state]) || WORDS[state];
+  const word = state === "ready" ? askLine(quote, ready, send) : (isSwap(quote.kind) && SWAP_WORDS[state]) || WORDS[state];
   const slips = state === "ready" && ready ? ready.slips.filter((slip) => slip in SLIPS) : [];
-  const arrival = formatArrival(quote.etaMinutes, quote.fromBank);
+  // Only where the caller names dollars. Once it's sent, or with a person, there's nothing left to change.
+  const changes = (!quote.kind || quote.kind === "buy_coin") && (open || state === "expired");
 
   return (
     <div className={`quote quote-${state}${quote.kind ? " quote-coin" : ""}`}>
-      <RateChart key={rateCode} code={rateCode} active={active} />
-      {rateHeadline ? (
-        <div className="quote-rate-block">
-          <div className="quote-rate-row">
-            <p className="quote-rate-line">{rateHeadline}</p>
-            {active ? <span className="quote-source-badge quote-badge-lock">Locked</span> : null}
-          </div>
-          <p className="quote-desk">
-            {rateNote}
-            {source ? ` · ${source}` : ""}
+      {code && code !== "USD" ? <RateGraph key={code} code={code} detail={detail} /> : null}
+      {worth ? (
+        <div className="quote-rate">
+          <p className={`quote-rate-line${worth.length > 10 ? " quote-rate-long" : ""}`}>
+            {one}= <strong>{worth}</strong>
           </p>
+          {/* Any earlier it may be looked up again: once he knows who calls, or when the money comes from the bank. */}
+          {state === "ready" ? (
+            <p className="quote-lock">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="10.5" width="16" height="10.5" rx="2.5" />
+                <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
+              </svg>
+              Locked
+            </p>
+          ) : null}
         </div>
       ) : null}
 
+      {note ? (
+        <p className="quote-note">
+          {note.source ? (
+            <>
+              {note.source.by}
+              <a href={note.source.link} target="_blank" rel="noreferrer">
+                {note.source.name}
+                <span className="sr-only">, in a new tab</span>
+              </a>
+              {note.asOf ? `, ${note.asOf}` : ""} ·{" "}
+            </>
+          ) : null}
+          {note.words}
+        </p>
+      ) : null}
+
       <div className="quote-stack">
-        <div className="quote-box">
-          <span className="quote-box-label">{send.label}</span>
-          <div className="quote-box-row">
-            <span className="quote-box-amount">{send.amountNode}</span>
-            <span className="quote-box-code">{send.codeLabel}</span>
-          </div>
-        </div>
+        <Box side={send} onChange={changes ? () => onAmount(figure(quote.amount).replace(/\.00$/, "")) : undefined} />
         <div className="quote-swap-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M12 5v14M7 14l5 5 5-5" />
           </svg>
         </div>
-        <div className="quote-box">
-          <span className="quote-box-label">
-            {get.who ? (
-              <span className="quote-who" aria-hidden="true">
-                {initials(get.who)}
-              </span>
-            ) : null}
-            {get.label}
-          </span>
-          <div className="quote-box-row">
-            <span className="quote-box-amount">{get.amountNode}</span>
-            <span className="quote-box-code">{get.codeLabel}</span>
-          </div>
-        </div>
+        <Box side={get} />
       </div>
 
       {get.under ? <p className="quote-gets">{get.under}</p> : null}
 
-      <div className="quote-meta">
-        <div className="quote-meta-cell">
-          <span className="quote-meta-label">{!quote.kind || network || quote.kind === "swap_coin" ? "Separate fee" : "Includes fees"}</span>
-          <span className="quote-meta-value">
-            <CountedValue value={quote.fee} show={(v) => feeText(v, quote.currency)} />
-          </span>
+      <dl className="quote-facts">
+        <div>
+          <dt>Fee</dt>
+          <dd>
+            <CountedValue value={quote.fee} show={(fee) => `${figure(fee)} ${quote.currency || "USD"}`} />
+            {network || quote.kind === "swap_coin" ? " extra" : ""}
+          </dd>
         </div>
-        <div className="quote-meta-cell">
-          <span className="quote-meta-label">Should arrive</span>
-          <span className="quote-meta-value">{arrival}</span>
-        </div>
-      </div>
+        {open || state === "sent" ? (
+          <div>
+            <dt>Arrives</dt>
+            <dd>{formatArrival(quote.etaMinutes, quote.fromBank)}</dd>
+          </div>
+        ) : null}
+      </dl>
 
       {quote.route ? (
         <p className="quote-way">

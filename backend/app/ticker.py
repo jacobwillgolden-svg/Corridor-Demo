@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.clock import Clock, SystemClock
-from app.market import SERIES_DAYS, MarketRates, simulated_series
+from app.market import MarketRates, simulated_history
 from app.seed import COINS, CORRIDORS, SWAP_FEE_BPS
 
 STEP_SECONDS = 20.0
@@ -253,21 +253,16 @@ class Ticker:
             self._sync_locked()
             return {key: self._format_entry(self._active_specs[key]) for key in keys}
 
-    def rate_detail(self, code: str) -> dict[str, Any]:
+    def rate_detail(self, code: str, year: bool = False) -> dict[str, Any]:
         key = code.upper()
         if key not in SPECS:
             raise KeyError(key)
         entry = self.quote(key)
         now_dt = datetime.fromtimestamp(self._clock.now(), tz=timezone.utc)
         if self._market is not None:
-            history = self._market.get_history(key, float(entry["anchor"]))
+            history = self._market.get_history(key, float(entry["anchor"]), year)
         else:
-            history = {
-                "series": simulated_series(key, float(entry["anchor"]), now_dt.date(), SERIES_DAYS),
-                "series_source": "simulated",
-                "series_provider": "simulator",
-                "series_as_of": now_dt.date().isoformat(),
-            }
+            history = simulated_history(key, float(entry["anchor"]), now_dt.date())
         return {
             "code": key,
             **entry,

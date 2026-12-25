@@ -136,6 +136,7 @@ input::placeholder {
   border: 1px solid rgba(77, 159, 255, 0.24);
   border-radius: 22px;
   box-shadow: 0 30px 80px rgba(0, 4, 14, 0.55), inset 0 1px 0 rgba(160, 210, 255, 0.07);
+  -webkit-text-size-adjust: 100%; /* Or an iPhone on its side enlarges some lines and not others. */
   animation: panel-in 0.7s var(--out) both;
 }
 
@@ -393,13 +394,15 @@ input::placeholder {
   display: none;
 }
 
-.wallet:has(~ .quote) ~ .captions {
-  min-height: 5rem;
-}
-
-/* Keep the moving reference above the fixed transfer details. */
+/* The price card. From the top: the rate over time, the rate they get, the two amounts, then fee and arrival. */
 .quote {
-  padding: 12px 14px;
+  --rest: 47rem; /* The height of everything else that should be on the screen with the graph: the rest of the card, his words, the buttons. */
+  --wallet: 0rem; /* The line on the wallet it goes to, and the one on a slip: not on every card. */
+  --slip: 0rem;
+  --least: 5.25rem;
+  --plot: clamp(var(--least), calc(100svh - var(--rest) - var(--wallet) - var(--slip)), 11.5rem);
+  --side: 14px;
+  padding: 12px var(--side);
   border: 1px solid var(--line);
   border-radius: 18px;
   background: linear-gradient(180deg, rgba(20, 48, 82, 0.55), rgba(10, 26, 48, 0.55));
@@ -407,44 +410,112 @@ input::placeholder {
   animation: rise 0.6s var(--out) both;
 }
 
-.quote-chart {
-  margin-bottom: 8px;
+.quote:has(.quote-gets) {
+  --wallet: 1.5rem;
 }
 
-.quote-current {
-  margin-bottom: 5px;
-  font-size: 0.75rem;
+.quote:has(.quote-slip) {
+  --slip: 2.3rem;
+}
+
+/* The rate over time. Its size never depends on the answer, so nothing under it moves when the rates come late or not at all. */
+.quote-chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
+}
+
+.rate-ranges {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 1.75rem;
+  margin: 0 0 12px -7px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  transition: opacity 0.15s;
+}
+
+.rate-ranges span {
+  padding: 0 10px;
+}
+
+/* The day under the finger is written where these stand. */
+.picking .rate-ranges {
+  opacity: 0;
+}
+
+.rate-ranges button {
+  position: relative;
+  min-height: 1.75rem;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  font-size: inherit;
+  white-space: nowrap;
+  color: inherit;
+}
+
+/* As much room for a thumb as a big button has. */
+.rate-ranges button::after {
+  content: "";
+  position: absolute;
+  inset: -11px 0 -7px;
+}
+
+.rate-ranges button:hover {
+  color: var(--text);
+}
+
+.rate-ranges button[aria-pressed="true"] {
+  background: rgba(0, 196, 255, 0.12);
   color: var(--live);
 }
 
-.quote-chart-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: stretch;
-  gap: 3px 8px;
+.rate-plot {
+  position: relative;
+  height: var(--plot);
+  cursor: crosshair;
+  touch-action: pan-y; /* Sideways is the graph's, up and down the page's. Exactly this word makes Safari keep to the first direction. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-.quote-chart-svg {
-  display: block;
+/* The finger needn't hit the line, nor stay between the outer ones. */
+.rate-plot::after {
+  content: "";
+  position: absolute;
+  inset: -4px -14px -26px;
+}
+
+.rate-rule {
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 1px dashed rgba(157, 187, 216, 0.22);
+}
+
+.rate-rule:nth-of-type(2) {
+  top: 50%;
+}
+
+.rate-rule:nth-of-type(3) {
+  top: 100%;
+}
+
+.rate-plot svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 76px;
+  height: 100%;
   overflow: visible;
 }
 
-.quote-gridline {
-  stroke: rgba(157, 187, 216, 0.2);
-  stroke-width: 1;
-  stroke-dasharray: 3 4;
-  vector-effect: non-scaling-stroke;
-}
-
-.quote-axis-line {
-  stroke: rgba(157, 187, 216, 0.26);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.quote-chart-line {
+.rate-plot path {
   fill: none;
   stroke: var(--live);
   stroke-width: 2;
@@ -453,118 +524,261 @@ input::placeholder {
   vector-effect: non-scaling-stroke;
 }
 
-.quote-chart-halo {
-  fill: var(--live);
-  fill-opacity: 0.24;
+/* --x and --y are where the picked day stands, in percent. The line is drawn twice, and from there on only the grey one shows. */
+.rate-line {
+  clip-path: inset(-8px calc((100 - var(--x)) * 1%) -8px -8px);
+  will-change: transform; /* A layer of its own, so a finger moves the cut and nothing is painted again. */
+  animation: rate-drawn 0.8s var(--out);
 }
 
-.quote-chart-dot {
-  fill: var(--live);
-  stroke: var(--ground);
-  stroke-width: 1.5;
+@keyframes rate-drawn {
+  from {
+    clip-path: inset(-8px 100% -8px -8px);
+  }
 }
 
-.quote-chart-axis {
+.rate-after {
+  visibility: hidden;
+}
+
+.picking .rate-after {
+  visibility: visible;
+}
+
+.rate-after path {
+  stroke: #45607f;
+}
+
+.rate-needle {
+  position: absolute;
+  left: calc(var(--x) * 1%);
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid rgba(157, 187, 216, 0.28);
+}
+
+.picking .rate-needle {
+  top: -6px;
+  border-left: 1px dashed rgba(157, 187, 216, 0.75);
+}
+
+.rate-dot {
+  position: absolute;
+  left: calc(var(--x) * 1%);
+  top: calc(var(--y) * 1%);
+  width: 10px;
+  height: 10px;
+  margin: -5px;
+  border-radius: 50%;
+  background: var(--live);
+  box-shadow: 0 0 0 6px rgba(0, 196, 255, 0.2);
+  animation: rate-lit 0.3s var(--ease) 0.5s backwards;
+}
+
+@keyframes rate-lit {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Paper, as he is. It slides under the finger's place, so at both ends it stays on the card. */
+.call-panel .rate-pill {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: calc(var(--x) * 1%);
+  z-index: 1;
+  translate: calc(var(--x) * -1%) var(--lower, 0);
+  padding: 4px 11px;
+  border-radius: 99px;
+  background: #f2f5f8;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: #3b516b;
+  pointer-events: none; /* Or it would catch a mouse on its way up to "1 year". */
+}
+
+.rate-pill strong {
+  margin-right: 5px;
+  font-weight: 650;
+  color: #0a1a30;
+}
+
+/* For the keyboard and for screen readers. A finger and the mouse have the whole graph. */
+.rate-plot input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rate-plot:has(input:focus-visible) {
+  border-radius: 4px;
+  outline: 2px solid var(--live);
+  outline-offset: 5px;
+}
+
+.rate-axis {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-width: 3.4rem;
-  text-align: right;
+  min-width: 1.7rem;
+  height: calc(var(--plot) + 1em);
+  margin: -0.5em 0;
+  padding: 0;
+  list-style: none;
   font-family: var(--mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   line-height: 1;
+  text-align: right;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
-.quote-chart-dates {
+.rate-dates {
   display: flex;
   justify-content: space-between;
-  grid-column: 1;
-  padding-right: 1.4%;
+  min-height: 1rem;
+  margin-top: 8px !important;
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
   color: var(--muted);
 }
 
-.quote-rate-block {
-  margin-bottom: 10px;
+.rate-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 0 1rem;
+  font-size: 0.85rem;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--muted);
+  pointer-events: none; /* It lies over the buttons as well. */
 }
 
-.quote-rate-row {
+/* The year is on its way. The month stands there meanwhile. */
+.coming :is(.rate-line, .rate-dot, .rate-axis, .rate-dates) {
+  opacity: 0.35;
+}
+
+.quote-rate {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
+  gap: 2px 10px;
+  margin-top: 8px;
 }
 
 .quote-rate-line {
-  font-size: 1.05rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: 1.8rem;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  color: var(--muted);
+}
+
+.quote-rate-line strong {
+  font-weight: 650;
   color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
-.quote-source-badge {
-  display: inline-flex;
+.quote-lock {
+  display: flex;
   align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: 0.64rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.quote-badge-last {
-  border: 1px solid rgba(224, 161, 90, 0.55);
-  background: rgba(224, 161, 90, 0.12);
-  color: var(--stopped);
-}
-
-.quote-badge-lock {
-  border: 1px solid var(--line-strong);
-  background: rgba(0, 196, 255, 0.1);
+  gap: 5px;
+  padding: 3px 10px 3px 7px;
+  border-radius: 99px;
+  background: rgba(0, 196, 255, 0.12);
+  font-size: 0.8rem;
+  font-weight: 500;
   color: var(--live);
 }
 
-.quote .quote-desk {
-  margin-top: 2px;
-  font-size: 0.75rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.quote-lock svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
 
-.quote .quote-source-note {
-  margin-top: 4px;
-  font-size: 0.73rem;
-  line-height: 1.3;
+/* The shackle comes down once. */
+.quote-lock path {
+  animation: lock 0.35s cubic-bezier(0.3, 1.7, 0.5, 1) 0.5s backwards;
+}
+
+@keyframes lock {
+  from {
+    transform: translateY(-4px);
+  }
+}
+
+.quote .quote-note {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  line-height: 1.35;
   color: var(--muted);
+}
+
+.quote-note a {
+  color: inherit;
+  text-underline-offset: 2px;
 }
 
 .quote-stack {
-  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  margin-top: 10px;
 }
 
 .quote-box {
+  position: relative;
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
 }
 
+/* The whole box can be tapped. It lies over what stands in it, and changes none of that. */
+.quote-change {
+  position: absolute;
+  inset: -1px;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+}
+
+.quote-pen {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--button);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
 .quote-box-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
   margin-bottom: 2px;
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   color: var(--muted);
+}
+
+.quote-box-beside {
+  margin-left: auto;
 }
 
 .quote-box-row {
@@ -577,12 +791,11 @@ input::placeholder {
 .quote-box-amount {
   min-width: 0;
   overflow-wrap: break-word;
-  font-size: clamp(1.35rem, 1.9vw, 1.7rem);
+  font-size: 1.5rem;
   line-height: 1.1;
   font-weight: 600;
   letter-spacing: -0.03em;
   color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
 .quote-expired .quote-box-amount {
@@ -598,16 +811,20 @@ input::placeholder {
   color: var(--live);
 }
 
+/* In the second box's place, so it stands on the seam however tall the two are, and on no figure. */
+.quote-box:last-child,
 .quote-swap-icon {
-  position: absolute;
-  left: 50%;
-  top: 50%;
+  grid-area: 2 / 1;
+}
+
+.quote-swap-icon {
   z-index: 1;
   display: grid;
   place-items: center;
+  place-self: start center;
   width: 26px;
   height: 26px;
-  transform: translate(-50%, -50%);
+  margin-top: -16px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--panel-raised);
@@ -629,8 +846,8 @@ input::placeholder {
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 1.25rem;
+  height: 1.25rem;
   border-radius: 50%;
   background: rgba(0, 196, 255, 0.18);
   border: 1px solid rgba(0, 196, 255, 0.45);
@@ -640,9 +857,9 @@ input::placeholder {
   color: var(--text);
 }
 
-.quote-gets {
-  margin-top: 6px !important;
-  font-size: 0.8rem;
+.quote .quote-gets {
+  margin-top: 7px;
+  font-size: 0.82rem;
   line-height: 1.3;
   color: var(--muted);
 }
@@ -654,47 +871,36 @@ input::placeholder {
   color: var(--live);
 }
 
-/* Split fee and arrival panel, matching the reference card layout. */
-.quote-meta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  margin-top: 8px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(10, 26, 48, 0.72);
-  overflow: hidden;
-}
-
-.quote-meta-cell {
+.quote-facts {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 8px 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 14px;
+  margin: 10px 2px 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
 }
 
-.quote-meta-cell + .quote-meta-cell {
-  border-left: 1px solid var(--line);
+.quote-facts div {
+  display: flex;
+  gap: 0.45em;
 }
 
-.quote-meta-label {
-  font-size: 0.72rem;
+.quote-facts dt {
   color: var(--muted);
 }
 
-.quote-meta-value {
-  font-size: 0.92rem;
+.quote-facts dd {
+  margin: 0;
   font-weight: 600;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The choice he made so they don't have to: one way, and why, in a line. */
-.quote-way {
+.quote .quote-way {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin-top: 10px !important;
+  margin-top: 8px;
   font-size: 0.88rem;
   line-height: 1.4;
   color: var(--muted);
@@ -723,9 +929,9 @@ input::placeholder {
 }
 
 /* He says what looks wrong. This keeps it in sight until the yes. */
-.quote-slip {
+.quote .quote-slip {
   width: fit-content;
-  margin-top: 10px !important;
+  margin-top: 10px;
   padding: 3px 11px;
   border: 1px solid rgba(224, 161, 90, 0.5);
   border-radius: 999px;
@@ -743,42 +949,40 @@ input::placeholder {
   }
 }
 
-.quote-word {
+/* Where the price stands, along the lower edge of the card. */
+.quote:has(.quote-word) {
+  padding-bottom: 0;
+}
+
+.quote .quote-word {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: fit-content;
-  margin-top: 12px !important;
-  font-size: 1.05rem;
+  gap: 9px;
+  margin: 12px calc(-1 * var(--side)) 0;
+  padding: 9px var(--side);
+  border-top: 1px solid rgba(0, 196, 255, 0.3);
+  border-radius: 0 0 17px 17px;
+  background: rgba(0, 196, 255, 0.1);
+  font-size: 1.02rem;
+  font-weight: 500;
   color: var(--live);
   animation: rise 0.5s var(--out) both;
 }
 
-.quote-ready .quote-word {
-  flex-wrap: wrap;
-  padding: 7px 14px;
-  border: 1px solid rgba(0, 196, 255, 0.4);
-  border-radius: 999px;
-  background: rgba(0, 196, 255, 0.08);
-  font-weight: 500;
-}
-
 .quote-ready .quote-word::before {
   content: "";
+  flex: none;
   width: 8px;
   height: 8px;
+  margin: 0 2px;
   border-radius: 50%;
   background: var(--live);
   animation: live-dot 1.2s ease-in-out infinite;
 }
 
-.quote-sent .quote-word {
-  color: var(--live);
-  font-weight: 600;
-}
-
-.quote-expired .quote-word,
-.quote-held .quote-word {
+:is(.quote-expired, .quote-held) .quote-word {
+  border-color: rgba(224, 161, 90, 0.4);
+  background: rgba(224, 161, 90, 0.1);
   color: var(--stopped);
 }
 
@@ -808,9 +1012,301 @@ input::placeholder {
   }
 }
 
+/* The card in a short window. */
+
+@media (min-width: 900px) and (max-height: 820px) {
+  .quote {
+    --rest: 40.75rem;
+    padding-top: 10px;
+  }
+
+  .rate-ranges {
+    margin-bottom: 8px;
+  }
+
+  .quote-box {
+    padding-block: 6px 7px;
+  }
+
+  .quote-box-label {
+    margin-bottom: 0;
+  }
+
+  .quote-box-amount {
+    font-size: 1.4rem;
+  }
+
+  .quote .quote-word {
+    margin-top: 9px;
+    padding-block: 7px;
+  }
+}
+
+@media (min-width: 900px) and (max-height: 700px) {
+  .quote {
+    --rest: 33.9rem;
+  }
+
+  .quote .quote-way,
+  .quote-ready .quote-word { /* The first of the buttons under his words says the same. */
+    display: none;
+  }
+
+  .quote-ready:has(.quote-word) {
+    padding-bottom: 9px;
+  }
+}
+
+/* The card on tablets and phones. */
+
+@media (max-width: 899px) {
+  .quote {
+    --rest: 36.2rem;
+    --side: 12px;
+    padding-top: 10px;
+    border-radius: 16px;
+  }
+
+  .rate-ranges {
+    margin-bottom: 10px;
+  }
+
+  .quote-rate-line {
+    font-size: min(1.65rem, 6.1vw); /* With the lock beside it, also in Safari's wider letters. */
+  }
+
+  .quote-box {
+    padding: 6px 12px 7px;
+  }
+
+  .quote-box-label {
+    margin-bottom: 0;
+  }
+
+  .quote-box-amount {
+    font-size: 1.3rem;
+  }
+
+  .quote .quote-word {
+    margin-top: 10px;
+    padding-block: 7px;
+    border-radius: 0 0 15px 15px;
+  }
+
+  /* A slip he caught matters more, just then, than how he picked the way. */
+  .quote-why,
+  .quote:has(.quote-slip) .quote-way {
+    display: none;
+  }
+}
+
+/* Once it has gone, there's the wallet to show again. A smaller phone never does, and keeps the graph. */
+@media (min-width: 900px), (min-height: 741px) {
+  .quote-sent .quote-chart {
+    display: none;
+  }
+}
+
+/* An iPhone, with Safari's bars. The first of the buttons under his words says the same as the line that goes, and the graph has its room. */
+@media (max-width: 899px) and (max-height: 740px) {
+  .quote {
+    --rest: 31.6rem;
+  }
+
+  .quote .quote-way,
+  .quote-ready .quote-word {
+    display: none;
+  }
+
+  .quote-ready:has(.quote-word) {
+    padding-bottom: 9px;
+  }
+}
+
+/* No room for the word: the lock says it, and screen readers still hear it. */
+@media (max-width: 359px), (min-width: 500px) and (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
+  .quote-lock {
+    gap: 0;
+    padding-inline: 7px;
+    font-size: 0;
+  }
+}
+
+/* A phone's page, enlarged to one and a half or twice the size. */
+@media (max-width: 300px) {
+  .quote-swap-icon {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .quote-facts {
+    column-gap: 6px;
+    font-size: 0.83rem;
+  }
+
+  .quote-rate-line {
+    font-size: 7vw;
+  }
+
+  .quote .quote-note {
+    font-size: 0.72rem;
+  }
+
+  .quote-coin .quote-note {
+    min-height: 2.7em; /* Two lines, whatever it says. */
+  }
+}
+
+/* "Both are on your screen," he says of the ID, so its card is. The graph has its size once he knows who calls. */
+@media (max-height: 740px) {
+  .caller-card ~ .quote {
+    --slip: 2.6rem;
+    --least: 3rem;
+  }
+}
+
+/* A small phone. */
+@media (max-width: 899px) and (max-height: 600px) {
+  .quote {
+    --rest: 29.8rem;
+    padding-top: 6px;
+  }
+
+  .quote:has(.quote-gets) {
+    --least: 4.25rem;
+  }
+
+  .rate-ranges {
+    margin-bottom: 7px;
+  }
+
+  .rate-dates {
+    margin-top: 6px !important;
+  }
+
+  .quote-rate {
+    margin-top: 4px;
+  }
+
+  .quote-stack {
+    gap: 5px;
+    margin-top: 7px;
+  }
+
+  .quote-box {
+    padding-block: 4px 5px;
+  }
+
+  .quote-facts {
+    margin-top: 7px;
+  }
+
+  .quote .quote-gets {
+    margin-top: 4px;
+  }
+}
+
+/* "26,012.40 VND" leaves room for the lock beside it. */
+@media (max-width: 899px) {
+  .quote-rate-long {
+    font-size: clamp(1.15rem, 5.2vw, 1.5rem);
+  }
+}
+
+/* A phone on its side: the rate on the left, the money on the right. Narrower, it is upright and its keyboard is open. */
+@media (min-width: 500px) and (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
+  .quote {
+    --plot: 3.6rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(6, auto);
+    column-gap: 16px;
+  }
+
+  .quote-chart {
+    grid-area: 1 / 1 / 4 / 2;
+  }
+
+  .quote-rate {
+    display: contents; /* The lock goes to the end of the source's line, where there's room for it beside any rate. */
+  }
+
+  .quote-rate-line {
+    grid-area: 4 / 1 / 6 / 2;
+    align-self: center;
+    font-size: 1rem;
+  }
+
+  .quote-lock {
+    grid-area: 6 / 2 / 7 / 3;
+    justify-self: end;
+  }
+
+  .quote-stack {
+    grid-area: 1 / 2;
+    margin-top: 2px;
+  }
+
+  .quote .quote-gets {
+    grid-area: 2 / 2;
+  }
+
+  .quote-facts {
+    grid-area: 3 / 2 / 6 / 3;
+    align-content: start;
+    font-size: 0.82rem;
+  }
+
+  .quote .quote-note {
+    grid-area: 6 / 1 / 7 / 3;
+  }
+
+  .quote .quote-slip,
+  .quote .quote-word {
+    grid-column: 1 / -1;
+  }
+
+  .rate-ranges {
+    margin-bottom: 5px;
+  }
+
+  .rate-ranges button {
+    padding-inline: 7px;
+  }
+
+  .quote-box {
+    padding-block: 2px 3px;
+  }
+
+  .quote-box-amount {
+    font-size: 1.2rem;
+  }
+
+  .quote-box:first-child .quote-box-beside, /* It would take a second line, and the fee stands right under it. */
+  .quote-swap-icon {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .rate-line path {
+    stroke: CanvasText;
+  }
+
+  .rate-after path {
+    stroke: GrayText;
+  }
+
+  .rate-dot,
+  .rate-pill,
+  .rate-ranges button[aria-pressed="true"] {
+    border: 1px solid CanvasText;
+  }
+}
+
 .captions {
-  flex: 1 0 auto;
-  min-height: 6.4rem;
+  min-height: var(--words);
 }
 
 /* When the start of a long answer has scrolled out of its box, it fades out instead of being cut. */
@@ -894,9 +1390,18 @@ input::placeholder {
   color: var(--stopped);
 }
 
+/* What he says, over what answers it. */
 .call-dock {
+  --words: 6.4rem;
+  flex: 1 0 auto;
   display: grid;
+  grid-template-rows: minmax(var(--words), 1fr);
+  align-content: start;
   gap: 10px;
+}
+
+.quote ~ .call-dock {
+  --words: 5rem;
 }
 
 .suggest button {
@@ -1544,10 +2049,30 @@ select {
 /* ---------- Short windows ---------- */
 
 @media (min-width: 900px) and (max-height: 960px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 4.5rem; /* Three lines. */
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .captions,
+  .suggest {
+    grid-column: 1 / -1;
+  }
+
+  .end {
+    min-height: 44px;
+    padding-inline: 22px;
+    font-size: 1rem;
+  }
+
+  .quote:not(.quote-sent) ~ .decided-allowed .decided-why {
+    display: none;
+  }
+
   .captions {
-    flex: 1 1 5rem;
     height: 0; /* As on a phone: a long answer scrolls in its box and the buttons stay on the screen. */
-    min-height: 5rem;
+    min-height: 100%;
     overflow-y: auto;
   }
 
@@ -1591,36 +2116,17 @@ select {
     height: 52px;
   }
 
-  .quote-chart-svg {
-    height: 58px;
-  }
-
-  .quote-box-amount {
-    font-size: 1.35rem;
-  }
-
-  .quote {
-    padding: 10px 12px;
-  }
-
-  .quote-way {
-    margin-top: 8px !important;
-  }
-
-  .quote-word {
-    margin-top: 6px !important;
-  }
-
-  .captions {
-    min-height: 5rem;
-  }
-
   .caption-text {
     font-size: 1.1rem;
   }
 
-  .end {
-    min-height: 44px;
+  /* In the margin, where it takes no room. */
+  .call-panel .simulated {
+    position: absolute;
+    right: 26px;
+    bottom: 3px;
+    font-size: 0.7rem;
+    line-height: 1;
   }
 
   .rule-list {
@@ -1631,9 +2137,8 @@ select {
 
 @media (min-width: 900px) and (max-height: 700px) {
   .steps,
-  .quote:not(.quote-coin) .quote-gets,
-  .simulated,
-  .decided-none {
+  .decided-none,
+  .quote:not(.quote-sent) ~ .decided-allowed { /* The card itself shows what our code allowed. */
     display: none;
   }
 
@@ -1643,18 +2148,6 @@ select {
 
   .wave {
     height: 36px;
-  }
-
-  .call-dock {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .suggest {
-    grid-column: 1 / -1;
-  }
-
-  .end {
-    padding-inline: 22px;
   }
 }
 
@@ -1692,7 +2185,7 @@ select {
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 22px 22px 0 0;
-    padding: 16px var(--phone-pad) max(14px, env(safe-area-inset-bottom));
+    padding: 16px var(--phone-pad) 0;
     gap: 8px;
     background: #071426;
     flex: 1 1 auto;
@@ -1701,6 +2194,7 @@ select {
   /* The scene above, the call below, all of it on one screen. A quote or a notice makes it longer. */
   .hero.in-call {
     --scene: clamp(96px, calc(100dvh - 600px), 46dvh);
+    overflow: clip; /* Hidden, it would scroll by itself, and .call-dock couldn't stay in sight. */
     display: flex;
     flex-direction: column;
     min-height: 100dvh; /* WebKit doesn't take min-content here, and cut the end off. */
@@ -1758,96 +2252,50 @@ select {
     font-size: 0.92rem;
   }
 
-  .quote {
-    padding: 9px 10px;
-    border-radius: 14px;
+  /* It keeps to the end of the window while the card above it is scrolled, so his last sentence is always in sight. A phone's
+     keyboard comes up right under it. */
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 4.4rem;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px; /* A thumb that means Send mustn't end the call. */
+    margin: 0 calc(-1 * var(--phone-pad));
+    padding: 0 var(--phone-pad) max(12px, env(safe-area-inset-bottom));
+    background: #071426;
   }
 
-  .quote-chart-svg {
-    height: 54px;
+  /* Where the card runs on under it, it fades. At rest this is the gap between the two. */
+  .call-dock::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: 8px;
+    background: linear-gradient(transparent, #071426);
+    pointer-events: none;
   }
 
-  .quote-chart {
-    margin-bottom: 5px;
+  /* What the keyboard reaches stops above it. */
+  .quote :is(a, button, input) {
+    scroll-margin-bottom: 12rem;
   }
 
-  .quote-rate-block {
-    margin-bottom: 6px;
+  .captions,
+  .suggest {
+    grid-column: 1 / -1;
   }
 
-  .quote-rate-line {
-    font-size: 0.94rem;
-  }
-
-  .quote-box {
-    padding: 6px 10px;
-  }
-
-  .quote-box-amount {
-    font-size: 1.2rem;
-  }
-
-  .quote-meta {
-    margin-top: 6px;
-  }
-
-  .quote-meta-cell {
-    padding: 5px 9px;
-  }
-
-  .quote-meta-value {
-    font-size: 0.84rem;
-  }
-
-  .quote-who {
-    width: 18px;
-    height: 18px;
-    font-size: 0.55rem;
-  }
-
-  .quote-way {
-    margin-top: 3px !important;
-    font-size: 0.8rem;
-  }
-
-  .quote-way svg {
-    width: 15px;
-    height: 15px;
-  }
-
-  .quote-why {
-    display: none;
-  }
-
-  /* A slip he caught matters more, just then, than how he picked the way. */
-  .quote:has(.quote-slip) .quote-way {
-    display: none;
-  }
-
-  .quote-slip {
-    margin-top: 5px !important;
-    padding: 2px 10px;
-    font-size: 0.82rem;
-  }
-
-  .quote-ready .quote-word {
-    margin-top: 6px !important;
-    padding: 3px 11px;
-  }
-
-  .quote:not(.quote-coin) .quote-gets {
-    display: none;
-  }
-
-  .quote-word {
-    margin-top: 4px !important;
-    font-size: 0.95rem;
+  .end {
+    min-height: 44px;
+    padding-inline: 18px;
+    font-size: 1rem;
   }
 
   .captions {
-    flex: 1 1 4.4rem;
     height: 0; /* So a long answer scrolls in its box and the buttons stay on the screen. */
-    min-height: 4.4rem;
+    min-height: 100%;
     overflow-y: auto;
   }
 
@@ -2097,6 +2545,45 @@ select {
   }
 }
 
+@media (max-width: 359px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    column-gap: 12px;
+  }
+
+  .text-form :is(input, button) {
+    padding-inline: 9px;
+  }
+
+  .end {
+    padding-inline: 12px;
+    font-size: 0.95rem;
+  }
+}
+
+/* A phone's page, enlarged to one and a half or twice the size, and a laptop's to four times. What stays in sight would leave no room
+   for the rest. */
+@media (max-width: 300px), (max-width: 899px) and (max-height: 300px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    position: static;
+  }
+}
+
+@media (max-width: 300px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* While a price is open, the card itself shows what our code allowed. What it refused or stopped still stands under the card. */
+@media (max-width: 899px) and (max-height: 900px) {
+  .quote:not(.quote-sent) ~ .decided-allowed {
+    display: none;
+  }
+}
+
 @media (max-width: 899px) and (max-height: 740px) {
   /* The name stands above "Simulated" in what little is left over the call. */
   .top:has(+ .in-call) {
@@ -2105,7 +2592,6 @@ select {
 
   .decided-allowed .decided-why, /* So what he says has the room. */
   .steps,
-  .quote-way,
   .decided-none,
   .decided:has(+ .notice) {
     display: none;
@@ -2129,25 +2615,14 @@ select {
     height: 30px;
   }
 
-  .quote-chart-svg {
-    height: 46px;
-  }
-
-  .quote-box-amount {
-    font-size: 1.05rem;
-  }
-
-  .captions {
-    min-height: 3.6rem;
-  }
-
-  .end {
-    min-height: 46px;
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 4.3rem;
   }
 }
 
 /* A phone on its side: the scene stands beside the call, not above it. */
-@media (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
+@media (min-width: 500px) and (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
   .hero.in-call {
     padding: 0 0 0 36%;
   }
@@ -2167,7 +2642,7 @@ select {
     border-radius: 0;
     border-width: 0 0 0 1px;
     gap: 6px;
-    padding: 10px var(--phone-pad);
+    padding: 10px var(--phone-pad) 0;
   }
 
   .call-panel .wave,
@@ -2176,35 +2651,11 @@ select {
     display: none;
   }
 
-  .quote-stack {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .quote-swap-icon {
-    transform: translate(-50%, -50%) rotate(-90deg);
-  }
-
-  .quote-box-row {
-    flex-wrap: wrap;
-    gap: 3px;
-  }
-
-  .quote-word {
-    margin: 0 !important;
-  }
-
-  .call-dock {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px;
-  }
-
-  .suggest {
-    grid-column: 1 / -1;
-  }
-
-  .end {
-    padding-inline: 18px;
-    font-size: 0.95rem;
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 2.9rem;
+    row-gap: 6px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 }
 

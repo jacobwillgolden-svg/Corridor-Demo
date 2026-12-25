@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_mod
@@ -21,7 +23,10 @@ from app.market import (
     FIAT_CODES,
     FX_REFRESH_SECONDS,
     HISTORY_REFRESH_SECONDS,
+    MONTH_DAYS,
     RATE_LIMIT_BACKOFF_SECONDS,
+    RETRY_SECONDS,
+    YEAR_DAYS,
     MarketRates,
 )
 from app.seed import COINS, CORRIDORS, SWAP_FEE_BPS
@@ -320,65 +325,167 @@ def test_quote_uses_real_mid_and_stays_locked_when_anchor_updates():
     assert locked["receive_amount"] == round(1000.0 * first_mid, 2)
 
 
-def test_history_fetched_once_per_day_and_simulated_when_unavailable():
-    monday = _ts(2026, 12, 21, 12, 0)
-    clock = FakeClock(monday)
-    fx_hist_calls = 0
-    coin_hist_calls = 0
-    base_day = date(2026, 11, 22)
+TODAY = date(2026, 12, 21)
+
+
+def _day(back: int) -> str:
+    return (TODAY - timedelta(days=back)).isoformat()
+
+
+def _history_rows(request: httpx.Request, today: date = TODAY) -> list[dict]:
+    """A value a day from the day that was asked for, as each provider writes it."""
+    coin = "coinpaprika" in request.url.host
+    first = date.fromisoformat(request.url.params["start" if coin else "from"])
+    days = [first + timedelta(days=i) for i in range((today - first).days + 1)]
+    if coin:
+        return [{"timestamp": f"{day}T00:00:00Z", "price": 90000.0 + (today - day).days} for day in days]
+    return [{"date": str(day), "base": "USD", "quote": request.url.params["quotes"], "rate": 3.3 + (today - day).days / 1000} for day in days]
+
+
+def _asks_history(request: httpx.Request) -> bool:
+    return "from" in request.url.params or request.url.path.endswith("/historical")
+
+
+def test_one_request_brings_a_year_of_days_and_the_month_is_its_end():
+    clock = FakeClock(_ts(2026, 12, 21))
+    asked = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal fx_hist_calls, coin_hist_calls
-        if "frankfurter.dev" in request.url.host:
-            if "from=" in str(request.url):
-                fx_hist_calls += 1
-                rows = [
-                    {"date": (base_day + timedelta(days=i)).isoformat(), "base": "USD", "quote": "ILS", "rate": round(3.30 + i * 0.001, 4)}
-                    for i in range(30)
-                ]
-                return httpx.Response(200, json=rows)
-            return httpx.Response(200, json=_fx_payload("2026-12-21", {"ILS": 3.329}))
-        if "coinpaprika.com" in request.url.host:
-            if request.url.path == "/v1/tickers/btc-bitcoin/historical":
-                coin_hist_calls += 1
-                rows = [{"timestamp": (base_day + timedelta(days=i)).isoformat() + "T00:00:00Z",
-                         "price": 90000.0 + i * 100} for i in range(30)]
-                return httpx.Response(200, json=rows)
-            return httpx.Response(200, json=_coin_payload(monday, {"BTC": 92950.0}))
-        raise AssertionError(f"Unexpected request: {request.url}")
+        if not _asks_history(request):
+            coin = "coinpaprika" in request.url.host
+            return httpx.Response(200, json=_coin_payload(clock.now()) if coin else _fx_payload())
+        asked.append(request.url.params["start"] if "start" in request.url.params else request.url.params["from"])
+        return httpx.Response(200, json=_history_rows(request))
 
-    market = MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True)
-    ticker = Ticker(clock=clock, seed=DEFAULT_SEED, market=market)
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    for code, provider in (("ILS", "frankfurter"), ("BTC", "coinpaprika")):
+        month, year = ticker.rate_detail(code), ticker.rate_detail(code, year=True)
+        assert asked == ["2025-12-22"], "CoinPaprika refuses a start that is a year ago"
+        assert (month["series_source"], month["series_provider"]) == ("live", provider)
+        assert month["series"][0]["date"] == _day(MONTH_DAYS) and month["series"][-1]["date"] == _day(0)
+        assert year["series"][0]["date"] == _day(YEAR_DAYS) and year["series"][-len(month["series"]):] == month["series"]
+        assert month["history_days"] == year["history_days"] == YEAR_DAYS
+        asked.clear()
 
-    ils1 = ticker.rate_detail("ILS")
-    ils2 = ticker.rate_detail("ILS")
-    assert fx_hist_calls == 1
-    assert ils1["series_source"] == "live"
-    assert ils1["series_provider"] == "frankfurter"
-    assert len(ils1["series"]) == 30
-    assert ils2["series"] == ils1["series"]
-
-    btc1 = ticker.rate_detail("BTC")
-    assert coin_hist_calls == 1
-    assert btc1["series_source"] == "live"
-    assert btc1["series_provider"] == "coinpaprika"
-    assert len(btc1["series"]) == 30
-    assert btc1["series"][0]["rate"] == 90000.0
-
-    # Next day allows refresh.
-    clock.advance(HISTORY_REFRESH_SECONDS + 1)
+    clock.advance(HISTORY_REFRESH_SECONDS - 1)
     ticker.rate_detail("ILS")
-    assert fx_hist_calls == 2
+    assert not asked
+    clock.advance(1)
+    ticker.rate_detail("ILS")
+    assert len(asked) == 1
 
-    # When disabled, simulated history is deterministic and clearly labelled.
-    offline = MarketRates(clock=clock, enabled=False)
-    off_ticker = Ticker(clock=clock, seed=DEFAULT_SEED, market=offline)
-    sim1 = off_ticker.rate_detail("EUR")
-    sim2 = off_ticker.rate_detail("EUR")
-    assert sim1["series_source"] == "simulated"
-    assert sim1["series_provider"] == "simulator"
-    assert len(sim1["series"]) == 30
-    assert sim1["series"] == sim2["series"]
+
+def test_a_plan_without_the_year_still_gives_the_month():
+    clock = FakeClock(_ts(2026, 12, 21))
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not _asks_history(request):
+            return httpx.Response(200, json=_coin_payload(clock.now()))
+        asked.append(request.url.params["start"])
+        if asked[-1] < _day(MONTH_DAYS):
+            return httpx.Response(402, json={"error": "too far back"})
+        return httpx.Response(200, json=_history_rows(request))
+
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    for year in (False, True, False):
+        item = ticker.rate_detail("ETH", year=year)
+        assert item["series_source"] == "live" and item["history_days"] == MONTH_DAYS
+        assert len(item["series"]) == MONTH_DAYS + 1
+    assert asked == [_day(YEAR_DAYS), _day(MONTH_DAYS)]
+    clock.advance(RETRY_SECONDS + 1)
+    ticker.rate_detail("ETH")
+    assert len(asked) == 2, "a refusal isn't asked about again so soon"
+
+
+@pytest.mark.parametrize("missed, tries, after", [
+    (["slow"], 1, RETRY_SECONDS),
+    (["half"], 1, RETRY_SECONDS),
+    ([503], 1, RETRY_SECONDS),
+    ([402, "slow"], 2, 2 * RETRY_SECONDS),  # The year is refused, and the month didn't come.
+])
+def test_history_that_didnt_come_is_asked_for_again_soon(missed, tries, after):
+    clock = FakeClock(_ts(2026, 12, 21))
+    down = True
+    asked = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        if not _asks_history(request):
+            return httpx.Response(200, json=_fx_payload())
+        asked += 1
+        answer = missed[(asked - 1) % len(missed)] if down else 200
+        if answer == "slow":
+            raise httpx.ReadTimeout("slow", request=request)
+        if answer == "half":
+            return httpx.Response(200, content=b'[{"date": "2026-12-')
+        return httpx.Response(answer, json=_history_rows(request))
+
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    for _ in range(2):
+        assert ticker.rate_detail("ILS")["series_source"] == "simulated"
+    assert asked == tries, "nobody waits twice for it"
+    down = False
+    clock.advance(after - 1)
+    assert ticker.rate_detail("ILS")["series_source"] == "simulated"
+    clock.advance(1)
+    assert ticker.rate_detail("ILS")["series_source"] == "live"
+    assert asked == tries + 1
+
+
+def test_a_renewal_that_fails_leaves_the_real_days():
+    clock = FakeClock(_ts(2026, 12, 21))
+    down = False
+    asked = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        if not _asks_history(request):
+            return httpx.Response(200, json=_coin_payload(clock.now()))
+        asked += 1
+        return httpx.Response(503) if down else httpx.Response(200, json=_history_rows(request))
+
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    real = ticker.rate_detail("BTC", year=True)["series"]
+    down = True
+    clock.advance(HISTORY_REFRESH_SECONDS)
+    later = ticker.rate_detail("BTC", year=True)
+    assert (later["series"], later["series_source"], asked) == (real, "live", 2)
+    clock.advance(RETRY_SECONDS)
+    ticker.rate_detail("BTC")
+    assert asked == 3
+
+
+def test_the_second_to_ask_hears_that_the_real_history_is_coming():
+    clock = FakeClock(_ts(2026, 12, 21))
+    began, go = threading.Event(), threading.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not _asks_history(request):
+            return httpx.Response(200, json=_coin_payload(clock.now()))
+        began.set()
+        assert go.wait(5)
+        return httpx.Response(200, json=_history_rows(request))
+
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(ticker.rate_detail, "BTC")
+        assert began.wait(5)
+        second = ticker.rate_detail("BTC")  # Without waiting: it would take a place on the server for as long.
+        go.set()
+        assert first.result(5)["series_source"] == "live"
+    assert second["series_source"] == "simulated" and second["history_coming"]
+    assert ticker.rate_detail("BTC")["series_source"] == "live"
+    assert not Ticker(clock=clock, market=MarketRates(clock=clock, enabled=False)).rate_detail("BTC")["history_coming"]
+
+
+def test_made_up_history_is_a_month_the_same_all_day_and_never_a_year():
+    clock = FakeClock(_ts(2026, 12, 21))
+    ticker = Ticker(clock=clock, seed=DEFAULT_SEED, market=MarketRates(clock=clock, enabled=False))
+    month = ticker.rate_detail("EUR")
+    assert (month["series_source"], month["series_provider"], month["history_days"]) == ("simulated", "simulator", 0)
+    assert [point["date"] for point in month["series"]] == [_day(back) for back in range(MONTH_DAYS, -1, -1)]
+    assert ticker.rate_detail("EUR", year=True)["series"] == month["series"] == Ticker(clock=clock).rate_detail("EUR")["series"]
 
 
 def test_rate_endpoint_shape_and_allowlist(monkeypatch):
@@ -412,6 +519,9 @@ def test_rate_endpoint_shape_and_allowlist(monkeypatch):
     assert body["desk_buy"] < body["mid"] < body["desk_sell"]
     assert body["series_source"] == "live"
     assert len(body["series"]) == 30
+    assert body["history_days"] == 29
+    for days in ("365", "30", "0", "-1", "9999999", "x"):
+        assert client.get(f"/api/rates/ILS?days={days}").json()["series"] == body["series"]
 
     bad = client.get("/api/rates/notacurrency")
     assert bad.status_code == 404
@@ -441,6 +551,17 @@ def test_coin_swap_locks_both_market_prices_and_shows_expiry():
     assert not policy.get_quote(kind="sell_coin", coin="BTC", coin_amount=0.00011).allowed
 
 
+def test_the_page_gets_the_year_only_when_it_asks(monkeypatch):
+    clock = FakeClock(_ts(2026, 12, 21))
+    market = MarketRates(clock=clock, transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json=_history_rows(request) if _asks_history(request) else _coin_payload(clock.now()))), enabled=True)
+    monkeypatch.setattr(main_mod, "get_ticker", lambda: Ticker(clock=clock, market=market))
+    for application in (main_mod.app, main_mod.create_app()):
+        client = TestClient(application)
+        lengths = {days: len(client.get(f"/api/rates/btc?days={days}").json()["series"]) for days in ("", "365", "364", "x")}
+        assert lengths == {"": MONTH_DAYS + 1, "365": YEAR_DAYS + 1, "364": MONTH_DAYS + 1, "x": MONTH_DAYS + 1}
+
+
 def test_keyless_access_denied_simulates_only_missing_series_or_price():
     clock = FakeClock(_ts(2026, 12, 21))
     calls = []
@@ -454,5 +575,5 @@ def test_keyless_access_denied_simulates_only_missing_series_or_price():
     for _ in range(2):
         item = ticker.rate_detail("USDC")
         assert item["source"] == item["series_source"] == "simulated"
-        assert len(item["series"]) == 30
-    assert calls == ["/v1/tickers", "/v1/tickers/usdc-usd-coin/historical"]
+        assert len(item["series"]) == MONTH_DAYS + 1
+    assert calls == ["/v1/tickers"] + 2 * ["/v1/tickers/usdc-usd-coin/historical"], "a year, then a month, and not again"

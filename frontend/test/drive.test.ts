@@ -18,3 +18,10 @@ test("a person still has to look at the account after a quote is taken back", ()
   assert.equal(takenBack(held).needsPerson, true);
   assert.equal(afterTool(takenBack(held), quote("Panama")).state, "held");
 });
+
+test("somebody who asked for a person and then goes on gets a price like any other, once it may be read back", () => {
+  const handedOver = afterTool(NO_TRIP, { name: "hand_off_to_human", result: { allowed: true, needs_person: true } });
+  const readBack = afterTool(afterTool(handedOver, quote("Israel")), { name: "prepare_transfer", result: { allowed: true, to: "Dana Levi" } });
+  assert.deepEqual([readBack.to, readBack.state, readBack.needsPerson], ["Israel", "quoted", false]);
+  assert.equal(afterTool(readBack, { name: "prepare_transfer", result: { allowed: false, needs_person: true } }).state, "held");
+});

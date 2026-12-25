@@ -36,13 +36,14 @@ export type Page = {
   click(what: string): Promise<void>;
   fill(what: string, text: string): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
+  mouse: { move(x: number, y: number): Promise<void> };
 };
 type Browser = { newPage(options: object): Promise<Page & { close(): Promise<void> }>; close(): Promise<void> };
 
 const DAY = "2026-11-30";
-const RATES = {
+export const RATES = {
   code: "PAB", kind: "currency", mid: 1, desk_buy: 0.992, desk_sell: 1.008, source: "live", provider: "frankfurter", as_of: DAY, stale: false,
-  timestamp: `${DAY}T12:00:00Z`, series_source: "live", series_provider: "frankfurter", series_as_of: DAY,
+  timestamp: `${DAY}T12:00:00Z`, series_source: "live", series_provider: "frankfurter", series_as_of: DAY, history_days: 29,
   series: Array.from({ length: 30 }, (_, day) => ({ date: `2026-11-${String(day + 1).padStart(2, "0")}`, rate: 1 + 0.004 * Math.sin(day) })),
 };
 
@@ -70,8 +71,9 @@ async function start() {
     if (losing?.test(path) && (forGood ? times("/") < 2 : times(path) < 2)) return request.socket.destroy();
     for (const [held, until] of waiting) if (held.test(path)) await until;
     if (path.startsWith("/api/")) {
-      response.writeHead(answers.has(path) ? 200 : 404, { "Content-Type": "application/json" });
-      return response.end(JSON.stringify(answers.get(path) ?? {}));
+      const answer = answers.get(request.url ?? "") ?? answers.get(path); // With what is asked for, or for all that is.
+      response.writeHead(answer ? 200 : 404, { "Content-Type": "application/json" });
+      return response.end(JSON.stringify(answer ?? {}));
     }
     const file = path === "/desk.js" ? join(HERE, "desk.js") : join(folder, path === "/" ? "index.html" : path);
     try {
@@ -178,7 +180,13 @@ export const rings = (page: Page) => settles(page, () => ((window as any).desk.l
 
 /** Press the button, and he picks up. `ready` changes what the server says first. */
 export async function startCall(page: Page, ready: Message = {}) {
-  await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+  await settles(page, () => {
+    const button = document.querySelector(".start-row .primary");
+    if (!button) return "there is no button to start a call";
+    // Clicked while it slides in, Playwright would scroll the page and try again, and the call wouldn't begin at the top.
+    const slides = document.getAnimations().filter(({ effect, playState }) => playState === "running" && effect!.getComputedTiming().endTime !== Infinity && (effect as KeyframeEffect).target?.contains(button));
+    return slides.length ? "the button to start a call is still moving" : "";
+  });
   await page.click(".start-row .primary");
   await rings(page);
   await says(page, [{ type: "ready", seconds: 300, quote_seconds: 90, mode: "live", mic: true, closed: "", opens: "2026-12-26T00:00:00Z", ...ready }]);

@@ -17,7 +17,6 @@ export type QuoteView = {
   currency: string;
   fee: number;
   rate: number;
-  deskRate: number;
   rateSource: string;
   rateAsOf: string;
   expiresAt: number | null;
@@ -72,7 +71,6 @@ export function quoteFromTool(event: Record<string, unknown>): QuoteView | null 
     currency: text(result.send_currency) || "USD",
     fee,
     rate,
-    deskRate: number(result.desk_rate) ?? rate,
     rateSource: text(result.rate_source),
     rateAsOf: text(result.rate_as_of),
     expiresAt: number(result.expires_at),

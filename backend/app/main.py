@@ -81,9 +81,10 @@ def ticker() -> Response:
 
 
 @app.get("/api/rates/{code}")
-def rate(code: str) -> Response:
+def rate(code: str, days: str = "") -> Response:
+    """The rate now, with the last month of daily values, or with `days=365` the last year."""
     try:
-        payload = get_ticker().rate_detail(code)
+        payload = get_ticker().rate_detail(code, year=days == "365")
     except KeyError:
         return plain(404)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
@@ -249,8 +250,8 @@ def create_app(live_model=None) -> FastAPI:
         return ticker()
 
     @application.get("/api/rates/{code}")
-    def rate_inner(code: str) -> Response:
-        return rate(code)
+    def rate_inner(code: str, days: str = "") -> Response:
+        return rate(code, days)
 
     @application.websocket("/ws/call")
     async def call_inner(socket: WebSocket) -> None:

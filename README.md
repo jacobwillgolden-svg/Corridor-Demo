@@ -203,9 +203,10 @@ daily counts. Set `GEMINI_API_KEY` as a secret on the host, never in the repo.
 
 ## Credits
 
-Inspired by [The Sovereign Chain](https://thesovereignchain.com/). What the clerk says about coins and networks is
-written in our own words; no text from that site is used. The walkthrough of the five checks is inspired by
-CorgiMix's AttuneDH. Country outlines are from Natural Earth (public domain).
+With thanks to [The Sovereign Chain](https://thesovereignchain.com/), whose work on cross-border payments inspired this
+project. The walkthrough of the five checks is inspired by CorgiMix's AttuneDH. Country outlines are from Natural Earth
+(public domain). Currency rates come from [Frankfurter](https://frankfurter.dev), and coin prices
+are [powered by CoinPaprika](https://coinpaprika.com).
 
 The network that tells speech from other sounds is free software and not ours: its makers and their licence are in
 [speech-LICENSE.txt](frontend/public/listen/speech-LICENSE.txt).

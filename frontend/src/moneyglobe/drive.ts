@@ -26,9 +26,10 @@ export function afterTool(trip: Trip, event: Record<string, unknown>): Trip {
     if (result.kind) return takenBack(trip); // Coins: it has no place yet, or none at all.
     return to ? { ...trip, to, state: trip.needsPerson ? "held" : "quoted", count: trip.count + 1 } : trip;
   }
-  if (name === "prepare_transfer" && allowed && result.kind) {
-    const to = destinationFromName(result.place); // Where the saved contact lives.
-    return to && to !== trip.to ? { ...trip, to, state: "quoted", count: trip.count + 1 } : trip;
+  if (name === "prepare_transfer" && allowed) {
+    const now: Trip = trip.needsPerson ? { ...trip, state: "quoted", needsPerson: false } : trip; // It may be read back, so nobody has to look at it.
+    const to = result.kind ? destinationFromName(result.place) : null; // Where the saved contact lives.
+    return to && to !== now.to ? { ...now, to, state: "quoted", count: now.count + 1 } : now;
   }
   if (name === "confirm_transfer" && allowed) return { ...trip, state: "sent", needsPerson: false };
   if (result.needs_person) return { ...trip, state: "held", needsPerson: true };

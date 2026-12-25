@@ -71,7 +71,7 @@ export function useNear<E extends HTMLElement>(margin = "400px") {
 }
 
 const PHONE = "(max-width: 699px), (max-width: 899px) and (max-height: 500px)";
-const SIDEWAYS = "(max-width: 899px) and (max-height: 500px) and (orientation: landscape)";
+const SIDEWAYS = "(min-width: 500px) and (max-width: 899px) and (max-height: 500px) and (orientation: landscape)";
 
 function useMedia(media: string): boolean {
   return useSyncExternalStore(

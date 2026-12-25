@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { NAME, RECORDED } from "./brand";
 import { CallerCard } from "./call/CallerCard";
 import { HisVoice } from "./call/HisVoice";
@@ -215,11 +216,25 @@ export default function App() {
   }, [heard, micAsked, onCall, said]);
 
   useEffect(() => {
-    // On a phone a long answer scrolls in its box, so what he says now is always in view.
+    // On a phone a long answer scrolls in its box, so what he says now is always in view, also when a keyboard leaves the box less room.
     const box = captionsRef.current;
     if (!box) return;
-    box.scrollTo({ top: box.scrollHeight });
-    box.classList.toggle("clipped", box.scrollTop > 0);
+    const toItsEnd = () => {
+      box.scrollTo({ top: box.scrollHeight });
+      box.classList.toggle("clipped", box.scrollTop > 0);
+    };
+    toItsEnd();
+    let atItsEnd = true; // Somebody who has scrolled back to its start stays there.
+    const look = () => {
+      atItsEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 2;
+    };
+    const room = new ResizeObserver(() => atItsEnd && toItsEnd());
+    box.addEventListener("scroll", look, { passive: true });
+    room.observe(box);
+    return () => {
+      box.removeEventListener("scroll", look);
+      room.disconnect();
+    };
   }, [caption]);
 
   useEffect(() => {
@@ -378,7 +393,10 @@ export default function App() {
             if (name === "prepare_transfer") setReady(readyFromTool(event));
             if (result.allowed && (name === "prepare_transfer" || name === "confirm_transfer")) aYesSends.current = name === "prepare_transfer";
             if (name === "get_quote" && result.allowed) {
-              if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
+              if (!window.matchMedia("(pointer: fine)").matches) {
+                inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
+                setDraft((line) => (line.startsWith("Make it ") ? "" : line)); // Half an amount, cut off by the new price.
+              }
               heroRef.current?.shred();
               if (lastCaller.current) heroRef.current?.say(lastCaller.current);
               const nextQuote = quoteFromTool(event);
@@ -470,12 +488,27 @@ export default function App() {
   }
 
   function sendLine(text: string) {
-    const line = text.trim();
+    // On many phones the key for the cents is a comma: "Make it 1250,50 dollars."
+    const cents = (_: string, make: string, whole: string, rest: string) => `${make}${whole.replace(/[.,]/g, "")}.${rest}`;
+    const line = text.replace(/^(Make it )([\d.,]*\d)[.,](\d\d?)(?!\d)/, cents).trim();
     if (!line || !callRef.current) return;
     callRef.current.sendText(line);
     setDraft("");
     // The suggestion that was pressed is about to go. On a phone, focus would open the keyboard.
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+    else if (inputRef.current?.inputMode === "decimal") inputRef.current.blur(); // A figure is all those keys are for.
+  }
+
+  /** A tap on the amount in the card. What the caller could say stands in the text box, with the figure ready to be typed over. It
+   *  goes to him like any other line: he asks for the new price, and reads it back. */
+  function changeAmount(figure: string) {
+    const box = inputRef.current;
+    if (!box) return;
+    flushSync(() => setDraft(`Make it ${figure} dollars.`));
+    box.inputMode = "decimal"; // On a phone, the keys for a figure. Until the box is left.
+    box.focus();
+    box.setSelectionRange("Make it ".length, "Make it ".length + figure.length);
+    box.scrollLeft = 0; // Chromium shows the end of a line that is too long.
   }
 
   function trySlip(text: string) {
@@ -567,23 +600,23 @@ export default function App() {
             <Steps at={step} />
             <Waveform ref={waveRef} />
             {known ? balances ? <Wallet balances={balances} bank={bank} short={offered} /> : null : <CallerCard small={quote !== null} />}
-            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} /> : null}
-            <div
-              className="captions"
-              role="group"
-              aria-label="What was just said"
-              tabIndex={0} // A long answer scrolls in here, and the keyboard has to reach its start.
-              ref={captionsRef}
-              onScroll={(event) => event.currentTarget.classList.toggle("clipped", event.currentTarget.scrollTop > 0)}
-            >
-              {caption.who ? <p className="caption-who">{caption.who}</p> : null}
-              <p className="caption-text">{caption.text}</p>
-            </div>
-            {/* A sentence at a time, or a screen reader starts his answer over with each one. */}
-            <p className="sr-only" aria-live="polite">{spoken}</p>
+            {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} onAmount={changeAmount} /> : null}
             <LastDecision step={decisions.filter((step) => step.at > closedAt).at(-1)} number={decisions.length} />
             {noticeBox}
             <div className="call-dock">
+              <div
+                className="captions"
+                role="group"
+                aria-label="What was just said"
+                tabIndex={0} // A long answer scrolls in here, and the keyboard has to reach its start.
+                ref={captionsRef}
+                onScroll={(event) => event.currentTarget.classList.toggle("clipped", event.currentTarget.scrollTop > 0)}
+              >
+                {caption.who ? <p className="caption-who">{caption.who}</p> : null}
+                <p className="caption-text">{caption.text}</p>
+              </div>
+              {/* A sentence at a time, or a screen reader starts his answer over with each one. */}
+              <p className="sr-only" aria-live="polite">{spoken}</p>
               <div className="suggest">
                 {toSay.map((item) => (
                   <button key={item.label} type="button" onClick={() => sendLine(item.text)}>
@@ -599,6 +632,7 @@ export default function App() {
                   placeholder={micOn ? "Or type to him" : "Type to him"}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
+                  onBlur={(event) => (event.currentTarget.inputMode = "text")}
                   autoComplete="off"
                   maxLength={400}
                 />
