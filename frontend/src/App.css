@@ -697,13 +697,8 @@ input::placeholder {
   display: none;
 }
 
-.wallet:has(~ .quote) ~ .captions {
-  min-height: 5rem;
-}
-
 .captions {
-  flex: 1 0 auto;
-  min-height: 6.4rem;
+  min-height: var(--words);
 }
 
 /* When the start of a long answer has scrolled out of its box, it fades out instead of being cut. */
@@ -787,9 +782,18 @@ input::placeholder {
   color: var(--stopped);
 }
 
+/* What he says, over what answers it. */
 .call-dock {
+  --words: 6.4rem;
+  flex: 1 0 auto;
   display: grid;
+  grid-template-rows: minmax(var(--words), 1fr);
+  align-content: start;
   gap: 10px;
+}
+
+.quote ~ .call-dock {
+  --words: 5rem;
 }
 
 .suggest button {
@@ -1437,10 +1441,29 @@ select {
 /* ---------- Short windows ---------- */
 
 @media (min-width: 900px) and (max-height: 960px) {
+  .call-dock {
+    --words: 5rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .captions,
+  .suggest {
+    grid-column: 1 / -1;
+  }
+
+  .end {
+    min-height: 44px;
+    padding-inline: 22px;
+    font-size: 1rem;
+  }
+
+  .quote:not(.quote-sent) ~ .decided-allowed .decided-why {
+    display: none;
+  }
+
   .captions {
-    flex: 1 1 5rem;
     height: 0; /* As on a phone: a long answer scrolls in its box and the buttons stay on the screen. */
-    min-height: 5rem;
+    min-height: 100%;
     overflow-y: auto;
   }
 
@@ -1484,16 +1507,17 @@ select {
     height: 52px;
   }
 
-  .captions {
-    min-height: 5rem;
-  }
-
   .caption-text {
     font-size: 1.1rem;
   }
 
-  .end {
-    min-height: 44px;
+  /* In the margin, where it takes no room. */
+  .call-panel .simulated {
+    position: absolute;
+    right: 26px;
+    bottom: 3px;
+    font-size: 0.7rem;
+    line-height: 1;
   }
 
   .rule-list {
@@ -1504,8 +1528,8 @@ select {
 
 @media (min-width: 900px) and (max-height: 700px) {
   .steps,
-  .simulated,
-  .decided-none {
+  .decided-none,
+  .quote:not(.quote-sent) ~ .decided-allowed { /* The card itself shows what our code allowed. */
     display: none;
   }
 
@@ -1515,18 +1539,6 @@ select {
 
   .wave {
     height: 36px;
-  }
-
-  .call-dock {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .suggest {
-    grid-column: 1 / -1;
-  }
-
-  .end {
-    padding-inline: 22px;
   }
 }
 
@@ -1589,7 +1601,7 @@ select {
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 22px 22px 0 0;
-    padding: 16px var(--phone-pad) max(14px, env(safe-area-inset-bottom));
+    padding: 16px var(--phone-pad) 0;
     gap: 8px;
     background: #071426;
     flex: 1 1 auto;
@@ -1598,6 +1610,7 @@ select {
   /* The scene above, the call below, all of it on one screen. A quote or a notice makes it longer. */
   .hero.in-call {
     --scene: clamp(96px, calc(100dvh - 600px), 46dvh);
+    overflow: clip; /* Hidden, it would scroll by itself, and .call-dock couldn't stay in sight. */
     display: flex;
     flex-direction: column;
     min-height: 100dvh; /* WebKit doesn't take min-content here, and cut the end off. */
@@ -1655,10 +1668,35 @@ select {
     font-size: 0.92rem;
   }
 
+  /* It keeps to the end of the window while the card above it is scrolled, so his last sentence is always in sight. A phone's
+     keyboard comes up right under it. */
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 4.4rem;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    margin: 0 calc(-1 * var(--phone-pad));
+    padding: 0 var(--phone-pad) max(12px, env(safe-area-inset-bottom));
+    background: #071426;
+  }
+
+  .captions,
+  .suggest {
+    grid-column: 1 / -1;
+  }
+
+  .end {
+    min-height: 44px;
+    padding-inline: 18px;
+    font-size: 1rem;
+  }
+
   .captions {
-    flex: 1 1 4.4rem;
     height: 0; /* So a long answer scrolls in its box and the buttons stay on the screen. */
-    min-height: 4.4rem;
+    min-height: 100%;
     overflow-y: auto;
   }
 
@@ -1908,6 +1946,22 @@ select {
   }
 }
 
+/* A phone's page, enlarged to one and a half or twice the size. What stays in sight would leave no room for the rest. */
+@media (max-width: 300px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    position: static;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* While a price is open, the card itself shows what our code allowed. What it refused or stopped still stands under the card. */
+@media (max-width: 899px) and (max-height: 900px) {
+  .quote:not(.quote-sent) ~ .decided-allowed {
+    display: none;
+  }
+}
+
 @media (max-width: 899px) and (max-height: 740px) {
   /* The name stands above "Simulated" in what little is left over the call. */
   .top:has(+ .in-call) {
@@ -1939,12 +1993,16 @@ select {
     height: 30px;
   }
 
-  .captions {
-    min-height: 3.6rem;
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 4.3rem;
   }
+}
 
-  .end {
-    min-height: 46px;
+@media (max-width: 899px) and (max-height: 600px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 3.6rem;
   }
 }
 
@@ -1969,7 +2027,7 @@ select {
     border-radius: 0;
     border-width: 0 0 0 1px;
     gap: 6px;
-    padding: 10px var(--phone-pad);
+    padding: 10px var(--phone-pad) 0;
   }
 
   .call-panel .wave,
@@ -1978,18 +2036,11 @@ select {
     display: none;
   }
 
-  .call-dock {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .call-dock,
+  .quote ~ .call-dock {
+    --words: 2.9rem;
     gap: 6px;
-  }
-
-  .suggest {
-    grid-column: 1 / -1;
-  }
-
-  .end {
-    padding-inline: 18px;
-    font-size: 0.95rem;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
   .hero-copy {

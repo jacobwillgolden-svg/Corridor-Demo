@@ -183,6 +183,21 @@ inBrowser("the year is asked for only when somebody wants it, and made-up histor
   assert.match(await simulated.evaluate(() => document.querySelector(".quote-note")!.textContent!), /history and today's moves are simulated/);
 });
 
+inBrowser("on a small phone his last sentence stays in sight while the card is scrolled, and right above the text box", async (open) => {
+  const page = await atTheReadBack(open, { size: "small phone" });
+  const words = () => {
+    const box = document.querySelector(".captions")!.getBoundingClientRect();
+    const input = document.querySelector("#caller-text")!.getBoundingClientRect();
+    if (box.top < 0 || input.bottom > innerHeight) return `his words are at ${box.top} to ${box.bottom} of ${innerHeight}`;
+    return input.bottom - box.top <= 200 ? "" : `with the keyboard open, his words are ${input.bottom - box.top} above it`; // What a small phone has left.
+  };
+  await settles(page, words);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await pause(200);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await settles(page, words);
+});
+
 inBrowser("one sees that the rate is locked, and that it no longer is", async (open) => {
   const page = await atTheReadBack(open);
   assert.equal(await page.evaluate(() => document.querySelector(".quote-lock")?.textContent), "Locked");
