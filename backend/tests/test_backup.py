@@ -231,29 +231,6 @@ def test_only_the_built_page_is_served(tmp_path, monkeypatch):
     assert client.post("/").text == "Nothing here.\n"
 
 
-def test_models_go_out_small_and_whole(tmp_path, monkeypatch):
-    from app import main
-
-    (tmp_path / "dist" / "assets").mkdir(parents=True)
-    (tmp_path / "dist" / "index.html").write_text("page")
-    (tmp_path / "dist" / "assets" / "globe.glb").write_bytes(b"glTF" * 5000)
-    monkeypatch.setattr(main, "FRONTEND_DIST", tmp_path / "dist")
-    client = TestClient(main.create_app())
-    for _ in range(100):  # The squeezing runs beside the start.
-        small = client.get("/assets/globe.glb", headers={"Accept-Encoding": "gzip"})
-        assert small.content == b"glTF" * 5000, "whole, squeezed or not"
-        if "content-encoding" in small.headers:
-            break
-        time.sleep(0.05)
-    assert small.headers["content-encoding"] == "gzip" and int(small.headers["content-length"]) < 1000
-    assert small.content == b"glTF" * 5000 and small.headers["content-type"] == "model/gltf-binary"
-    assert "immutable" in small.headers["cache-control"]
-    plain = client.get("/assets/globe.glb", headers={"Accept-Encoding": "identity"})
-    assert "content-encoding" not in plain.headers and plain.content == small.content
-    assert client.get("/any/page", headers={"Accept-Encoding": "gzip"}).text == "page"
-    assert "'wasm-unsafe-eval'" in small.headers["content-security-policy"], "the models' decoder is WebAssembly"
-
-
 async def test_one_slow_answer_does_not_end_live(google, monkeypatch):
     caller = Caller()
     await caller.turn()

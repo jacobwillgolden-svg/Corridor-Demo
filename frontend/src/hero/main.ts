@@ -1,7 +1,7 @@
 import { createHero } from './hero';
 
 const canvas = document.querySelector('canvas')!;
-const hero = createHero(canvas);
+const hero = await createHero(canvas);
 const form = document.querySelector('form')!;
 const input = form.querySelector('input')!;
 const status = document.querySelector<HTMLElement>('.status')!;

@@ -22,9 +22,16 @@ export const SIZES = {
 } as const;
 export type Size = keyof typeof SIZES;
 
+/** The folder with the built page. */
+export async function built() {
+  await (running ??= start());
+  return folder;
+}
+
 /** The part of Playwright's page that the tests use. */
 export type Page = {
   goto(url: string, options?: object): Promise<unknown>;
+  addInitScript<A>(run: (given: A) => void, given: A): Promise<unknown>;
   evaluate<R, A>(run: (given: A) => R, given?: A): Promise<Awaited<R>>;
   click(what: string): Promise<void>;
   fill(what: string, text: string): Promise<void>;
@@ -42,16 +49,25 @@ const RATES = {
 let server: Server;
 let address = "";
 let folder = "";
+/** The paths the page has asked for since it was opened, in order. */
+export const asked: string[] = [];
 const answers = new Map<string, unknown>();
 const waiting = new Map<RegExp, Promise<void>>();
 const browsers = new Map<string, Browser>();
 let running: Promise<void> | undefined;
+let pauseAfter = "";
+let losing: RegExp | undefined;
+let forGood = false;
+const NOTHING = /^$/; // No path. What waits for this is the second half of the page.
 
 async function start() {
   folder = await mkdtemp(join(tmpdir(), "corridor-page-"));
   await build({ root: resolve(HERE, "../.."), logLevel: "error", build: { outDir: folder, chunkSizeWarningLimit: 1000 } });
   server = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://page").pathname;
+    asked.push(path);
+    const times = (what: string) => asked.filter((one) => one === what).length;
+    if (losing?.test(path) && (forGood ? times("/") < 2 : times(path) < 2)) return request.socket.destroy();
     for (const [held, until] of waiting) if (held.test(path)) await until;
     if (path.startsWith("/api/")) {
       response.writeHead(answers.has(path) ? 200 : 404, { "Content-Type": "application/json" });
@@ -61,7 +77,12 @@ async function start() {
     try {
       const found = await readFile(file);
       response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-      response.end(path === "/" ? found.toString().replace("<head>", '<head><script src="/desk.js"></script>') : found);
+      if (path !== "/") return response.end(found);
+      const page = found.toString().replace("<head>", '<head><script src="/desk.js"></script>');
+      const at = pauseAfter ? page.indexOf(pauseAfter) + pauseAfter.length : page.length;
+      response.write(page.slice(0, at));
+      if (at < page.length) await waiting.get(NOTHING);
+      response.end(page.slice(at));
     } catch {
       response.writeHead(404).end();
     }
@@ -88,7 +109,12 @@ async function launch(engine: string): Promise<Browser> {
   return playwright[engine].launch();
 }
 
-type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown> };
+/** `hold`: files that aren't sent before `until`. `half`: the page itself stops after these words until then, as when a packet is lost.
+ *  `lose`: files that don't come through the first time, or with `never` until the page is loaded again. `line`: what the browser says of the connection. `part`: the end of the address. */
+type Visit = {
+  size?: Size; hold?: RegExp; until?: Promise<void>; half?: string; lose?: RegExp; never?: boolean; api?: Record<string, unknown>;
+  line?: { saveData?: boolean; effectiveType?: string }; part?: string;
+};
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
 export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<Page>) => Promise<void>) {
@@ -98,15 +124,20 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {
-        await run(async ({ size = "phone", hold, until, api = {} } = {}) => {
+        await run(async ({ size = "phone", hold, until, half = "", lose, never = false, api = {}, line, part = "" } = {}) => {
+          asked.length = 0;
           answers.clear();
           waiting.clear();
           answers.set("/api/rates/PAB", RATES);
           for (const [path, answer] of Object.entries(api)) answers.set(path, answer);
-          if (hold && until) waiting.set(hold, until);
+          pauseAfter = half;
+          if (until) waiting.set(half ? NOTHING : hold!, until);
+          losing = lose;
+          forGood = never;
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
-          await page.goto(address, { waitUntil: "commit" });
+          if (line) await page.addInitScript((told) => Object.defineProperty(Navigator.prototype, "connection", { value: told, configurable: true }), line);
+          await page.goto(address + part, { waitUntil: "commit" });
           return page;
         });
       } finally {
@@ -123,7 +154,10 @@ export async function settles<A>(page: Page, wrong: (given: A) => string, given?
   const end = Date.now() + seconds * 1000;
   let still = "";
   do {
-    still = await page.evaluate(wrong, given);
+    still = await page.evaluate(wrong, given).catch((cause: Error) => {
+      if (/context was destroyed/.test(cause.message)) return "the page is being loaded again";
+      throw cause;
+    });
     if (!still) return;
     await pause(50);
   } while (Date.now() < end);
@@ -139,8 +173,8 @@ export const part = (n: number): Message[] => TRANSFER.slice(n ? ENDS[n - 1] : 0
 
 export const says = (page: Page, messages: Message[]) => page.evaluate((given) => (window as any).desk.says(given), messages);
 
-/** Until the page has called the server. */
-export const rings = (page: Page) => settles(page, () => ((window as any).desk.line?.readyState === 1 ? "" : "the page hasn't called the server"));
+/** Until the page has called the server. It connects a little earlier, while the browser asks about the microphone. */
+export const rings = (page: Page) => settles(page, () => ((window as any).desk.line?.readyState === 1 && (window as any).desk.line.onmessage ? "" : "the page hasn't called the server"));
 
 /** Press the button, and he picks up. `ready` changes what the server says first. */
 export async function startCall(page: Page, ready: Message = {}) {

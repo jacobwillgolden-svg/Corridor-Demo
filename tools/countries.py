@@ -5,7 +5,9 @@
 The input is Natural Earth's 10m file (public domain), in its American reading of the borders:
 https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
 
-Every ring is a flat list of longitudes and latitudes in thousandths of a degree.
+The page draws each country once into a picture (frontend/src/moneyglobe/place.ts), so its outline is kept on a grid of an
+eighth of a pixel there: `unit` is that in thousandths of a degree. `from` is the first point, and every ring is a text of
+numbers: how far each point is east and north of the one before. frontend/src/numbers.ts says how a number is written.
 """
 
 import json
@@ -19,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESTINATIONS = json.loads((ROOT / "frontend/src/moneyglobe/destinations.json").read_text(encoding="utf-8"))
 COUNTRIES = {"USA": "United States", **{target["iso"]: name for name, target in DESTINATIONS.items()}}
 FAR = {"IND": 12}  # Degrees: how far from the mainland a part still belongs on the map.
+PICTURE = 1024  # Pixels to a side, as in place.ts.
 
 
 def polygons(geometry):
@@ -57,13 +60,35 @@ def outline(iso, parts):
         holes = [h for h in drawn.interiors if Polygon(h).area > small]
         rings.append([[int(round(v * 1000)) for lon, lat in ring.coords[:-1] for v in (lon, lat)]
                       for ring in [drawn.exterior, *holes]])
-    west, south, east, north = main.bounds
-    return {
-        "name": COUNTRIES[iso],
-        "at": [round(float(at.x), 3), round(float(at.y), 3)],
-        "size": round(float(max((east - west) * narrow, north - south)), 2),
-        "polys": rings,
-    }
+    return {"at": [round(float(at.x), 3), round(float(at.y), 3)], **steps(rings)}
+
+
+def as_text(number):
+    """As frontend/src/numbers.ts has it."""
+    value = 2 * number if number >= 0 else -2 * number - 1
+    text = ""
+    while value >= 62:
+        value, rest = divmod(value - 62, 30)
+        text += chr(35 + 62 + rest)
+    return text + chr(35 + value)
+
+
+def steps(polys):
+    """The rings, in thousandths of a degree, as steps from one point to the next."""
+    lons, lats = ([v for rings in polys for v in rings[0][k::2]] for k in (0, 1))
+    unit = max(1, int(min(max(lons) - min(lons), max(lats) - min(lats)) / PICTURE / 8))
+    whole = [[[math.floor(v / unit + 0.5) for v in ring] for ring in rings] for rings in polys]
+    x, y = start = whole[0][0][:2]
+    out = []
+    for rings in whole:
+        out.append([])
+        for ring in rings:
+            text = ""
+            for lon, lat in zip(ring[::2], ring[1::2]):
+                text += as_text(lon - x) + as_text(lat - y)
+                x, y = lon, lat
+            out[-1].append(text)
+    return {"unit": unit, "from": start, "polys": out}
 
 
 def main():
@@ -74,10 +99,10 @@ def main():
         out["countries"][iso] = outline(iso, shapes[iso])
     path = ROOT / "frontend/src/moneyglobe/countries.json"
     path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    points = sum(len(r) // 2 for c in out["countries"].values() for p in c["polys"] for r in p)
-    print(f"{len(out['countries'])} countries, {points} points, {path.stat().st_size // 1024} KB")
+    numbers = sum(ord(one) < 35 + 62 for c in out["countries"].values() for p in c["polys"] for r in p for one in r)
+    print(f"{len(out['countries'])} countries, {numbers // 2} points, {path.stat().st_size // 1024} KB")
     for iso, c in out["countries"].items():
-        print(iso, c["at"], c["size"], len(c["polys"]))
+        print(COUNTRIES[iso], c["at"], c["unit"], len(c["polys"]))
 
 
 if __name__ == "__main__":

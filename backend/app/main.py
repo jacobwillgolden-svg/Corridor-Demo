@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import gzip
 import ipaddress
 import json
 import logging
@@ -9,16 +8,16 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
 from app import stock, tracing
 from app.config import CALL_SECONDS, FRONTEND_DIST, STILL_THERE_SECONDS, use_fake_model
 from app.backup import gemini_out
+from app.built_page import BuiltPage, plain
 from app.fake_gemini import start_fake
 from app.gemini import warm_up
 from app.daily import opens_at
@@ -36,7 +35,7 @@ from app.limits import (
 )
 from app.session import CallSession
 from app.ticker import get_ticker
-from app.transport.browser import BrowserAudioTransport
+from app.transport.browser import BrowserAudioTransport, come_back, hang_up
 
 
 @asynccontextmanager
@@ -86,7 +85,7 @@ def rate(code: str) -> Response:
     try:
         payload = get_ticker().rate_detail(code)
     except KeyError:
-        return _plain(404)
+        return plain(404)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -147,6 +146,10 @@ async def _serve_call(socket: WebSocket) -> None:
     start = await _first_start(socket)
     if start is None:
         return
+    if start.get("type") == "again":
+        await come_back(socket, start)
+        return
+    hang_up(start.get("after"))  # The call this page had before, if its connection broke for good.
     address = _address(socket)
     if not hermes_runtime.CALLS_ALLOWED:
         await socket.send_json({"type": "denied", "text": "The desk is closed for a moment. Try again soon."})
@@ -157,15 +160,16 @@ async def _serve_call(socket: WebSocket) -> None:
         await socket.close()
         return
     try:
-        await _take_call(socket, address)
+        await _take_call(socket, address, start)
     finally:
         end_call(address)
 
 
 async def _still_there(address: str, call: CallSession) -> bool:
-    """Whether the page of this call still reports. One that was reloaded may be about to end."""
+    """Whether the page of this call still reports. One that was reloaded may be about to end, and one that has been silent for a while
+    isn't waited for again."""
     await asyncio.sleep(min(0.5, STILL_THERE_SECONDS / 4))
-    heard, until = call.heard, time.monotonic() + STILL_THERE_SECONDS
+    heard, until = call.heard, call.heard_at + STILL_THERE_SECONDS
     while live_call(address) is call and time.monotonic() < until:
         if call.heard != heard:
             return True
@@ -183,9 +187,9 @@ async def _on_another_call(address: str) -> bool:
     return False
 
 
-async def _take_call(socket: WebSocket, address: str) -> None:
+async def _take_call(socket: WebSocket, address: str, start: dict) -> None:
     configured = not use_fake_model()
-    transport = BrowserAudioTransport(socket)
+    transport = BrowserAudioTransport(socket, key=start.get("line"))
     if configured and await _on_another_call(address):
         await transport.send_event({"type": "denied", "text": ONE_EACH})
         await transport.close()
@@ -207,74 +211,27 @@ async def call_socket(socket: WebSocket) -> None:
     await _serve_call(socket)
 
 
-_SQUEEZE = {
-    ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-    ".svg": "image/svg+xml", ".glb": "model/gltf-binary",
-}
+def _finish(application: FastAPI) -> None:
+    """What every server of ours has: the built page, the headers on each answer, and no word about what broke."""
+    built = BuiltPage(FRONTEND_DIST)
 
-
-def _mount_frontend(application: FastAPI) -> None:
-    dist = Path(FRONTEND_DIST).resolve()
-    # Only files that were in the built page when the server started. A path is looked up, never opened.
-    files = {item.relative_to(dist).as_posix(): item for item in dist.rglob("*") if item.is_file()} if dist.exists() else {}
-    # The globes' models are megabytes as they are. Each file goes out whole until its squeezed copy is ready.
-    small: dict[str, bytes] = {}
-
-    def squeeze() -> None:
-        for path, item in files.items():
-            if item.suffix in _SQUEEZE:
-                small[path] = gzip.compress(item.read_bytes(), 9)
-
-    threading.Thread(target=squeeze, daemon=True).start()
-
-    @application.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    def page(path: str, request: Request):
-        if path not in files:
-            if "index.html" not in files or "." in path.rsplit("/", 1)[-1] or path.startswith(("api/", "assets/")):
-                return _plain(404)
-            path = "index.html"
-        kept = {"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"}
-        kind = _SQUEEZE.get(files[path].suffix)
-        if kind is None:
-            return FileResponse(files[path], headers=kept)
-        kept["Vary"] = "Accept-Encoding"
-        if path not in small or "gzip" not in request.headers.get("accept-encoding", ""):
-            return FileResponse(files[path], media_type=kind, headers=kept)
-        return Response(small[path], media_type=kind, headers=kept | {"Content-Encoding": "gzip"})
-
-
-def _plain(status: int) -> PlainTextResponse:
-    return PlainTextResponse("Nothing here.\n" if status < 500 else "Try again in a moment.\n", status_code=status)
-
-
-_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
-    "Strict-Transport-Security": "max-age=31536000",
-    "X-Robots-Tag": "noindex",
-    # WebAssembly is for the decoder of the globes' models.
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-    "script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws: wss: data: blob:; font-src 'self' data:; "
-    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-}
-
-
-def _harden(application: FastAPI) -> None:
     @application.exception_handler(HTTPException)
     async def refused(_request, exc: HTTPException):
-        return _plain(exc.status_code)
+        return plain(exc.status_code)
 
     @application.exception_handler(Exception)
     async def broke(_request, _exc: Exception):
-        return _plain(500)
+        return plain(500)
 
     @application.middleware("http")
     async def headers(request, call_next):
         response = await call_next(request)
-        response.headers.update(_HEADERS)
+        response.headers.update(built.headers)
         return response
+
+    @application.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def page(path: str, request: Request):
+        return built.answer(path, request)
 
 
 def create_app(live_model=None) -> FastAPI:
@@ -299,10 +256,8 @@ def create_app(live_model=None) -> FastAPI:
     async def call_inner(socket: WebSocket) -> None:
         await _serve_call(socket)
 
-    _harden(application)
-    _mount_frontend(application)
+    _finish(application)
     return application
 
 
-_harden(app)
-_mount_frontend(app)
+_finish(app)

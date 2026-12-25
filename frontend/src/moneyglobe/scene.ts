@@ -1,11 +1,9 @@
 import * as T from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import destinations from "./destinations.json";
-import cellsUrl from "../regulation/models/holo_hexglobe.json?url";
-import coastUrl from "../regulation/models/holo_sharp_globe.glb?url";
+import { hexCells } from "../regulation/lib/cells";
 import { hexPlate } from "../regulation/lib/holoCells";
 import { approach } from "../regulation/lib/pointerDent";
+import { sharpGlobe } from "../regulation/lib/sharpGlobe";
 import outlinesUrl from "./countries.json?url";
 import { NO_TRIP, type Trip } from "./drive";
 import { BLUE, glow, HIGH, light, LOW } from "./light";
@@ -19,8 +17,6 @@ const ROOM = 1.2; // The planet's radius is 1; the rest is for the arc and the l
 const CLIMB_MS = 1900;
 const DRIFT = 0.00012; // Radians a millisecond.
 const AMBER = new T.Color("#e0a15a");
-
-type Cells = { radius: number; stride: number; count: number; data: number[] };
 
 /** Where the money goes, during a call. Built on the models of the regulators' globe, which stays as it is in `regulation/`. */
 export function createMoneyGlobe(host: HTMLElement): MoneyGlobe {
@@ -68,27 +64,23 @@ export function createMoneyGlobe(host: HTMLElement): MoneyGlobe {
   let loaded = 0;
   const countries = new Map<string, Country>();
 
-  const gltf = new GLTFLoader();
-  gltf.setMeshoptDecoder(MeshoptDecoder);
-  gltf.loadAsync(coastUrl).then(({ scene: model }) => {
+  sharpGlobe().then((model) => {
     if (disposed) return;
-    for (const part of model.children.flatMap((one) => (one instanceof T.Mesh ? [one] : one.children)).slice()) {
+    for (const part of model.children) {
       if (!(part instanceof T.Mesh)) continue;
       const { name } = part;
-      if (name.startsWith("sharp_isr")) part.removeFromParent();
-      else if (name.startsWith("sharp_coast_")) part.material = glow("line", shared, 1.15);
+      if (name.startsWith("sharp_coast_")) part.material = glow("line", shared, 1.15);
       else if (name.startsWith("sharp_fill_")) part.material = glow("land", shared, 0.62);
       else if (name === "sharp_border") part.material = glow("faint", shared, 0.5);
-      else if (name === "sharp_states") part.visible = false;
       else part.material = glow("line", shared, 0.24, 0.7);
     }
     planet.add(model);
     loaded += 1;
   }).catch(() => { loaded += 1; });
 
-  fetch(cellsUrl).then((answer) => answer.json()).then((cells: Cells) => {
+  void hexCells().then((cells) => {
     if (!disposed) planet.add(dust(cells));
-  }).catch(() => undefined);
+  });
 
   fetch(outlinesUrl).then((answer) => answer.json()).then((file: { countries: Record<string, Outline> }) => {
     if (disposed) return;
@@ -101,7 +93,7 @@ export function createMoneyGlobe(host: HTMLElement): MoneyGlobe {
   }).catch(() => undefined);
 
   /** The land as points of light: the small plates of the globe's own cells. */
-  function dust({ data, stride, count, radius }: Cells) {
+  function dust({ data, stride, count, radius }: Awaited<ReturnType<typeof hexCells>>) {
     const land: number[] = [];
     for (let i = 0; i < count; i++) if (data[i * stride + 7] >= 0) land.push(i * stride);
     const plate = hexPlate();

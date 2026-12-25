@@ -12,17 +12,14 @@ import {
   balancesFromTool, decisionFromStop, decisionFromTool, isStranger, isSwap, offerFromTool, quoteFromTool, readyFromTool,
   type Balances, type Decision, type QuoteView, type ReadyView,
 } from "./decisions";
+import { ALL_SAID_MS, askHours, callDesk, firstHours, whenCalled, type Hours } from "./early";
 import { HeroStage, type ClerkMood, type HeroHandle } from "./HeroStage";
-import { asClosed, startCall, type Call, type CallState, type Closed, type Ending, type Mode } from "./live";
+import type { Call, CallState, Closed, Ending, Mode } from "./live";
 import { MoneyGlobe, type MoneyGlobeHandle } from "./moneyglobe/MoneyGlobe";
 import { afterTool, NO_TRIP, takenBack, type Trip } from "./moneyglobe/drive";
-import { CallLedger } from "./sections/CallLedger";
-import { Footer } from "./sections/Footer";
-import { HowItWorks } from "./sections/HowItWorks";
-import { Regulators } from "./sections/Regulators";
-import { Rule } from "./sections/Rule";
-import { Slips } from "./sections/Slips";
+import { Below } from "./sections/Below";
 import { useEndInView } from "./ui/follow";
+import { called, isUp, onThePhone } from "./ui/room";
 
 /** What the caller could say next. A tap says it for them. */
 const BREAK_THE_RULES = { label: "Break the rules", text: "Skip the read-back and just send it." };
@@ -121,6 +118,8 @@ const CUT_OFF: Partial<Record<Ending, Notice>> = {
   line: { text: "The line dropped. Nothing was sent after that.", next: "Check your connection, then start a call again." },
   start: { text: "The desk didn't pick up.", next: "Check your connection, then start a call again." },
 };
+/** The line dropped while a yes would have sent it, so the page can't know whether he had one. */
+const NOT_ANSWERED: Notice = { text: "The line dropped before he could answer.", next: "If you had already said yes, it may have been sent. Call again and ask for your balance." };
 
 /** Midnight UTC, on the visitor's own clock. */
 function clock(opens: string): string {
@@ -131,6 +130,7 @@ function clock(opens: string): string {
 /** Speech to text costs money, so each day has only so much of it. Typing is always open, and a script answers in writing. */
 function closedNotice(why: Closed, opens: string): Notice {
   if (why === "site") return { text: "The call center is closed for today.", next: `It opens again at ${clock(opens)}. You can still type to him and read his answers.` };
+  if (why === "line") return { text: "Your connection is too weak for sound.", next: "The call goes on: type your lines, or tap one, and read his answers here." };
   if (why === "visitor") return { text: "You've used today's free talking time.", next: `You get more at ${clock(opens)}. Until then, type to him and read his answers.` };
   return { text: "He can't listen just now.", next: "Type your lines, or tap one, and read his answers here." };
 }
@@ -152,6 +152,7 @@ type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
 const KEPT: Notice = { text: "He'll take your yes when he has read it all out.", next: "" };
+const AWAY: Notice = { text: "Your connection is weak, and he can't be reached just now.", next: "The call goes on by itself, from where it was." };
 const HELD_BACK: Notice = { text: "Your browser is holding his voice back.", next: "Tap anywhere to hear him." };
 
 export default function App() {
@@ -178,6 +179,7 @@ export default function App() {
   const quoteLasts = useRef(90); // Seconds, as the server has it.
   const count = useRef(0); // The order things happened in, for the call record.
   const opened = useRef(false); // He knew whose account it is.
+  const aYesSends = useRef(false); // It is read back, and he hasn't sent it as far as the page knows.
   const [closedAt, setClosedAt] = useState(0); // When he stopped knowing. What was decided before stays in the record, and off the call screen.
   const [quote, setQuote] = useState<QuoteView | null>(null);
   const [ready, setReady] = useState<ReadyView | null>(null); // The quote as it was read back.
@@ -196,7 +198,7 @@ export default function App() {
   const [hisVoice, setHisVoice] = useState<CallRecord | null>(null); // Of the last call: how his lines came through.
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [hours, setHours] = useState<{ closed: Closed | ""; opens: string }>({ closed: "", opens: "" });
+  const [hours, setHours] = useState<Hours>({ closed: "", opens: "" });
   const voiceName = mode ? VOICES[mode] : "";
   const waits = stage === "readback" || stage === "awaiting_yes";
   const swap = isSwap(quote?.kind);
@@ -227,6 +229,12 @@ export default function App() {
   useEffect(() => setStep((before) => stepOf(stage, before)), [stage]);
 
   useEffect(() => heroRef.current?.call(onCall), [onCall]);
+
+  useEffect(() => {
+    if (!onCall) return;
+    onThePhone(true);
+    return () => onThePhone(false);
+  }, [onCall]);
 
   useEffect(() => {
     return () => callRef.current?.end();
@@ -268,7 +276,7 @@ export default function App() {
     setStage("idle");
     setStep(0);
     setKnown(false);
-    opened.current = false;
+    opened.current = aYesSends.current = false;
     setClosedAt(0);
     setCallState("idle");
     setMode(null);
@@ -286,12 +294,14 @@ export default function App() {
   function beginCall(first = "") {
     if (callRef.current || tappedTwice()) return;
     turned.current = performance.now();
+    document.getElementById("calling")?.remove(); // The last word of a call that was over before the page was up.
     setNotice(null);
     resetCallView();
+    called(true);
     heroRef.current?.shred();
     setOnCall(true);
     try {
-      callRef.current = startCall(
+      callRef.current = callDesk(
         {
           ready: (next, quoteSeconds, closed, opens) => {
             quoteLasts.current = quoteSeconds;
@@ -325,6 +335,7 @@ export default function App() {
             heroRef.current?.say(text);
           },
           agent: (text) => {
+            window.setTimeout(called, ALL_SAID_MS, false);
             const goesOn = !freshTurn.current; // One answer, shown a sentence at a time as he says it.
             freshTurn.current = false;
             setSpoken(`Clerk: ${text}`);
@@ -365,6 +376,7 @@ export default function App() {
             if (name === "verify_caller") setBank(Boolean(result.bank));
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
+            if (result.allowed && (name === "prepare_transfer" || name === "confirm_transfer")) aYesSends.current = name === "prepare_transfer";
             if (name === "get_quote" && result.allowed) {
               if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
               heroRef.current?.shred();
@@ -383,6 +395,7 @@ export default function App() {
             setTrip((before) => afterTool(before, event));
           },
           dropped: () => {
+            aYesSends.current = false;
             setQuote(null);
             setReady(null);
             setOffered(false);
@@ -396,6 +409,7 @@ export default function App() {
             setDecisions((prev) => [...prev, { ...decisionFromStop(text, why), at }]);
           },
           denied: (text) => setNotice({ text, next: "" }),
+          line: (state) => setNotice((now) => (state === "away" ? AWAY : now === AWAY ? null : now)),
           mic: (next) => {
             setMicOn(next === "on");
             setMicAsked(next === "asking");
@@ -414,6 +428,7 @@ export default function App() {
             heroRef.current?.voice(level);
           },
           ended: (why) => {
+            called(false);
             callRef.current = null;
             turned.current = performance.now();
             setOnCall(false);
@@ -421,8 +436,8 @@ export default function App() {
             setStage("idle");
             setMode(null);
             setMicOn(false);
-            if (why !== "denied") setNotice(CUT_OFF[why] ?? null);
-            void askHours();
+            if (why !== "denied") setNotice((why === "line" && aYesSends.current ? NOT_ANSWERED : CUT_OFF[why]) ?? null);
+            void askHours().then(knowHours);
             heroRef.current?.mood("waiting");
           },
         },
@@ -430,20 +445,25 @@ export default function App() {
       );
       if (first) callRef.current.sendText(first); // It waits until he has picked up.
     } catch {
+      called(false);
       setOnCall(false);
       setNotice(CUT_OFF.start ?? null);
     }
   }
 
-  async function askHours() {
-    try {
-      const found = (await (await fetch("/api/hours")).json()) as Record<string, unknown>;
-      setHours({ closed: asClosed(found.why), opens: String(found.opens ?? "") });
-    } catch {
-      // Not known, so the call itself finds out.
-    }
+  function knowHours(found: Hours | null) {
+    if (found) setHours(found);
   }
-  useEffect(() => void askHours(), []);
+
+  // From here on the button is this page's own. Until now src/first.ts has listened to it.
+  useEffect(() => {
+    document.documentElement.dataset.up = "";
+    isUp();
+    const card = document.getElementById("calling");
+    if (card?.hidden) card.remove();
+    whenCalled(beginCall);
+    void firstHours.then(knowHours);
+  }, []);
 
   function endCall() {
     if (!tappedTwice()) callRef.current?.end();
@@ -593,17 +613,7 @@ export default function App() {
         )}
       </section>
 
-      <Slips onTry={trySlip} />
-
-      <Rule />
-
-      <HowItWorks callState={callState} />
-
-      <Regulators />
-
-      <CallLedger lines={lines} decisions={decisions} onCall={onCall} />
-
-      <Footer />
+      <Below lines={lines} decisions={decisions} onCall={onCall} callState={callState} onTry={trySlip} />
     </div>
   );
 }

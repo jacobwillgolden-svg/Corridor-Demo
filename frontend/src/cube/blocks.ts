@@ -1,10 +1,8 @@
 import * as T from 'three';
 import { addKiln, kiln } from '../hero/kiln';
 import { gust, swell } from '../hero/wind';
-import { addPages, loadBlock, pagesTexture } from './block';
-
-// Awaited here, so if it can't be had the import of the scene fails, and the page shows its still picture instead.
-const shape = await loadBlock();
+import { addPages, pagesTexture } from './block';
+import { paperBlock } from './shape';
 
 const axes = [new T.Vector3(1, 0, 0), new T.Vector3(0, 1, 0), new T.Vector3(0, 0, 1)];
 const moves = [
@@ -23,7 +21,7 @@ function turn(v: number) {
 
 export function createBlocks(scene: T.Scene) {
   const map = pagesTexture();
-  const geometry = shape.clone();
+  const geometry = paperBlock().clone();
   const p = new T.Vector3();
   const plus = new Float32Array(26 * 3), minus = new Float32Array(26 * 3), core3 = new Float32Array(26 * 3);
   const material = new T.MeshStandardMaterial({ map, color: 0xe4e8ee, roughness: .96 });

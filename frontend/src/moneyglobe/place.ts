@@ -1,7 +1,9 @@
 import * as T from "three";
+import { numbers } from "../numbers";
 import type { Light } from "./light";
 
-export type Outline = { name: string; at: [number, number]; size: number; polys: number[][][] };
+/** As tools/countries.py writes it. */
+export type Outline = { at: [number, number]; unit: number; from: [number, number]; polys: string[][] };
 
 const RAD = Math.PI / 180;
 
@@ -9,6 +11,18 @@ const RAD = Math.PI / 180;
 export function direction(lon: number, lat: number, out = new T.Vector3()) {
   const around = Math.cos(lat * RAD);
   return out.set(around * Math.cos(lon * RAD), Math.sin(lat * RAD), -around * Math.sin(lon * RAD));
+}
+
+/** The outline's rings, each a flat list of longitudes and latitudes. */
+function ringsOf({ unit, from: [x, y], polys }: Outline) {
+  return polys.map((rings) => rings.map((ring) => {
+    const steps = numbers(ring);
+    for (let i = 0; i < steps.length; i += 2) {
+      steps[i] = ((x += steps[i]) * unit) / 1000;
+      steps[i + 1] = ((y += steps[i + 1]) * unit) / 1000;
+    }
+    return steps;
+  }));
 }
 
 /** One country, lit. Its shape is drawn once into a picture that the sphere's shader reads. */
@@ -22,11 +36,12 @@ export class Country {
   constructor(outline: Outline, shared: Light, color: T.Color, strength: number) {
     const [lon, lat] = outline.at;
     this.at = direction(lon, lat);
+    const polys = ringsOf(outline);
     let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-    for (const [outer] of outline.polys) {
+    for (const [outer] of polys) {
       for (let i = 0; i < outer.length; i += 2) {
-        west = Math.min(west, outer[i] / 1000); east = Math.max(east, outer[i] / 1000);
-        south = Math.min(south, outer[i + 1] / 1000); north = Math.max(north, outer[i + 1] / 1000);
+        west = Math.min(west, outer[i]); east = Math.max(east, outer[i]);
+        south = Math.min(south, outer[i + 1]); north = Math.max(north, outer[i + 1]);
       }
     }
     const room = Math.max(east - west, north - south) * 0.06;
@@ -40,12 +55,12 @@ export class Country {
       ctx.lineJoin = "round";
       ctx.lineWidth = 5;
       ctx.globalCompositeOperation = "lighter";
-      for (const rings of outline.polys) {
+      for (const rings of polys) {
         ctx.beginPath();
         for (const ring of rings) {
           for (let i = 0; i < ring.length; i += 2) {
-            const x = ((ring[i] / 1000 - west) / (east - west)) * 1024;
-            const y = ((north - ring[i + 1] / 1000) / (north - south)) * 1024;
+            const x = ((ring[i] - west) / (east - west)) * 1024;
+            const y = ((north - ring[i + 1]) / (north - south)) * 1024;
             if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
           }
           ctx.closePath();

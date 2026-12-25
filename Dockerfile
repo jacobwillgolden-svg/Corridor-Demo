@@ -5,7 +5,6 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./frontend/
 RUN cd frontend && npm ci
 COPY frontend ./frontend
-COPY design/hero/k1.jpg ./design/hero/k1.jpg
 COPY design/break/*.webp ./design/break/
 RUN cd frontend && npm run build
 
@@ -26,7 +25,10 @@ RUN pip install --no-cache-dir uv==0.12.17 \
 COPY backend/requirements-tracing.txt /tmp/requirements-tracing.txt
 RUN uv pip install --no-cache --no-deps --python /opt/hermes/.venv/bin/python -r /tmp/requirements-tracing.txt
 ENV PATH=/opt/hermes/.venv/bin:$PATH
+# Compiled once, here. Each new container would do it again before its first answer, and that takes ten seconds: the image comes without.
+RUN python -m compileall -qq -j 0 --invalidation-mode unchecked-hash -x '/(tests|evals)/' /usr/local/lib/python3.14 /opt/hermes || true
 COPY backend ./backend
+RUN python -m compileall -q --invalidation-mode unchecked-hash backend
 COPY --from=frontend /src/frontend/dist ./frontend/dist
 ENV HERMES_SRC=/opt/hermes
 ENV HERMES_HOME=/data/hermes
@@ -36,4 +38,4 @@ ENV PYTHONPATH=/app/backend:/opt/hermes
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % (__import__('os').environ.get('PORT') or '8000'))"
-CMD ["sh", "-c", "python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port ${PORT:-8000} --no-server-header --ws-max-size 262144 --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "python -m uvicorn app.door:app --app-dir backend --host 0.0.0.0 --port ${PORT:-8000} --no-server-header --ws-max-size 262144 --ws-per-message-deflate false --proxy-headers --forwarded-allow-ips='*'"]
