@@ -63,7 +63,7 @@ export type Call = {
 
 const OUT_RATE = 24000;
 const FRAME_MS = 40;
-const SILENCE_FRAMES = Math.round(600 / FRAME_MS); // After a line. A pause inside one is mostly shorter.
+const SILENCE_FRAMES = Math.round(640 / FRAME_MS); // After a line. A pause inside one is mostly shorter.
 const SILENCE_KNOWN = Math.round(520 / FRAME_MS); // The networks notice a fifth of a second later that a voice has stopped.
 const START_FRAMES = 3;
 const OVER_HIM_FRAMES = 4; // A moment longer when the end of his line can still be in the microphone,

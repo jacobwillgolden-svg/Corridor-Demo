@@ -166,18 +166,18 @@ test("without the networks every frame goes on at once", () => {
   assert.deepEqual(listenTo(3, false).given, ["1", "2", "3"], "before they are asked for");
   assert.deepEqual(listenTo(3).given, ["1", "2", "3"], "while they load");
   assert.equal(made.length, 1);
-  workerThat((message, answer) => "speech" in message && answer({ ready: false }));
+  workerThat((message, answer) => "speech" in message && answer({ state: "too slow" }));
   assert.deepEqual(listenTo(3).given, ["1", "2", "3"], "on a phone that is too slow for them");
 });
 
 test("with them each frame goes on with its answer", () => {
-  workerThat((message, answer) => answer("speech" in message ? { ready: true } : { sure: 0.5, anybody: 0.9 }));
+  workerThat((message, answer) => answer("speech" in message ? { state: "used" } : { sure: 0.5, anybody: 0.9 }));
   assert.deepEqual(listenTo(3).given, ["1:0.5", "2:0.5", "3:0.5"]);
 });
 
 test("if they fall behind, nothing is lost and the page goes on without them", () => {
   let answered = 0;
-  const made = workerThat((message, answer) => ("speech" in message ? answer({ ready: true }) : ++answered <= 2 && answer({ sure: 0.5, anybody: 0.9 })));
+  const made = workerThat((message, answer) => ("speech" in message ? answer({ state: "used" }) : ++answered <= 2 && answer({ sure: 0.5, anybody: 0.9 })));
   const { given, ear } = listenTo(14);
   assert.deepEqual(given, ["1:0.5", "2:0.5", ...Array.from({ length: 12 }, (_, i) => `${i + 3}`)]);
   assert.equal(made[0].ended, true);
@@ -186,23 +186,28 @@ test("if they fall behind, nothing is lost and the page goes on without them", (
 
 test("the worker fetches both, and says when it can't have them or the phone is too slow", async () => {
   const says = async (fetch: (url: string) => Promise<unknown>, now?: () => number) => {
-    const before = [globalThis.fetch, performance.now] as const;
-    (globalThis as Record<string, unknown>).fetch = fetch;
+    const before = [globalThis.fetch, performance.now, globalThis.setTimeout] as const;
+    Object.assign(globalThis, { fetch, setTimeout: (run: () => void) => queueMicrotask(run) }); // Nobody waits here before he asks again.
     if (now) performance.now = now;
     const heard: FromWorker[] = [];
     const scope: Parameters<typeof work>[0] = { onmessage: null, postMessage: (message) => heard.push(message) };
     work(scope);
     await (scope.onmessage!({ data: { speech: "speech", closest: "closest" } }) as unknown as Promise<void>);
-    [globalThis.fetch, performance.now] = before;
+    [globalThis.fetch, performance.now, globalThis.setTimeout] = before;
     for (let i = 0; i < 4; i++) scope.onmessage!({ data: { pcm: new ArrayBuffer(1280), his: 0 } });
     return heard;
   };
   const both = async (url: string) => ({ ok: true, arrayBuffer: async () => (url === "speech" ? SPEECH : CLOSEST) });
   const heard = await says(both);
-  assert.deepEqual(heard[0], { ready: true });
+  assert.deepEqual(heard[0], { state: "used" });
   assert.equal(heard.length, 5, "an answer for each frame");
-  assert.deepEqual(await says(async () => ({ ok: false, status: 404 })), [{ ready: false }]);
-  assert.deepEqual(await says(async () => Promise.reject(new Error("no line"))), [{ ready: false }]);
+  let asked = 0;
+  const atLast = (url: string) => (++asked < 5 ? Promise.reject(new Error("no line")) : both(url));
+  assert.deepEqual((await says(atLast))[0], { state: "used" }, "a file that doesn't come through is asked for again");
+  asked = 0;
+  assert.deepEqual(await says(async () => (++asked, { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(9) })), [{ state: "didn't come" }]);
+  assert.equal(asked, 8, "but not for ever");
+  assert.deepEqual(await says(async () => Promise.reject(new Error("no line"))), [{ state: "didn't come" }]);
   let time = 0;
-  assert.deepEqual(await says(both, () => (time += 20)), [{ ready: false }]);
+  assert.deepEqual(await says(both, () => (time += 20)), [{ state: "too slow" }]);
 });
