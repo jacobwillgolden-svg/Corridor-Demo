@@ -13,8 +13,7 @@ function files(list: File[]) {
   }));
 }
 let cases = 0;
-async function judged(list: File[], connection?: object) {
-  const told = files(list);
+async function judged(list: File[], connection?: object, told = files(list) as { entryType: string }[]) {
   performance.getEntriesByType = ((type: string) => told.filter((file) => file.entryType === type)) as unknown as typeof performance.getEntriesByType;
   Object.defineProperty(globalThis.navigator, "connection", { value: connection, configurable: true });
   const { line } = (await import(`../src/ui/room.ts?${++cases}`)) as typeof import("../src/ui/room.ts");
@@ -44,12 +43,27 @@ test("a file from the browser's cache says nothing of the connection", async () 
     const again = [0.09, 0.19, 0.6, 8, 58].map((kB) => ({ at: 2_500, answer: 1, kB, ms: 0, cached }));
     assert.equal(await judged([...weak, ...again]), "weak");
   }
-  assert.equal(await judged([{ ...PAGE, connect: 300, answer: 310, ms: 0 }, { name: "/api/hours", at: 950, answer: 305, kB: 0.052, ms: 0 }]), "weak", "a second visit");
+  const known = { ...PAGE, connect: 300, answer: 310, ms: 0, cached: 300 }; // A second visit: the page hasn't changed.
+  assert.equal(await judged([known]), "weak");
+  assert.equal(await judged([{ ...known, connect: 600 }, { name: "/api/hours", at: 1_900, answer: 605, kB: 0.052, ms: 0 }]), "poor");
 });
 
 test("a server that has to wake up isn't far away", async () => {
-  assert.equal(await judged([{ ...PAGE, answer: 4_000, ms: 2 }]), "good", "an old connection, and nothing else is known yet");
   assert.equal(await judged([{ ...PAGE, connect: 50, answer: 4_000, ms: 2 }]), "good");
+  const old = { ...PAGE, answer: 4_000, ms: 2 };
+  assert.equal(await judged([old]), "poor", "on an old connection that can't be told apart yet");
+  assert.equal(await judged([old, { name: "/api/hours", at: 4_100, answer: 45, kB: 0.052, ms: 0 }]), "good", "and a moment later it can");
+});
+
+test("Safari says next to nothing of what it had in its cache", async () => {
+  const nothing = { connectStart: 0, secureConnectionStart: 0, connectEnd: 0, requestStart: 0, responseStart: 0, transferSize: 300, encodedBodySize: 0 };
+  const page = (ms: number) => ({ ...nothing, name: "/", entryType: "navigation", responseEnd: ms });
+  const cached = { ...nothing, name: "/assets/a.js", entryType: "resource", connectStart: 1_727, connectEnd: 1_727, requestStart: 1_727, responseEnd: 1_738 };
+  const hours = (ms: number) => files([{ name: "/api/hours", at: 1_718, answer: ms, kB: 0.07, ms: 5 }])[0];
+  assert.equal(await judged([], undefined, [page(1_729), cached]), "poor", "it took long to be here at all");
+  assert.equal(await judged([], undefined, [page(1_729), cached, hours(611)]), "poor");
+  assert.equal(await judged([], undefined, [page(950), cached, hours(310)]), "weak");
+  assert.equal(await judged([], undefined, [page(190), cached, hours(62)]), "good");
 });
 
 test("files that came together are counted once", async () => {

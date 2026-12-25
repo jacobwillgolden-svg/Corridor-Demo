@@ -22,9 +22,9 @@ export function Still({ files, className = "", alt = "", away = false }: { files
   );
 }
 
-const PATIENCE_MS = 1500; // Longer than this and the still picture comes first, on a good connection too.
+const PATIENCE_MS = 2500; // Longer than this and the still picture comes first, on a good connection too.
 const FADE_MS = 700; // As .still in first.css.
-const AGAIN_MS = 5000; // The connection may be better than its first files made it look.
+const AGAIN_MS = 3000; // The connection may be better than its first files made it look.
 
 /** When a scene may be fetched, and whether its still picture stands there. good: at once, and the picture only if that takes long.
  *  weak: the picture, and the scene once the connection has room for it. poor: the picture. */

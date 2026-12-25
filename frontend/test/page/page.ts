@@ -57,6 +57,7 @@ const browsers = new Map<string, Browser>();
 let running: Promise<void> | undefined;
 let pauseAfter = "";
 let losing: RegExp | undefined;
+let forGood = false;
 const NOTHING = /^$/; // No path. What waits for this is the second half of the page.
 
 async function start() {
@@ -64,9 +65,9 @@ async function start() {
   await build({ root: resolve(HERE, "../.."), logLevel: "error", build: { outDir: folder, chunkSizeWarningLimit: 1000 } });
   server = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://page").pathname;
-    const first = !asked.includes(path);
     asked.push(path);
-    if (first && losing?.test(path)) return request.socket.destroy();
+    const times = (what: string) => asked.filter((one) => one === what).length;
+    if (losing?.test(path) && (forGood ? times("/") < 2 : times(path) < 2)) return request.socket.destroy();
     for (const [held, until] of waiting) if (held.test(path)) await until;
     if (path.startsWith("/api/")) {
       response.writeHead(answers.has(path) ? 200 : 404, { "Content-Type": "application/json" });
@@ -109,9 +110,9 @@ async function launch(engine: string): Promise<Browser> {
 }
 
 /** `hold`: files that aren't sent before `until`. `half`: the page itself stops after these words until then, as when a packet is lost.
- *  `lose`: files that don't come through the first time. `line`: what the browser says of the connection. `part`: the end of the address. */
+ *  `lose`: files that don't come through the first time, or with `never` until the page is loaded again. `line`: what the browser says of the connection. `part`: the end of the address. */
 type Visit = {
-  size?: Size; hold?: RegExp; until?: Promise<void>; half?: string; lose?: RegExp; api?: Record<string, unknown>;
+  size?: Size; hold?: RegExp; until?: Promise<void>; half?: string; lose?: RegExp; never?: boolean; api?: Record<string, unknown>;
   line?: { saveData?: boolean; effectiveType?: string }; part?: string;
 };
 
@@ -123,7 +124,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {
-        await run(async ({ size = "phone", hold, until, half = "", lose, api = {}, line, part = "" } = {}) => {
+        await run(async ({ size = "phone", hold, until, half = "", lose, never = false, api = {}, line, part = "" } = {}) => {
           asked.length = 0;
           answers.clear();
           waiting.clear();
@@ -132,6 +133,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
           pauseAfter = half;
           if (until) waiting.set(half ? NOTHING : hold!, until);
           losing = lose;
+          forGood = never;
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
           if (line) await page.addInitScript((told) => Object.defineProperty(Navigator.prototype, "connection", { value: told, configurable: true }), line);
@@ -152,7 +154,10 @@ export async function settles<A>(page: Page, wrong: (given: A) => string, given?
   const end = Date.now() + seconds * 1000;
   let still = "";
   do {
-    still = await page.evaluate(wrong, given);
+    still = await page.evaluate(wrong, given).catch((cause: Error) => {
+      if (/context was destroyed/.test(cause.message)) return "the page is being loaded again";
+      throw cause;
+    });
     if (!still) return;
     await pause(50);
   } while (Date.now() < end);

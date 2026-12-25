@@ -17,6 +17,12 @@ export type HeroHandle = {
   call: (on: boolean) => void;
 };
 
+/** Until the words and the button have come in. To start a scene keeps a slow phone busy, and they would stand still half-way. */
+async function entered() {
+  const all = document.querySelector(".hero-copy")?.getAnimations({ subtree: true }) ?? [];
+  await Promise.allSettled(all.filter((one) => one.effect?.getTiming().iterations !== Infinity).map((one) => one.finished));
+}
+
 /** The scene at the top of the page. The words and the button never wait for it: at first there is only a shadow of it, which the page
  *  brings along, then its still picture or the scene itself, as the connection allows. */
 export const HeroStage = forwardRef<HeroHandle>(function HeroStage(_, ref) {
@@ -54,7 +60,8 @@ export const HeroStage = forwardRef<HeroHandle>(function HeroStage(_, ref) {
     if (!draw) return;
     let gone = false;
     fetched(() => import("./hero/hero"))
-      .then(({ createHero }) => {
+      .then(async ({ createHero }) => {
+        await entered();
         if (gone || !canvasRef.current) return;
         const hero = createHero(canvasRef.current, setDrawn, pictured.current);
         heroRef.current = hero;

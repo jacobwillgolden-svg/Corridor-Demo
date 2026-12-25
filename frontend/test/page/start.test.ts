@@ -1,6 +1,6 @@
 // From frontend/: npm run test:page
 import assert from "node:assert/strict";
-import { inBrowser, part, pause, rings, says, settles, SIZES, startCall, type Size } from "./page.ts";
+import { asked, inBrowser, part, pause, rings, says, settles, SIZES, startCall, type Size } from "./page.ts";
 
 inBrowser("on a slow line the words and the button don't wait for the 3D library", async (open) => {
   let arrives = () => {};
@@ -128,6 +128,13 @@ inBrowser("a file that is lost on the way is asked for again", async (open) => {
     const end = document.querySelector(".end")?.getBoundingClientRect();
     return end && document.elementFromPoint(end.x + end.width / 2, end.y + end.height / 2)?.closest(".end") ? "" : "End call is out of reach";
   });
+});
+
+inBrowser("a page whose files won't come is loaded once more by itself", async (open) => {
+  const page = await open({ lose: /assets\/react-/, never: true, api: { "/api/hours": { mic: true, why: "", opens: "" } } });
+  await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no first screen"));
+  await settles(page, () => (document.documentElement.dataset.up === "" ? "" : "the page doesn't come up"), undefined, 20);
+  assert.equal(asked.filter((path) => path === "/").length, 2);
 });
 
 for (const odd of ["#_=_", "#/pay", "#1", "#%"]) {

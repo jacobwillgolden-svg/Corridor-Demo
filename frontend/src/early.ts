@@ -25,8 +25,13 @@ let waits: (() => void) | null = null; // The page, for a call it may take over.
 
 const tell = (to: CallEvents, name: keyof CallEvents, given: unknown[]) => (to[name] as (...given: unknown[]) => void)(...given);
 
-/** `sound` and `line` were made in the tap. `words` and `end` are the card's. `done`: the call is over and the page still isn't up. */
-export function begin(sound: AudioContext, line: WebSocket, words: HTMLElement, end: HTMLElement, done: (why: string) => void) {
+const ALL_SAID_MS = 700; // From his first words until the rest of the greeting is here too.
+
+/** The card's words and button. `here`: he has picked up. `done`: the call is over, and the page still isn't up. */
+type Card = { words: HTMLElement; end: HTMLElement; here: () => void; done: (why: string) => void };
+
+/** `sound` and `line` were made in the tap. */
+export function begin(sound: AudioContext, line: WebSocket, { words, end, here, done }: Card) {
   bringLine(line);
   let refused = "";
   const events = new Proxy({} as CallEvents, {
@@ -36,9 +41,11 @@ export function begin(sound: AudioContext, line: WebSocket, words: HTMLElement, 
       one.kept.push([name, given]);
       if (name === "mic") words.textContent = given[0] === "asking" ? "Allow the microphone, and he picks up." : "Calling the desk…";
       if (name === "agent" || name === "denied") words.textContent = String(given[0]);
+      if (name === "agent") window.setTimeout(here, ALL_SAID_MS);
       if (name === "denied") refused = String(given[0]);
       if (name !== "ended") return;
       early = null;
+      here();
       done(refused || (given[0] === "over" ? "" : "The line dropped. Check your connection, then start a call again."));
     },
   });

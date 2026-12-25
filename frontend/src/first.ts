@@ -14,46 +14,44 @@ const { call, page, rules } = import.meta.env.DEV ? { call: ["/src/early.ts"], p
 
 if (performance.now() > 600) document.documentElement.classList.add("late"); // No entrance then: the words have been waited for long enough.
 
-const coming: Record<string, Promise<unknown>> = {}; // By file. The page needs what a call needs as well.
-/** On a weak connection now and then a file doesn't come through, so it's asked for again. It is imported only once it is here: Safari never
- *  asks again for a script that has failed once. */
+const AGAIN_MS = [500, 1000, 2000, 4000];
+const pause = (ms: number) => new Promise((done) => window.setTimeout(done, ms));
+
+/** On a weak connection now and then a file doesn't come through, so it's asked for again. */
 async function fetched(files: string[]): Promise<any> {
-  await Promise.all(files.map((file) => (coming[file] ??= here(file))));
-  return import(/* @vite-ignore */ files.at(-1)!);
+  const all = () => Promise.all(files.map((file) => import(/* @vite-ignore */ file)));
+  for (const wait of AGAIN_MS) {
+    try {
+      return (await all()).at(-1);
+    } catch {
+      await pause(wait);
+    }
+  }
+  return (await all()).at(-1);
 }
 
-async function here(file: string) {
-  for (const wait of [500, 1000, 2000, 4000, 8000]) {
-    try {
-      const found = await fetch(file, { signal: AbortSignal.timeout(20_000), priority: "high" } as RequestInit);
-      if (found.ok) return await found.arrayBuffer();
-    } catch {
-      // Once more, in a moment.
-    }
-    await new Promise((done) => window.setTimeout(done, wait));
+/** Its rules stand in the page itself then. A stylesheet that is still on its way would keep Safari from drawing anything. */
+async function styled(href: string) {
+  for (const wait of [...AGAIN_MS, 0]) {
+    const text = await fetch(href).then((found) => (found.ok ? found.text() : ""), () => "");
+    if (text) return document.head.append(Object.assign(document.createElement("style"), { textContent: text }));
+    await pause(wait);
   }
-  throw new Error(`${file} didn't come through.`);
+  throw new Error(`${href} didn't come through.`);
 }
 
 // Whether he can listen now. The answer is tiny, so it comes before the files, which would hold it up.
 window.hours = fetch("/api/hours");
 window.hours.catch(() => undefined);
 
-const styled = rules.map(async (href) => {
-  await here(href);
-  await new Promise((done) => {
-    const sheet = document.createElement("link");
-    sheet.rel = "stylesheet";
-    sheet.href = href;
-    sheet.onload = sheet.onerror = done;
-    document.head.append(sheet);
-  });
-});
+const looks = Promise.all(rules.map(styled));
 const early: Promise<typeof import("./early")> = fetched(call);
 const app: Promise<typeof import("./main")> = fetched(page);
 const whole = new Promise((done) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", done) : done(null)));
+let speaks: Promise<unknown> = Promise.resolve();
 const drawn = app.then(async ({ start }) => {
-  await Promise.all([...styled, whole]);
+  await Promise.all([looks, whole]);
+  await speaks; // While he is being called, nothing else keeps a slow phone busy.
   start();
 });
 
@@ -68,6 +66,7 @@ function says(text: string, button: string, act: () => void) {
   card().hidden = !text;
 }
 
+const AGAIN = "loaded again"; // The browser keeps it with the page's address.
 let calling = false;
 let lost = false; // The rest of the page won't come any more.
 let turned = -Infinity; // When the button and the card last changed places.
@@ -85,16 +84,19 @@ document.addEventListener(
     calling = true;
     turned = performance.now();
     let over = false;
+    let here = () => {};
+    speaks = Promise.race([new Promise<void>((done) => (here = done)), pause(5_000)]);
     const sound = new AudioContext(); // In the tap itself: a phone gives no sound to one that is made later.
     void sound.resume().catch(() => undefined);
     const line = new WebSocket(`${window.location.origin.replace("http", "ws")}/ws/call`); // It takes a second on a weak line.
     says("Calling the desk…", "End call", () => {
       over = true; // What a call needs isn't here yet, so there is nobody to hang up on.
+      here();
       line.close();
       void sound.close();
       done("");
     });
-    early.then(({ begin }) => over || begin(sound, line, words(), end(), done)).catch(broken);
+    early.then(({ begin }) => over || begin(sound, line, { words: words(), end: end(), here, done })).catch(broken);
   },
   true,
 );
@@ -111,9 +113,15 @@ function done(why: string) {
 function broken() {
   says("Not all of the page came through. Check your connection, then load it again.", "Load it again", () => window.location.reload());
 }
-drawn.catch(() => {
+drawn.catch(async () => {
   lost = true;
   if (!calling && !card().hidden) broken(); // A call that is on isn't disturbed.
+  // Safari never asks again for a script that has failed once. So the page is loaded again, one time, and finds in the cache what did come.
+  if (window.history.state === AGAIN) return;
+  while (!(await fetch("/api/hours").then((answer) => answer.ok, () => false))) await pause(5_000); // Without a network it would be gone.
+  if (calling || !card().hidden) return;
+  window.history.replaceState(AGAIN, "");
+  window.location.reload();
 });
 
 /** The words are there in the phone's own letters. On a slow line ours come after what a call needs. */

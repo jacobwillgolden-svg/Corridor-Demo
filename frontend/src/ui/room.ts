@@ -15,25 +15,30 @@ const TOO_SLOW = 35;
 const ENOUGH = 40; // Kilobytes, to tell how fast they come.
 
 let trip = Infinity;
+let guess = 0; // The trip, while it isn't known.
 let speed = Infinity;
 
-/** Whether it came over the network. Of a file from its cache a browser says that 0 bytes came, and Safari that 300 did, in no time. */
-const came = ({ transferSize, encodedBodySize }: PerformanceResourceTiming) =>
-  transferSize > encodedBodySize && (encodedBodySize > 300 || transferSize >= encodedBodySize + 300);
+/** Whether it came over the network. Of a file from its cache a browser says that 0 bytes came, and Safari that 300 did, at no time at all. */
+const came = ({ transferSize, encodedBodySize, requestStart, responseStart }: PerformanceResourceTiming) =>
+  responseStart > requestStart && transferSize > encodedBodySize && (encodedBodySize > 300 || transferSize >= encodedBodySize + 300);
 
 function look() {
-  const files = [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")] as PerformanceResourceTiming[];
-  const sent = files.filter((file) => came(file) && file.responseEnd > 0).sort((a, b) => a.responseStart - b.responseStart);
+  const [page] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  const files = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter((file) => came(file) && file.responseEnd > 0);
+  const near = (ms: number) => (trip = Math.min(trip, ms));
   let size = 0, took = 0, until = 0;
-  for (const file of sent) {
-    if (file.connectEnd > file.connectStart) trip = Math.min(trip, (file.secureConnectionStart || file.connectEnd) - file.connectStart);
-    // The page itself can have waited for the server to wake up.
-    else if (file.entryType === "resource" && file.responseStart > file.requestStart) trip = Math.min(trip, file.responseStart - file.requestStart);
+  for (const file of [...files, ...(page ? [page] : [])].sort((a, b) => a.responseStart - b.responseStart)) {
+    if (file.connectEnd > file.connectStart) near((file.secureConnectionStart || file.connectEnd) - file.connectStart);
+    else if (file !== page) near(file.responseStart - file.requestStart);
+    if (!came(file)) continue; // The page hadn't changed, so only the way was measured.
     size += file.encodedBodySize;
     took += Math.max(0, file.responseEnd - Math.max(until, file.responseStart)); // Only while something was coming. A visitor also reads.
     until = Math.max(until, file.responseEnd);
   }
   if (size > ENOUGH * 1000) speed = size / Math.max(1, took); // Bytes a millisecond are kilobytes a second.
+  // On an old connection there's only the page's own answer to go by, until the next one is here. But the server may have kept it waiting.
+  // Of a page that hasn't changed Safari says only when it was here: after the way was gone some three times.
+  guess = page ? (page.responseStart > page.requestStart ? page.responseStart - page.requestStart : page.responseEnd / 3) : 0;
 }
 
 /** good: everything. weak: the 3D scenes come late, one at a time, and not during a call. poor, or the data saver is on: still
@@ -41,7 +46,7 @@ function look() {
 export function line(): Line {
   look();
   const told = (navigator as { connection?: Told }).connection;
-  const far = trip === Infinity || (speed > FAST && speed < Infinity) ? 0 : trip;
+  const far = speed > FAST && speed < Infinity ? 0 : trip === Infinity ? guess : trip;
   if (told?.saveData || told?.effectiveType?.includes("2g") || far > TOO_FAR_MS || speed < TOO_SLOW) return "poor";
   if (told?.effectiveType === "3g" || far > FAR_MS || speed < SLOW) return "weak";
   return "good";

@@ -58,7 +58,7 @@ inBrowser("a tap counts as soon as the button is there, also when the rest of th
   } finally {
     arrives();
   }
-  await settles(page, () => (document.querySelector(".call-panel") ? "" : "the call doesn't come up with the page"));
+  await settles(page, () => (document.querySelector(".call-panel") ? "" : "the call doesn't come up with the page"), undefined, 8); // It leaves the phone to the call until he is heard, or for five seconds.
 });
 
 inBrowser("no scene, picture or font is fetched before a call can be made", async (open) => {
