@@ -102,10 +102,14 @@ def _address(connection: HTTPConnection) -> str:
     return str(found.ipv4_mapped or ipaddress.ip_network((int(found) >> 64 << 64, 64)))
 
 
+def _next_is_live() -> bool:
+    return not use_fake_model() and not gemini_out() and live_allowed()[0]
+
+
 @app.get("/api/hours")
 def hours(request: Request) -> Response:
     """Whether he can listen to this visitor now, so the page doesn't ask for a microphone nobody will hear."""
-    closed = talk_refused(_address(request))
+    closed = "" if _next_is_live() else talk_refused(_address(request))
     return JSONResponse({"mic": not closed, "why": closed, "opens": opens_at()}, headers={"Cache-Control": "no-store"})
 
 
@@ -155,7 +159,7 @@ async def _serve_call(socket: WebSocket) -> None:
 
 async def _take_call(socket: WebSocket, address: str) -> None:
     configured = not use_fake_model()
-    wants_live = configured and not gemini_out() and live_allowed()[0]
+    wants_live = _next_is_live()
     if wants_live:
         begin_live()
     started = time.monotonic()
