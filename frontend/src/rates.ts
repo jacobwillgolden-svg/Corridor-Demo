@@ -21,35 +21,26 @@ export interface RateDetail {
   series_source: RateSource;
   series_provider: string;
   series_as_of: string;
+  history_days: number; // How far back there are real values. The server makes up a month at most, and never a year.
   series: SeriesPoint[];
 }
 
 export const POLL_MS = 20_000;
-export const EASE_MS = 650;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-export function easeOutCubic(t: number): number {
-  const clamped = Math.min(1, Math.max(0, t));
-  return 1 - (1 - clamped) ** 3;
-}
-
-export function interpolate(from: number, to: number, t: number): number {
-  if (t >= 1) return to;
-  if (t <= 0) return from;
-  return from + (to - from) * easeOutCubic(t);
-}
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_MS = 86_400_000;
 
 export function rateDecimals(value: number): number {
   return Math.abs(value) >= 1000 ? 2 : 4;
 }
 
+function digits(value: number, places: number): string {
+  return value.toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
+}
+
 export function formatRateNumber(value: number, reference = value): string {
-  const digits = rateDecimals(reference);
-  return value.toLocaleString("en-US", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return digits(value, rateDecimals(reference));
 }
 
 export function formatShortDate(raw: string): string {
@@ -66,6 +57,22 @@ export function formatShortDate(raw: string): string {
   return `${parsed.getUTCDate()} ${MONTHS[parsed.getUTCMonth()]}`;
 }
 
+/** "25 Nov", and with the year when it isn't this one. */
+export function dayText(date: string, today: string): string {
+  return formatShortDate(date) + (date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${date.slice(0, 4)}`);
+}
+
+/** "Thu 17 Dec". */
+export function weekdayText(date: string, today: string): string {
+  return date === today ? "Today" : `${WEEKDAYS[new Date(date).getUTCDay()]} ${dayText(date, today)}`;
+}
+
+/** One dollar in their money, or a coin in dollars: "3.3891 ILS", "$92,416.27". */
+export function valueText(rate: number, { code, kind, mid }: Pick<RateDetail, "code" | "kind" | "mid">): string {
+  const figure = formatRateNumber(rate, mid);
+  return kind === "coin" ? `$${figure}` : `${figure} ${code}`;
+}
+
 export function formatRateLine(
   sendCurrency: string,
   receiveCurrency: string,
@@ -80,40 +87,13 @@ export function formatRateLine(
   return `1 ${sendCurrency || "USD"} = ${formatRateNumber(rate, rate)} ${receiveCurrency}`;
 }
 
-export function quoteRateText(quote: QuoteView) {
-  const { currency, receiveCurrency, rate, deskRate, kind, coin } = quote;
-  const line = formatRateLine(currency, receiveCurrency, kind ? deskRate : rate, kind, coin);
-  if (!kind) {
-    return { headline: line && `Locked payout rate · ${line}`, note: "Fee charged separately" };
-  }
-  return {
-    headline: line,
-    note: kind === "send_coin" ? "Coin value" : `Desk rate · ${formatRateNumber(rate)} before fees`,
-  };
-}
-
+/** Reads on from "Arrives". */
 export function formatArrival(etaMinutes: number, fromBank: boolean): string {
   if (fromBank && etaMinutes > 0 && etaMinutes % 1440 === 0) {
     const days = etaMinutes / 1440;
-    return `About ${days} business day${days === 1 ? "" : "s"}`;
+    return `in about ${days} business day${days === 1 ? "" : "s"}`;
   }
-  return etaMinutes > 0 ? `About ${etaMinutes} min` : "Immediate";
-}
-
-export function rateLabel(detail: RateDetail) {
-  const { source, provider, series_source, series_provider } = detail;
-  const badge = source === "last" ? `LAST ${formatShortDate(detail.as_of)}` : null;
-  const notes: string[] = [];
-  if (source === "simulated") notes.push("Simulated rate");
-  if (provider === "frankfurter") {
-    notes.push(source === "last" ? "Frankfurter reference" : "Frankfurter reference checked hourly");
-  }
-  if (source !== "simulated") notes.push("Moves between updates are simulated");
-  if (series_source === "simulated") notes.push("Simulated history");
-  if (series_source === "last") notes.push(`History through ${formatShortDate(detail.series_as_of)}`);
-  if (series_provider === "frankfurter" && source === "simulated") notes.push("History from Frankfurter");
-  if (provider === "coinpaprika" || series_provider === "coinpaprika") notes.push("Powered by CoinPaprika");
-  return { badge, text: notes.join(" · ") };
+  return etaMinutes > 0 ? `in about ${etaMinutes} min` : "right away";
 }
 
 function validDate(value: unknown): value is string {
@@ -134,7 +114,7 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as Record<string, unknown>;
   const { code, kind, mid, desk_buy, desk_sell, source, provider, as_of, timestamp,
-    series_source, series_provider, series_as_of } = data;
+    series_source, series_provider, series_as_of, history_days } = data;
   if (typeof code !== "string" || !/^[A-Z]{3,4}$/.test(code) || (kind !== "coin" && kind !== "currency")) return null;
   const expected = kind === "coin" ? "coinpaprika" : "frankfurter";
   if (!positive(mid) || !positive(desk_buy) || !positive(desk_sell) || desk_buy >= mid || desk_sell <= mid ||
@@ -150,79 +130,122 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
   if (series.length < 2 || series.length > 366 || series.at(-1)?.date !== series_as_of) return null;
   return {
     code, kind, mid, desk_buy, desk_sell, source, provider: String(provider), as_of, timestamp,
-    series_source, series_provider: String(series_provider), series_as_of, series,
+    series_source, series_provider: String(series_provider), series_as_of,
+    history_days: positive(history_days) ? history_days : 0, series,
   };
 }
 
-export interface ChartGeometry {
-  pathD: string;
-  areaD: string;
-  lastPoint: { x: number; y: number };
-  ticks: [number, number, number];
-  startLabel: string;
-  endLabel: string;
-  yTop: number;
-  yMid: number;
-  yBottom: number;
+/** How far back the graph can go. */
+export const RANGES = [
+  { days: 7, name: "1 week" },
+  { days: 30, name: "1 month" },
+  { days: 364, name: "1 year" },
+] as const;
+export const MONTH = 30;
+export const YEAR = 364;
+
+/** Only what there are real values for. The first days of a range can be a weekend or a holiday. */
+export function rangesOf(detail: RateDetail | null) {
+  const found = RANGES.filter(({ days }) => (detail?.history_days ?? 0) >= days - Math.max(5, days / 20));
+  return found.length > 1 ? found : [];
 }
 
-export function chartGeometry(
-  points: SeriesPoint[],
-  currentRate: number | null,
-  width = 280,
-  height = 76,
-  today = points.at(-1)?.date,
-): ChartGeometry | null {
-  if (points.length < 2 || !today) return null;
-  const dates = points.map((pt) => Date.parse(pt.date));
-  const values = points.map((pt) => pt.rate);
-  if (currentRate !== null && Number.isFinite(currentRate) && currentRate > 0) {
-    if (Date.parse(today) > dates[dates.length - 1]) {
-      // Preserve Friday's last observation when today has no published rate.
-      dates.push(Date.parse(today));
-      values.push(currentRate);
-    } else {
-      values[values.length - 1] = currentRate;
+// The outer lines are at least this far from the middle one, as a share of the rate. So a small move looks small.
+const LEAST = 0.045;
+const FILL = 2 / 3; // The most of the height that the line takes.
+const EDGE = 0.8; // How near it may come to the outer lines, from the middle one.
+const OFF = 0.3; // How far the middle line may stand from the middle of the rates, for a rounder number.
+// The first digit of the step between two lines, and what the middle line is a multiple of when a multiple of the step is too far off.
+const STEPS = [[1, 0.5], [2, 1], [3, 1], [5, 1]];
+
+/** Three lines with round numbers, chosen so that the rates lie around the middle one. The lowest never stands under zero. */
+export function scaleOf(rates: number[]): { top: number; step: number; ticks: [string, string, string] } {
+  const low = Math.min(...rates);
+  const high = Math.max(...rates);
+  const middle = (low + high) / 2;
+  const least = Math.max(middle * LEAST, (high - low) / 2 / FILL);
+  for (let power = Math.floor(Math.log10(least)); ; power++) {
+    for (const [lead, finer] of STEPS) {
+      const step = lead * 10 ** power;
+      if (step < least) continue;
+      const near = (grid: number) => Math.round(middle / grid) * grid;
+      const fits = (centre: number) => centre >= step && high <= centre + EDGE * step && low >= centre - EDGE * step;
+      let grid = step;
+      let centre = near(step);
+      if (Math.abs(middle - centre) > OFF * step || !fits(centre)) {
+        grid = finer * 10 ** power;
+        centre = near(grid);
+      }
+      if (!fits(centre)) {
+        if (high > (1 + EDGE) * step) continue;
+        grid = centre = step; // From zero up: it doubled or more.
+      }
+      const places = Math.max(0, -Math.floor(Math.log10(grid) + 1e-9));
+      const tick = (rate: number) => (Math.abs(rate) < step / 1e6 ? "0" : digits(rate, places));
+      return { top: centre + step, step, ticks: [tick(centre + step), tick(centre), tick(centre - step)] };
     }
   }
-  const rawMin = Math.min(...values);
-  const rawMax = Math.max(...values);
-  const span = rawMax - rawMin;
-  const pad = Math.max(span * 0.18, 10 ** -rateDecimals(rawMax));
-  const minVal = rawMin - pad;
-  const maxVal = rawMax + pad;
-  const range = maxVal - minVal;
+}
 
-  const padTop = 6;
-  const padBottom = 6;
-  const plotW = width - 4;
-  const plotH = height - padTop - padBottom;
+export interface GraphPoint extends SeriesPoint {
+  x: number; // Both in percent of the graph.
+  y: number;
+}
 
-  const duration = dates[dates.length - 1] - dates[0];
-  if (!Number.isFinite(duration) || duration <= 0) return null;
-  const coords = values.map((val, idx) => {
-    const x = ((dates[idx] - dates[0]) / duration) * plotW;
-    const y = padTop + (1 - (val - minVal) / range) * plotH;
-    return { x, y };
+export interface Graph {
+  points: GraphPoint[];
+  path: string;
+  ticks: [string, string, string];
+}
+
+/** The last `days` days, a point for each day that has a value, and the rate now as today's. Days without one, such as weekends, keep their room. */
+export function graphOf(series: SeriesPoint[], now: number, today: string, days: number): Graph | null {
+  const from = new Date(Date.parse(today) - days * DAY_MS).toISOString().slice(0, 10);
+  const shown = [...series.filter(({ date }) => date >= from && date < today), { date: today, rate: now }];
+  if (shown.length < 2) return null;
+  const first = Date.parse(shown[0].date);
+  const { top, step, ticks } = scaleOf(shown.map(({ rate }) => rate));
+  const points = shown.map(({ date, rate }) => ({
+    date, rate,
+    x: ((Date.parse(date) - first) / (Date.parse(today) - first)) * 100,
+    y: ((top - rate) / (2 * step)) * 100,
+  }));
+  const path = points.map(({ x, y }, i) => `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`).join("");
+  return { points, path, ticks };
+}
+
+/** The point nearest to where the finger is, in percent of the graph. */
+export function nearest(points: GraphPoint[], x: number): number {
+  let best = 0;
+  points.forEach((point, i) => {
+    if (Math.abs(point.x - x) < Math.abs(points[best].x - x)) best = i;
   });
+  return best;
+}
 
-  const round1 = (n: number) => Math.round(n * 10) / 10;
-  const pathD = coords
-    .map((pt, idx) => `${idx === 0 ? "M" : "L"}${round1(pt.x)},${round1(pt.y)}`)
-    .join(" ");
-  const baseline = round1(height - padBottom);
-  const last = coords[coords.length - 1];
-  const areaD = `${pathD} L${round1(last.x)},${baseline} L${round1(coords[0].x)},${baseline} Z`;
+/** For somebody who can't see the line: where it began, where it is now, and how far it went in between. */
+export function graphWords({ points }: Graph, detail: RateDetail): string {
+  const rates = points.map(({ rate }) => rate);
+  const today = detail.timestamp.slice(0, 10);
+  const say = (rate: number) => valueText(rate, detail);
+  return `From ${say(rates[0])} on ${dayText(points[0].date, today)} to ${say(rates[rates.length - 1])} today. ` +
+    `Lowest ${say(Math.min(...rates))}, highest ${say(Math.max(...rates))}.`;
+}
 
+export const SOURCES = {
+  coin: { name: "Powered by CoinPaprika", link: "https://coinpaprika.com" }, // Its terms ask for these words.
+  currency: { name: "Frankfurter", link: "https://frankfurter.dev" },
+} as const;
+
+/** Where the numbers on the card come from, and what of them is made up. Each is said once. */
+export function rateNote(quote: Pick<QuoteView, "kind" | "rateSource" | "rateAsOf">, detail: RateDetail | null) {
+  const rateMadeUp = quote.rateSource === "simulated";
+  const historyMadeUp = detail?.series_source === "simulated";
+  if (!quote.rateSource) return null;
+  if (rateMadeUp && (historyMadeUp || !detail)) return { source: null, asOf: "", words: detail ? "Rate and history are simulated" : "Simulated rate" };
   return {
-    pathD,
-    areaD,
-    lastPoint: { x: round1(last.x), y: round1(last.y) },
-    ticks: [maxVal, (maxVal + minVal) / 2, minVal],
-    startLabel: formatShortDate(points[0].date),
-    endLabel: "Today",
-    yTop: padTop,
-    yMid: round1(padTop + plotH / 2),
-    yBottom: height - padBottom,
+    source: SOURCES[quote.kind ? "coin" : "currency"],
+    asOf: quote.rateSource === "last" ? formatShortDate(quote.rateAsOf) : "",
+    words: rateMadeUp ? "today's rate is simulated" : historyMadeUp ? "history and today's moves are simulated" : "today's moves are simulated",
   };
 }

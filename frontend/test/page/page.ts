@@ -29,13 +29,14 @@ export type Page = {
   click(what: string): Promise<void>;
   fill(what: string, text: string): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
+  mouse: { move(x: number, y: number): Promise<void> };
 };
 type Browser = { newPage(options: object): Promise<Page & { close(): Promise<void> }>; close(): Promise<void> };
 
 const DAY = "2026-11-30";
-const RATES = {
+export const RATES = {
   code: "PAB", kind: "currency", mid: 1, desk_buy: 0.992, desk_sell: 1.008, source: "live", provider: "frankfurter", as_of: DAY, stale: false,
-  timestamp: `${DAY}T12:00:00Z`, series_source: "live", series_provider: "frankfurter", series_as_of: DAY,
+  timestamp: `${DAY}T12:00:00Z`, series_source: "live", series_provider: "frankfurter", series_as_of: DAY, history_days: 29,
   series: Array.from({ length: 30 }, (_, day) => ({ date: `2026-11-${String(day + 1).padStart(2, "0")}`, rate: 1 + 0.004 * Math.sin(day) })),
 };
 
@@ -51,11 +52,12 @@ async function start() {
   folder = await mkdtemp(join(tmpdir(), "corridor-page-"));
   await build({ root: resolve(HERE, "../.."), logLevel: "error", build: { outDir: folder, chunkSizeWarningLimit: 1000 } });
   server = createServer(async (request, response) => {
-    const path = new URL(request.url ?? "/", "http://page").pathname;
+    const { pathname: path, search } = new URL(request.url ?? "/", "http://page");
     for (const [held, until] of waiting) if (held.test(path)) await until;
     if (path.startsWith("/api/")) {
-      response.writeHead(answers.has(path) ? 200 : 404, { "Content-Type": "application/json" });
-      return response.end(JSON.stringify(answers.get(path) ?? {}));
+      const answer = answers.get(path + search) ?? answers.get(path);
+      response.writeHead(answer ? 200 : 404, { "Content-Type": "application/json" });
+      return response.end(JSON.stringify(answer ?? {}));
     }
     const file = path === "/desk.js" ? join(HERE, "desk.js") : join(folder, path === "/" ? "index.html" : path);
     try {
@@ -88,7 +90,7 @@ async function launch(engine: string): Promise<Browser> {
   return playwright[engine].launch();
 }
 
-type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown> };
+export type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown> };
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
 export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<Page>) => Promise<void>) {
