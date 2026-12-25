@@ -22,7 +22,7 @@ export type Size = keyof typeof SIZES;
 
 /** The part of Playwright's page that the tests use. */
 export type Page = {
-  goto(url: string): Promise<unknown>;
+  goto(url: string, options?: object): Promise<unknown>;
   evaluate<R, A>(run: (given: A) => R, given?: A): Promise<Awaited<R>>;
   click(what: string): Promise<void>;
   fill(what: string, text: string): Promise<void>;
@@ -101,7 +101,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
           if (hold && until) waiting.set(hold, until);
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
-          await page.goto(address);
+          await page.goto(address, { waitUntil: "commit" });
           return page;
         });
       } finally {
