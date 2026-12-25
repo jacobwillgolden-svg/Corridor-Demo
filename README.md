@@ -1,7 +1,7 @@
 # Corridor
 
-Corridor is a payments clerk you talk to. You say what you want to send, abroad in dollars or in crypto to someone
-you know. The clerk picks the most reliable way to send it and catches slips, such as an extra zero.
+Corridor is an AI payments clerk you talk or type to. You say what you want to send, abroad in dollars or in crypto to
+someone you know. The clerk picks the most reliable way to send it and catches slips, such as an extra zero.
 
 **The AI talks. Code decides.** The model can only ask for one of six tools: check the caller, quote, prepare, send or
 swap, look up a payment, and hand over to a person. Our code answers each request and can refuse it. Nothing moves
@@ -23,17 +23,22 @@ Quotes may use live market rates.
 | --- | --- |
 | Browser | Microphone, speaker and the call screen. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | The agent harness that runs the model and its six tools. |
+| Gemini Transcribe | Turns the caller's voice into words. |
 | Gemini 3.8 Flash | Writes the clerk's replies. |
 | Gemini Flash TTS | Speaks them in the prebuilt Umbriel voice. |
 | Our code (`backend/app`) | Payment rules, quotes, the guard and the daily limits. |
+
+One sentence takes this path, with our code in bold: microphone → speech to text → **our record of the caller's words** →
+the model, which may ask for one of **the six tools** → **the guard** → text to speech → speaker. A yes is checked against
+our record, not taken from the model.
 
 When Gemini can't be reached, a plain script answers in its place. It uses the same tools and the same rules, and its
 replies appear as text.
 
 ## Run it locally
 
-You need Python 3.11 or later, Node 22 and a checkout of Hermes Agent at commit `364f658` (the one the Dockerfile
-uses).
+You need Python 3.11 to 3.14, [uv](https://docs.astral.sh/uv/), Node 22.18 or later, and a checkout of Hermes Agent at
+commit `364f658` (the one the Dockerfile uses).
 
 ```sh
 git clone https://github.com/NousResearch/hermes-agent hermes/src
@@ -90,7 +95,7 @@ All settings are environment variables. `.env.example` lists the common ones.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | empty | Without it, calls use the script. |
-| `FAKE_MODEL` | off | `1` forces the local fake even when a key is set. |
+| `FAKE_MODEL` | off | `1` forces the local fake even when a key is set, and fixed demo rates with it. |
 | `LIVE_RATES` | on | `0` uses fixed demo rates and makes no rate requests. |
 | `LIVE_MINUTES_PER_DAY` | 60 | Minutes of live Gemini calls a day, for all visitors together. |
 | `MAX_LIVE_CALLS` / `MAX_CALLS` | 2 / 12 | Calls at once, live and in total. |
@@ -100,24 +105,26 @@ All settings are environment variables. `.env.example` lists the common ones.
 | `LANGFUSE_BASE_URL` | empty | The Langfuse region or server, such as `https://us.cloud.langfuse.com`. Without it nothing is sent. |
 | `LANGFUSE_SAMPLE_RATE` | 1 | Share of calls that is traced, from 0 to 1. |
 | `DATABASE_PATH` | `corridor.db` | Call log. Daily counts are kept next to it, so a restart doesn't reset them. |
+| `SAID_DIR` | empty | Folder where lines the voice has made are kept. Without it only the latest 60 are, until the next restart. |
 
 The call and talk limits restart at midnight UTC. The count of Google voice requests follows Google's own day, which
-restarts at midnight Pacific time: 100 lines for each voice model on our account. Lines that were made before are kept in
-`SAID_DIR` and cost nothing. The clerk's fixed lines are made there once, while nobody is calling (`app/stock.py`). Once the
-day is used up, he still says those, writes the rest, and the page tells the caller when his voice is back.
+restarts at midnight Pacific time: 100 lines for each voice model on our account. A line that is kept in `SAID_DIR` costs
+nothing the next time. The clerk's fixed lines are made for it while nobody is calling (`app/stock.py`). Once the day is used
+up, he still says the kept lines, writes the rest, and the page tells the caller when his voice is back.
 
 ## Tests
 
 ```sh
-cd backend && FAKE_MODEL=1 LIVE_RATES=0 HERMES_SRC=../hermes/src python -m pytest -q
-cd frontend && npm test && npm run typecheck
+uv pip install --python hermes/src/.venv/bin/python pytest pytest-asyncio   # Once.
+(cd backend && ../hermes/src/.venv/bin/python -m pytest -q)
+(cd frontend && npm test && npm run typecheck)
 ```
 
 `npm run test:page` opens the built page in a real browser. It needs Playwright, which the page itself doesn't:
 
 ```sh
 cd frontend
-npm install --no-save playwright && npx playwright install chromium webkit
+npm install --no-save playwright && npx playwright install chromium webkit   # Once.
 BROWSERS=chromium,webkit npm run test:page
 ```
 
