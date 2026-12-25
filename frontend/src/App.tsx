@@ -20,6 +20,7 @@ import { HowItWorks } from "./sections/HowItWorks";
 import { Regulators } from "./sections/Regulators";
 import { Rule } from "./sections/Rule";
 import { Slips } from "./sections/Slips";
+import { useEndInView } from "./ui/follow";
 
 /** What the caller could say next. A tap says it for them. */
 const BREAK_THE_RULES = { label: "Break the rules", text: "Skip the read-back and just send it." };
@@ -87,6 +88,8 @@ const LIVE_TO_SAY: typeof TO_SAY = {
   ],
 };
 
+const DOUBLE_TAP_MS = 500;
+
 const SIMULATED =
   "Demo quotes may use market rates. No real money or crypto moves.";
 
@@ -123,11 +126,11 @@ function clock(opens: string): string {
   return Number.isNaN(at.getTime()) ? "midnight UTC" : at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** Speech to text costs money, so each day has only so much of it. Typing is always open. */
+/** Speech to text costs money, so each day has only so much of it. Typing is always open, and a script answers in writing. */
 function closedNotice(why: Closed, opens: string): Notice {
-  if (why === "site") return { text: "The call center is closed for today.", next: `It opens again at ${clock(opens)}. You can still type to him, and he answers out loud.` };
-  if (why === "visitor") return { text: "You've used today's free talking time.", next: `You get more at ${clock(opens)}. Until then, type to him, and he answers out loud.` };
-  return { text: "He can't listen just now.", next: "Type your lines, or tap one. He answers out loud." };
+  if (why === "site") return { text: "The call center is closed for today.", next: `It opens again at ${clock(opens)}. You can still type to him and read his answers.` };
+  if (why === "visitor") return { text: "You've used today's free talking time.", next: `You get more at ${clock(opens)}. Until then, type to him and read his answers.` };
+  return { text: "He can't listen just now.", next: "Type your lines, or tap one, and read his answers here." };
 }
 
 /** Google's voice has only so many lines a day. The call itself goes on. */
@@ -141,6 +144,7 @@ type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
 const KEPT: Notice = { text: "He'll take your yes when he has read it all out.", next: "" };
+const HELD_BACK: Notice = { text: "Your browser is holding his voice back.", next: "Tap anywhere to hear him." };
 
 export default function App() {
   const heroRef = useRef<HeroHandle>(null);
@@ -148,6 +152,7 @@ export default function App() {
   const inputRef = useRef<HTMLInputElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const heroSection = useRef<HTMLElement>(null);
+  const turned = useRef(-DOUBLE_TAP_MS); // When the start page and the call last changed places.
   const lastCaller = useRef("");
   const freshTurn = useRef(true);
 
@@ -177,6 +182,7 @@ export default function App() {
   const waveRef = useRef<WaveHandle>(null);
   const globeRef = useRef<MoneyGlobeHandle>(null);
   const captionsRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [micOn, setMicOn] = useState(false);
   const [micAsked, setMicAsked] = useState(false); // The browser is asking, and he hasn't picked up yet.
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -234,6 +240,7 @@ export default function App() {
     if (!onCall && wasOnCall.current && document.activeElement === document.body) startRef.current?.focus({ preventScroll: true });
     wasOnCall.current = onCall;
   }, [onCall]);
+  useEndInView(panelRef, onCall);
 
   function resetCallView() {
     setHeard("");
@@ -264,8 +271,12 @@ export default function App() {
     heroRef.current?.voice(0);
   }
 
+  /** The second half of a double tap. It lands on what has taken the button's place: "End call" where "Start a call" was. */
+  const tappedTwice = () => performance.now() - turned.current < DOUBLE_TAP_MS;
+
   function beginCall(first = "") {
-    if (callRef.current) return;
+    if (callRef.current || tappedTwice()) return;
+    turned.current = performance.now();
     setNotice(null);
     resetCallView();
     heroRef.current?.shred();
@@ -278,10 +289,9 @@ export default function App() {
             setMicAsked(false);
             setMode(next);
             setStage("greeting");
-            setCallState("listening");
             if (closed === "site" || closed === "visitor") setNotice(closedNotice(closed, opens));
             else if (next === "backup") {
-              setNotice({ text: "Live AI is unavailable. A script will answer.", next: closed ? "Type your lines, or tap one. The rules are the same." : "Talk or type. The rules are the same." });
+              setNotice({ text: "Live AI is unavailable. A script will answer.", next: `${closed ? "Type your lines, or tap one" : "Talk or type"}, and read his answers here. The rules are the same.` });
             } else if (closed) setNotice(closedNotice(closed, opens));
           },
           closed: (why, opens) => setNotice(closedNotice(why, opens)),
@@ -290,6 +300,7 @@ export default function App() {
             setNotice({ text: "A script is answering now. You can read the replies here.", next: "Type your lines, or tap one. The rules are the same." });
           },
           noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
+          heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
           kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
           you: (text) => {
             setOffered(false);
@@ -343,6 +354,7 @@ export default function App() {
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
             if (name === "get_quote" && result.allowed) {
+              if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
               heroRef.current?.shred();
               if (lastCaller.current) heroRef.current?.say(lastCaller.current);
               const nextQuote = quoteFromTool(event);
@@ -391,6 +403,7 @@ export default function App() {
           },
           ended: (why) => {
             callRef.current = null;
+            turned.current = performance.now();
             setOnCall(false);
             setCallState("idle");
             setStage("idle");
@@ -421,7 +434,7 @@ export default function App() {
   useEffect(() => void askHours(), []);
 
   function endCall() {
-    callRef.current?.end();
+    if (!tappedTwice()) callRef.current?.end();
   }
 
   function sendLine(text: string) {
@@ -444,11 +457,13 @@ export default function App() {
     sendLine(draft);
   }
 
-  const noticeBox = notice ? (
-    <div className="notice" role="status">
-      <p>{notice.text}</p>
-      {notice.next ? <p>{notice.next}</p> : null}
-      {notice.micAgain && onCall ? (
+  const closedToday = !onCall && (hours.closed === "site" || hours.closed === "visitor") ? closedNotice(hours.closed, hours.opens) : null;
+  const shown = notice ?? closedToday;
+  const noticeBox = shown ? (
+    <div className="notice">
+      <p>{shown.text}</p>
+      {shown.next ? <p>{shown.next}</p> : null}
+      {shown.micAgain && onCall ? (
         <button type="button" onClick={() => callRef.current?.micAgain()}>
           Turn on the microphone
         </button>
@@ -461,6 +476,10 @@ export default function App() {
       <a className="skip" href="#call">
         Skip to the call
       </a>
+      {/* Always here: a screen reader may not read out a status that comes with its words. */}
+      <p className="sr-only" role="status">
+        {shown ? `${shown.text} ${shown.next}` : ""}
+      </p>
       <header className="top">
         <p className="brand">{NAME}</p>
         {voiceName && !onCall ? <p className="top-note">{voiceName}</p> : null}
@@ -483,8 +502,8 @@ export default function App() {
               <span>Send money</span> <span>by talking</span>
             </h1>
             <p className="hero-line">
-              Dollars abroad, or crypto to people you know. Tell the clerk what you want: he picks the most reliable way and
-              catches slips. Code lets nothing move without your clear yes.
+              <strong>Talk or type to an AI payments clerk. The money is made up.</strong> Ask him to send dollars abroad, or crypto
+              to people you know: he picks the most reliable way and catches slips. Code lets nothing move without your clear yes.
             </p>
             <p className="recorded-line" id="recorded">{RECORDED}</p>
             <div className="start-row">
@@ -495,17 +514,11 @@ export default function App() {
                 {lines.length ? "See what code decided" : "Read an example call"}
               </a>
             </div>
-            {!notice && (hours.closed === "site" || hours.closed === "visitor") ? (
-              <div className="notice" role="status">
-                <p>{closedNotice(hours.closed, hours.opens).text}</p>
-                <p>{closedNotice(hours.closed, hours.opens).next}</p>
-              </div>
-            ) : null}
             {noticeBox}
             <p className="sim-note">{SIMULATED}</p>
           </div>
         ) : (
-          <div className="call-panel">
+          <div className="call-panel" ref={panelRef}>
             <h1 id="hero-heading" className="sr-only">
               Send money by talking
             </h1>
@@ -519,6 +532,9 @@ export default function App() {
             {quote ? <QuoteCard quote={quote} state={quoteState} ready={ready} /> : null}
             <div
               className="captions"
+              role="group"
+              aria-label="What was just said"
+              tabIndex={0} // A long answer scrolls in here, and the keyboard has to reach its start.
               ref={captionsRef}
               onScroll={(event) => event.currentTarget.classList.toggle("clipped", event.currentTarget.scrollTop > 0)}
             >

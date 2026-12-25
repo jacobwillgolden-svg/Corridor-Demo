@@ -227,8 +227,8 @@ class CallSession:
                 self.closing = True
                 await self._say_goodbye(ENOUGH if enough in done else OUT_OF_TIME)
                 browser.cancel()
-            elif browser.exception():
-                raise browser.exception()
+            else:
+                why = browser.result()
         except Exception:
             log.exception("call %s broke", self.call_id)
             why = "broke"
@@ -337,21 +337,22 @@ class CallSession:
         # Tool-call commentary is never spoken from this callback.
         return None
 
-    async def _from_browser(self) -> None:
+    async def _from_browser(self) -> str:
+        """Takes what the page sends, until it stops. Gives how the call ended."""
         room, last = float(MESSAGES_AT_ONCE), time.monotonic()
         while not self.ended:
             try:
                 message = await asyncio.wait_for(self.transport.receive(), timeout=QUIET_SECONDS)
             except TimeoutError:
-                return
+                return "line"  # Nobody hung up. A phone that was locked is back later, and has to say what happened.
             if message is None:
-                return
+                return "over"
             await asyncio.sleep(0)  # Messages that are here already are read without a pause, so the other calls get their turn.
             now = time.monotonic()
             room, last = min(MESSAGES_AT_ONCE, room + (now - last) * MESSAGES_A_SECOND) - 1, now
             if room < 0:
                 log.warning("call %s sent too many messages", self.call_id)
-                return
+                return "over"
             kind = message.get("type")
             if kind == "start":
                 continue
@@ -360,7 +361,7 @@ class CallSession:
                 continue
             if kind == "hangup" or kind == "end":
                 self.played.set()
-                return
+                return "over"
             if kind == "played":
                 self.played.set()
                 continue
@@ -390,6 +391,7 @@ class CallSession:
                 self._start(self._speech_ended_audio(message.get("left")))
             elif kind == "barge_in":
                 await self._barge_in()
+        return "over"
 
     def _room_for_a_turn(self) -> bool:
         """A person says a few dozen things in a call. More than that is a script spending the key."""

@@ -24,6 +24,8 @@ export type CallEvents = {
   mode: (mode: Mode) => void;
   /** Some answers are only written from here on. `back`: when Google's voice has its next day, or empty if it's only for a moment. */
   noVoice: (back: string) => void;
+  /** The browser holds his voice back. Some phones do after the question about the microphone, until the next touch. */
+  heldBack: (on: boolean) => void;
   /** A yes typed while he speaks is kept until he has finished, or it wouldn't count. */
   kept: (on: boolean) => void;
   you: (text: string) => void;
@@ -64,6 +66,7 @@ const MORE_TO_COME = 60; // Seconds. Not all of his line is here yet, so he can'
 const HOLD_MS = 6_000; // No answer on who has the floor, so he goes on.
 const LONGEST_FRAMES = Math.round(18_000 / FRAME_MS); // A little under the 20 seconds the server takes.
 const SETTLE_MS = 400; // A phone moves the sound over when the microphone opens, and what plays meanwhile is lost.
+const HELD_BACK_MS = 1_000; // He should be heard by now.
 const ASK_MS = 25_000; // Nobody answered the question about the microphone, so he picks up without it.
 const READY_MS = 20_000;
 const PING_MS = 4_000;
@@ -74,6 +77,7 @@ const LOST_PINGS = 3; // A dead connection can stay "open" for minutes, so the p
 const YES_WORDS = "yes|yeah|yep|yup|ok|okay|sure|correct|confirm|go ahead|send it|swap it|do it|absolutely";
 const A_YES = new RegExp(`^\\W*(?:${YES_WORDS})\\b(?:\\W|\\b(?:${YES_WORDS}|please|now|and|thanks|thank you)\\b)*$`, "i");
 const STATES: string[] = ["listening", "hearing", "thinking", "speaking"];
+const CUT_OFF: Ending[] = ["time", "enough", "manners", "broke", "line"]; // By the server. Otherwise somebody hung up.
 
 function asMode(value: unknown): Mode {
   return value === "live" || value === "backup" ? value : "demo";
@@ -108,6 +112,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   const early: string[] = []; // Typed before he picked up.
   let keptYes = "";
   let speaking = false; // By the server: between two sentences the page has nothing to play.
+  let greeted = false; // Until then it's his turn, whatever the server calls it.
   let frame = 0;
   let giveUp = 0;
   let unanswered = 0; // Counted in pings, not time: a page that was busy for a while has not lost the line.
@@ -177,7 +182,20 @@ export function startCall(events: CallEvents, talk = true): Call {
 
   // A phone stops a page's sound for a call or an alarm, and leaves it stopped.
   const soundAgain = () => {
-    if (!over && !document.hidden && sound.state !== "running") void sound.resume().catch(() => undefined);
+    if (sound.state === "running") heard();
+    else if (!over && !document.hidden) void sound.resume().catch(() => undefined);
+  };
+
+  let heldBack = 0;
+  const speaks = () => {
+    if (heldBack || sound.state === "running") return;
+    heldBack = window.setTimeout(() => events.heldBack(true), HELD_BACK_MS);
+  };
+  const heard = () => {
+    if (!heldBack) return;
+    window.clearTimeout(heldBack);
+    heldBack = 0;
+    events.heldBack(false);
   };
   sound.addEventListener("statechange", soundAgain);
   document.addEventListener("visibilitychange", soundAgain);
@@ -213,6 +231,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     document.removeEventListener("visibilitychange", lineThere);
     window.clearTimeout(checking);
     window.clearTimeout(holding);
+    window.clearTimeout(heldBack);
     void awake?.release().catch(() => undefined);
     sound.removeEventListener("statechange", soundAgain);
     window.clearTimeout(giveUp);
@@ -305,7 +324,8 @@ export function startCall(events: CallEvents, talk = true): Call {
         events.stopped(text, String(said.why ?? ""));
         break;
       case "state":
-        if (STATES.includes(String(said.state))) events.state(said.state as CallState);
+        greeted ||= said.state !== "listening";
+        if (greeted && STATES.includes(String(said.state))) events.state(said.state as CallState);
         speaking = said.state === "speaking";
         if (said.state !== "listening") break;
         if (sound.state !== "running") {
@@ -323,7 +343,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         finish("denied");
         break;
       case "ended":
-        finish(said.why === "time" || said.why === "enough" || said.why === "manners" || said.why === "broke" ? said.why : "over");
+        finish(CUT_OFF.find((why) => why === said.why) ?? "over");
         break;
     }
   }
@@ -340,6 +360,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       unanswered = 0;
       if (event.data instanceof ArrayBuffer) {
         if (!deaf) voice.pcm(new Uint8Array(event.data));
+        speaks();
         return;
       }
       let said: unknown;
@@ -367,8 +388,9 @@ export function startCall(events: CallEvents, talk = true): Call {
     const stream = await opened;
     window.clearTimeout(unasked);
     if (over || socket) return;
+    events.mic("off"); // Answered. It opens once he has picked up.
     if (stream) {
-      await sound.resume().catch(() => undefined);
+      void sound.resume().catch(() => undefined); // Not waited for: there may be no answer before the next touch, and he was never called.
       await new Promise((done) => window.setTimeout(done, SETTLE_MS));
     }
     dial();

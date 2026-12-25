@@ -84,12 +84,15 @@ async def test_gemini_goes_out_while_a_free_caller_talks(google):  # noqa: F811
     await caller.hang_up()
 
 
-def test_the_page_can_ask_first(google, some):  # noqa: F811
+def test_the_page_can_ask_first(google, some, monkeypatch):  # noqa: F811
+    """The start page said "closed for today" once others had used up the free talking, while the next call was live."""
     from app.main import app
 
     page = TestClient(app)
     assert page.get("/api/hours").json() == {"mic": True, "why": "", "opens": opens_at()}
     some(0, 100)
+    assert page.get("/api/hours").json()["why"] == "", "a live call has minutes of its own"
+    monkeypatch.setattr(limits._LIVE_CAP, "total", 0)
     assert page.get("/api/hours").json()["why"] == "site"
 
 
