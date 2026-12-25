@@ -150,6 +150,41 @@ test("what fades with him was his own voice, and what doesn't is somebody else's
   assert.ok(says(() => 0.3) >= 3);
 });
 
+test("what stopped him once and was himself doesn't stop him there again", () => {
+  // Without an echo canceller one loud word of his stopped him eleven times: he was told that it was he, and went on into the same word.
+  const stops = (says: (echo: ReturnType<typeof hisEcho>) => void, mic: number) => {
+    const echo = hisEcho();
+    for (let i = 0; i < 60; i++) echo.frame(0.1, 0.5, false);
+    for (let i = 0; i < 4; i++) echo.frame(0.4, 0.5, false);
+    echo.suspect(true);
+    for (let i = 0; i < 9; i++) echo.frame(0.4, 0.1, false); // The room holds the word for a moment, so it doesn't fade.
+    const remains = echo.remains();
+    echo.suspect(false, true);
+    says(echo);
+    for (let i = 0; i < 20; i++) echo.frame(0, 0, false);
+    for (let i = 0; i < 20; i++) echo.frame(0.1, 0.5, false);
+    return [remains, mic > echo.frame(mic, 0.5, false)];
+  };
+  assert.deepEqual(stops((echo) => echo.wrong(), 0.4), [true, false]);
+  assert.deepEqual(stops((echo) => echo.right(), 0.4), [true, true], "somebody who has cut in once isn't taken for him the next time");
+});
+
+test("only what stays as loud as it was goes on after he got quieter", () => {
+  const remains = (mic: (his: number) => number, voice = 0.5) => {
+    const echo = hisEcho();
+    for (let i = 0; i < 60; i++) echo.frame(0.05, 0.5, false);
+    for (let i = 0; i < 10; i++) echo.frame(mic(voice), voice, false);
+    echo.suspect(true);
+    for (let i = 0; i < 12; i++) echo.frame(mic(voice / 5), voice / 5, false);
+    return echo.remains();
+  };
+  assert.equal(remains((his) => 0.8 * his), false, "his own voice");
+  assert.equal(remains((his) => 0.8 * his + 0.02), false, "in a room that isn't quite quiet");
+  assert.equal(remains(() => 0.3), true, "a caller");
+  assert.equal(remains((his) => 0.3 + 0.1 * his), true, "with some of him");
+  assert.equal(remains(() => 0.3, 0), true, "while he takes a breath");
+});
+
 test("a voice has a pitch, and a breath has none", () => {
   const frames = (sound: Float32Array) => Array.from({ length: Math.floor(sound.length / 640) }, (_, i) => Int16Array.from(sound.subarray(i * 640, (i + 1) * 640), (one) => one * 32767));
   const share = (sound: Float32Array) => frames(sound).filter(voiced).length / frames(sound).length;

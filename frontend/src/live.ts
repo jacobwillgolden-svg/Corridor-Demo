@@ -408,6 +408,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         voice.line(text);
         break;
       case "flush":
+        echo.right();
         letGo();
         forgetYes();
         record.ends("cut", voice.rest(), voice.holes());
@@ -417,6 +418,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         break;
       case "carry_on":
         if (said.nobody) echo.wrong();
+        else echo.right();
         if (said.yes) [keptYes, typedYes] = [String(said.yes), false]; // Said over his last words, so it's passed on once he has finished.
         carryOn();
         if (!voice.busy() && !awaitingPlayed) sayYes();
@@ -632,7 +634,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         let since = loudFrames; // How many frames ago they began,
         let began = 0; // also when he was still speaking.
         if (hisTurn && !held) {
-          const found = doubt.frame(loud, near.still());
+          const found = doubt.frame(loud, near.still() && echo.remains());
           if (found.is === "nobody" || found.is === "unsure") return;
           since = found.since;
           echo.suspect(false, found.is === "caller");
