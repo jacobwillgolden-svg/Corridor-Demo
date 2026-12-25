@@ -456,11 +456,13 @@ export default function App() {
     sendLine(draft);
   }
 
-  const noticeBox = notice ? (
-    <div className="notice" role="status">
-      <p>{notice.text}</p>
-      {notice.next ? <p>{notice.next}</p> : null}
-      {notice.micAgain && onCall ? (
+  const closedToday = !onCall && (hours.closed === "site" || hours.closed === "visitor") ? closedNotice(hours.closed, hours.opens) : null;
+  const shown = notice ?? closedToday;
+  const noticeBox = shown ? (
+    <div className="notice">
+      <p>{shown.text}</p>
+      {shown.next ? <p>{shown.next}</p> : null}
+      {shown.micAgain && onCall ? (
         <button type="button" onClick={() => callRef.current?.micAgain()}>
           Turn on the microphone
         </button>
@@ -473,6 +475,10 @@ export default function App() {
       <a className="skip" href="#call">
         Skip to the call
       </a>
+      {/* Always here: a screen reader may not read out a status that comes with its words. */}
+      <p className="sr-only" role="status">
+        {shown ? `${shown.text} ${shown.next}` : ""}
+      </p>
       <header className="top">
         <p className="brand">{NAME}</p>
         {voiceName && !onCall ? <p className="top-note">{voiceName}</p> : null}
@@ -507,12 +513,6 @@ export default function App() {
                 {lines.length ? "See what code decided" : "Read an example call"}
               </a>
             </div>
-            {!notice && (hours.closed === "site" || hours.closed === "visitor") ? (
-              <div className="notice" role="status">
-                <p>{closedNotice(hours.closed, hours.opens).text}</p>
-                <p>{closedNotice(hours.closed, hours.opens).next}</p>
-              </div>
-            ) : null}
             {noticeBox}
             <p className="sim-note">{SIMULATED}</p>
           </div>

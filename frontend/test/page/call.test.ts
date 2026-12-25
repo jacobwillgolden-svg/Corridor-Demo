@@ -183,3 +183,22 @@ inBrowser("a double tap neither ends the call it began nor begins another", asyn
   await pause(600);
   await startCall(page); // A single tap still works right after.
 });
+
+// A screen reader reads out what changes in a status, but often not a status that comes with its words already in it.
+inBrowser("a notice changes a status that was there before it, on the start page and in a call", async (open) => {
+  const page = await open();
+  await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+  await page.evaluate(() => {
+    (window as any).region = document.querySelector("[role=status]");
+    (window as any).desk.microphone = "refused";
+  });
+  const reads = (words: string) => {
+    const region: Element | null = (window as any).region;
+    return region?.isConnected && region.textContent!.includes(words) ? "" : `a screen reader isn't told "${words}"`;
+  };
+  await startCall(page);
+  await settles(page, reads, "He can't reach your microphone.");
+  await says(page, [{ type: "ended", why: "time" }]);
+  await settles(page, reads, "That call reached its time limit.");
+  assert.equal(await page.evaluate(() => document.querySelectorAll("[role=status]").length), 1, "and it's read out once");
+});
