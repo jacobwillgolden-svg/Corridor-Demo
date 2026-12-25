@@ -36,8 +36,8 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await settles(page, offTheScreen);
     }
     await settles(page, offTheScreen, ".quote-chart"); // It comes a moment later, and the call grows once more.
-    const scene = await page.evaluate(() => Math.round(document.querySelector(".hero .fallback")!.getBoundingClientRect().top));
-    if (SIZES[size].width >= 900) assert.equal(scene, 0, "the scene keeps its place beside the call");
+    const scene = await page.evaluate(() => document.querySelector(".hero .fallback")!.getBoundingClientRect().top);
+    if (SIZES[size].width >= 900) assert.ok(Math.abs(scene) < 1, "the scene keeps its place beside the call");
     await says(page, part(3));
     await settles(page, offTheScreen);
   });

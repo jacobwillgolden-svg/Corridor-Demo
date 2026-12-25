@@ -264,7 +264,7 @@ a:focus-visible {
   justify-content: flex-start;
   gap: var(--space-3);
   padding: 13vh 6% 5%;
-  max-width: min(42rem, 50vw);
+  max-width: min(36rem + 12vw, 50vw); /* The padding grows with the window, and the headline needs its 36rem. */
   pointer-events: none;
 }
 

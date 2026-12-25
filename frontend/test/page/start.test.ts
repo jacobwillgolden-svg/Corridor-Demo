@@ -29,4 +29,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
       return [".hero h1", ".hero-line", ".start-row .primary"].filter((what) => !whole(what)).map((what) => `${what} isn't whole on the screen`).join(", ");
     });
   });
+
+  inBrowser(`the headline is on two lines, ${size}`, async (open) => {
+    const page = await open({ size });
+    await settles(page, () => {
+      const lines = [...document.querySelectorAll<HTMLElement>(".hero h1 span")].map((span) => Math.round(span.offsetHeight / parseFloat(getComputedStyle(span).lineHeight)));
+      return lines.join() === "1,1" ? "" : `"Send money" and "by talking" take ${lines.join(" and ") || "no"} lines`;
+    });
+  });
 }

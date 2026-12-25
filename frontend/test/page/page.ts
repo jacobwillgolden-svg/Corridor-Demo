@@ -17,6 +17,7 @@ export const SIZES = {
   "small phone": { width: 320, height: 568 },
   laptop: { width: 1366, height: 650 },
   "wide screen": { width: 1920, height: 960 },
+  "very wide screen": { width: 2560, height: 1300 },
 } as const;
 export type Size = keyof typeof SIZES;
 
