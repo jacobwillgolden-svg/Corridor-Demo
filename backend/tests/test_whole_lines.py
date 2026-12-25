@@ -1,5 +1,5 @@
-"""He finishes his lines. On 25 December 2026 he didn't, in a quiet room either: a scrap of his own voice in the microphone was written down
-as a word and cut him off, and a voice that broke off in the middle of a line stayed like that, for every later caller too."""
+"""He finishes his lines. Until 25 December 2026 a scrap of his own voice in the microphone was written down as a word and cut him off, and a
+voice that broke off in the middle of a line stayed like that, for every later caller too."""
 
 import asyncio
 import time
@@ -8,7 +8,7 @@ import pytest
 
 from app import gemini, heard, limits, loud, said_before, whole_voice
 from app.db import EventLog
-from app.session import MOST_ASIDES, CallSession
+from app.session import MOST_ASIDES, CallSession, _just_said
 from tests.test_backup import Caller, google  # noqa: F401
 from tests.test_noise import ID, SEND, hears  # noqa: F401
 from tests.test_over_him import _at_the_read_back, _speaking
@@ -31,7 +31,7 @@ async def _played_and_asks(caller):
     lines = len(caller.seen("agent"))
     await caller.transport.inbox.put({"type": "played"})
     await _until(lambda: len(caller.seen("agent")) > lines and caller.seen("turn")[-1]["n"] == caller.session.turn_index)
-    assert caller.seen("agent")[-1]["text"] == loud.SURE_SEND and not caller.session.state.transfers()
+    assert caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN and not caller.session.state.transfers()
 
 
 def a_voice(line: str, letters_a_second: float = 16.0) -> bytes:
@@ -136,8 +136,8 @@ async def test_his_own_question_in_the_microphone_sends_no_money(google, hears, 
     await asyncio.sleep(0.4)
     await caller.transport.inbox.put({"type": "played"})
     await asyncio.sleep(0.4)
-    assert caller.seen("agent")[-1]["text"] == loud.SURE_SEND
-    for echo in ("Tell me to send it.", "Send it.", "Send it or tap the button."):
+    assert caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN
+    for echo in ("Tell me in a few words.", "What to do.", "What to do, or tap the button."):
         hears["text"] = echo
         for message in (SCRAP, {"type": "speech_end", "left": 0.3}):
             await caller.transport.inbox.put(message)
@@ -171,6 +171,49 @@ async def test_what_he_asks_for_then_counts_also_over_his_last_words(google, hea
     await caller.hang_up()
 
 
+@pytest.mark.parametrize("words", ["Send it.", "Sure.", "Yes."])
+async def test_he_takes_the_words_he_has_asked_for(google, hears, words):  # noqa: F811
+    """Right after his last word. They were taken for his own voice, since they were somewhere in his line."""
+    caller = await _at_the_read_back()
+    _speaks_on(caller)
+    await _aside(caller, hears, "Yes.", left=0.9)
+    await _played_and_asks(caller)
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(0.1)
+    hears["text"] = words
+    for message in (SCRAP, {"type": "speech_end", "left": 0}):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: caller.session.state.transfers())
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+def test_only_his_last_words_can_be_in_the_microphone():
+    line = "I need a clear yes. Please confirm: 50 dollars to Maria Gonzalez in Panama. Shall I send it?"
+    assert _just_said(line, 0) == "Panama. Shall I send it?"
+    assert _just_said(line, 1.5) == "dollars to Maria Gonzalez in Panama. Shall I send it?"
+    assert _just_said(line, 60) == line
+
+
+async def test_if_the_page_let_go_of_a_yes_he_asks(google, hears):  # noqa: F811
+    """A yes over his last words is kept until he has finished. But then the page heard more from them, and that was only a cough."""
+    caller = await _at_the_read_back()
+    _speaks_on(caller)
+    hears["text"] = "Yes, send it."
+    for message in (SCRAP, {"type": "speech_end", "left": 1.0, "k": 7}):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: caller.seen("carry_on"))
+    assert caller.seen("carry_on")[-1] == {"type": "carry_on", "nobody": False, "yes": "Yes, send it.", "k": 7}
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(0.1)
+    hears["text"] = ""
+    for message in (SCRAP, {"type": "speech_end"}):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN)
+    assert caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN and not caller.session.state.transfers()
+    await caller.hang_up()
+
+
 async def test_a_short_yes_that_sends_nothing_is_an_answer_also_when_it_comes_late(google, monkeypatch):  # noqa: F811
     def slowly(pcm, live=False):
         time.sleep(0.5)
@@ -187,20 +230,21 @@ async def test_a_short_yes_that_sends_nothing_is_an_answer_also_when_it_comes_la
     await caller.hang_up()
 
 
-async def test_he_asks_also_when_the_words_come_after_he_has_finished(google, monkeypatch):  # noqa: F811
-    """A short yes over his last word, and speech to text took longer than the word. Nobody said anything, and both waited."""
+@pytest.mark.parametrize("words, short", [("Yes.", True), ("Yes, send it.", False)])
+async def test_he_asks_also_when_the_words_come_after_he_has_finished(google, monkeypatch, words, short):  # noqa: F811
+    """A yes over his last word, and speech to text took longer than the page waits. Nobody said anything, and both waited."""
     def slowly(pcm, live=False):
         time.sleep(0.5)
-        return "Yes."
+        return words
 
     monkeypatch.setattr("app.session.transcribe", slowly)
     caller = await _at_the_read_back()
-    for message in (SCRAP, {"type": "speech_end", "left": 0.3, "aside": True}):
+    for message in (SCRAP, {"type": "speech_end", "left": 0.3, **({"aside": True} if short else {})}):
         await caller.transport.inbox.put(message)
     await asyncio.sleep(0.2)
     await caller.transport.inbox.put({"type": "played"})
     await asyncio.sleep(1)
-    assert caller.seen("agent")[-1]["text"] == loud.SURE_SEND and not caller.session.state.transfers()
+    assert caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN and not caller.session.state.transfers()
     await caller.hang_up()
 
 

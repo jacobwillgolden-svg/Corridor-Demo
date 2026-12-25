@@ -56,7 +56,7 @@ LINES = (
     config.MISHEARD,
     config.CANT_HEAR,
     loud.COME_CLOSER,
-    loud.SURE_SEND,
+    loud.BE_CERTAIN,
     loud.TYPE_IT,
     config.ENGLISH,
     FIXED_LINE,

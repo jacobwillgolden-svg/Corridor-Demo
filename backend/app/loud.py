@@ -13,12 +13,12 @@ from typing import NamedTuple
 from app.config import MISHEARD
 from app.numbers import extract_numbers
 from app.policy import caller_digit_stream
+from app.script import _AGAIN as ASKS_TO_HEAR_IT_AGAIN
 from app.script import NOT_FOLLOWED, NOT_FOLLOWED_AGAIN
 
 COME_CLOSER = "It's loud where you are. Come closer to the microphone and say it once more, or type it to me."
-# There's no "yes" in these two. His own voice in the microphone would be one, and what they say over his last words would pass for his.
-SURE_SEND = "I want to be sure I heard you. Tell me to send it, or tap the button."
-SURE_SWAP = "I want to be sure I heard you. Tell me to swap it, or tap the button."
+# There's no "yes", "sure" or "send it" in it. His own voice in the microphone would be one, and theirs over his last words would pass for his.
+BE_CERTAIN = "I want to be certain I heard you. Tell me in a few words what to do, or tap the button."
 WHICH_NUMBER = "The noise got into that number. Say it once more, or type it to me."
 TYPE_IT = "I still can't make it out. Type it to me, and I'll carry on."
 
@@ -31,7 +31,8 @@ class How(NamedTuple):
     """What the page says with the end of what was said."""
 
     noisy: bool = False  # With music or voices around them that aren't much quieter than they are.
-    aside: bool = False  # A sound of half a second or less, and he went on over it.
+    aside: bool = False  # A short sound, and he went on over it.
+    k: int = 0  # Which of the sounds over him it is. The answer to it says so too, for they may have spoken again by then.
 
 
 def whole_yes(text: str) -> bool:
@@ -67,6 +68,8 @@ class Lost:
 
     def __init__(self) -> None:
         self.times = 0
+        self.lines: list[str] = []
+        self.stage, self.old = "", 0
 
     def again(self, line: str) -> str:
         """What he says now, or nothing."""
@@ -75,3 +78,13 @@ class Lost:
 
     def found(self) -> None:
         self.times = 0
+
+    def round_again(self, line: str, stage: str, said: str) -> bool:
+        """Twice in a row he'd say what he has said before, the call hasn't moved, and nobody asked to hear it again. It's a song that goes on,
+        and he reads the transfer out to it each time."""
+        if stage != self.stage:
+            self.stage, self.old = stage, 0
+            self.lines.clear()
+        self.old = self.old + 1 if line in self.lines else 0
+        self.lines.append(line)
+        return self.old > 1 and not ASKS_TO_HEAR_IT_AGAIN.search(said)
