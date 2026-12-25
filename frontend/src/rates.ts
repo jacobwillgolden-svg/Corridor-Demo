@@ -147,7 +147,7 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
         point.date > timestamp.slice(0, 10) || point.date <= (series.at(-1)?.date ?? "")) return null;
     series.push({ date: point.date, rate: point.rate });
   }
-  if (series.length < 2 || series.length > 30 || series.at(-1)?.date !== series_as_of) return null;
+  if (series.length < 2 || series.length > 366 || series.at(-1)?.date !== series_as_of) return null;
   return {
     code, kind, mid, desk_buy, desk_sell, source, provider: String(provider), as_of, timestamp,
     series_source, series_provider: String(series_provider), series_as_of, series,

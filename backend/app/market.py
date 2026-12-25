@@ -24,10 +24,13 @@ _VOLATILE_COINS = {"BTC", "ETH"}
 
 FX_REFRESH_SECONDS = 3600
 CRYPTO_REFRESH_SECONDS = 480
-HISTORY_REFRESH_SECONDS = 86400
+HISTORY_REFRESH_SECONDS = 21600  # Asked for once a day, a value that came out a little later would be missing until the next.
+RETRY_SECONDS = 900  # When no answer came.
 CRYPTO_STALE_SECONDS = 1800
 RATE_LIMIT_BACKOFF_SECONDS = 900
-SERIES_DAYS = 30
+# How far back the graph goes, in days before today.
+MONTH_DAYS = 30
+YEAR_DAYS = 364  # CoinPaprika gives a rolling year for free, and refuses a start that is even a little older (docs.coinpaprika.com).
 
 
 @dataclass(frozen=True)
@@ -74,8 +77,8 @@ def _series_decimals(value: float) -> int:
     return 2 if value >= 1000.0 else 4
 
 
-def simulated_series(code: str, anchor: float, today: date, days: int = SERIES_DAYS) -> list[dict[str, Any]]:
-    """Deterministic 30-day simulated history ending on the current anchor rate."""
+def simulated_history(code: str, anchor: float, today: date) -> dict[str, Any]:
+    """A made-up month that ends on the current anchor rate, the same all day. There is no made-up year."""
     key = code.upper()
     decimals = _series_decimals(anchor)
     if key == "PAB" or key in _STABLECOINS:
@@ -91,18 +94,22 @@ def simulated_series(code: str, anchor: float, today: date, days: int = SERIES_D
     current = anchor
     low = anchor * (1.0 - max_pct)
     high = anchor * (1.0 + max_pct)
-    for _ in range(days - 1):
+    for _ in range(MONTH_DAYS):
         shock = rng.uniform(-step_pct, step_pct) * anchor
         pull = 0.12 * (anchor - current)
         current = min(high, max(low, current + shock + pull))
         values.append(current)
     values.reverse()
 
-    start_date = today - timedelta(days=days - 1)
-    return [
-        {"date": (start_date + timedelta(days=idx)).isoformat(), "rate": round(val, decimals)}
-        for idx, val in enumerate(values)
-    ]
+    start = today - timedelta(days=MONTH_DAYS)
+    return {
+        "series": [
+            {"date": (start + timedelta(days=idx)).isoformat(), "rate": round(val, decimals)}
+            for idx, val in enumerate(values)
+        ],
+        "series_source": "simulated", "series_provider": "simulator", "series_as_of": today.isoformat(),
+        "history_days": 0,
+    }
 
 
 class MarketRates:
@@ -127,18 +134,21 @@ class MarketRates:
         return live_rates_enabled() or (self._enabled is True and isinstance(self._transport, httpx.MockTransport))
 
     def _fetch(self, key: str, provider: str, interval: int, url: str, params: dict,
-               consume: Callable[[list[dict]], None]) -> None:
+               consume: Callable[[list[dict]], None]) -> int:
+        """The status of the answer. 0 when nothing was due, or none came."""
         now = self._clock.now()
         with self._lock:
             if key in self._busy or now < max(self._due.get(key, 0), self._backoff.get(provider, 0)):
-                return
+                return 0
             self._busy.add(key)
             self._due[key] = now + interval
 
+        status = 0
         try:
             with httpx.Client(timeout=4, transport=self._transport, trust_env=False) as client:
                 response = client.get(url, params=params)
-            if response.status_code == 429:
+            status = response.status_code
+            if status == 429:
                 try:
                     wait = float(response.headers.get("Retry-After", "0"))
                 except ValueError:
@@ -146,7 +156,7 @@ class MarketRates:
                 wait = max(RATE_LIMIT_BACKOFF_SECONDS, min(wait, 21600))
                 with self._lock:
                     self._backoff[provider] = self._clock.now() + wait
-            payload = response.json() if response.status_code == 200 else []
+            payload = response.json() if status == 200 else []
             consume([row for row in payload if isinstance(row, dict)] if isinstance(payload, list) else [])
         except Exception:
             # Client, decoding and schema errors all count as a missed update.
@@ -155,6 +165,9 @@ class MarketRates:
         finally:
             with self._lock:
                 self._busy.remove(key)
+                if status in (0, 429) or status >= 500:
+                    self._due[key] = now + min(interval, RETRY_SECONDS)
+        return status
 
     def refresh_if_due(self, code: str | None = None) -> None:
         if not self._is_enabled():
@@ -249,34 +262,37 @@ class MarketRates:
             else:
                 self._missed_history.add(key)
 
-    def get_history(self, key: str, anchor: float) -> dict[str, Any]:
+    def _ask_history(self, key: str, today: date, days: int, interval: int) -> int:
+        start = today - timedelta(days=days)
+        if key in COIN_IDS:
+            url, provider = f"{COIN_URL}/{COIN_IDS[key]}/historical", "coinpaprika"
+            params = {"start": start.isoformat(), "interval": "1d", "quote": "usd"}
+        else:
+            url, provider = FX_URL, "frankfurter"
+            params = {"base": "USD", "quotes": key, "from": start.isoformat(), "to": today.isoformat()}
+        return self._fetch(f"{key} {days}", provider, interval, url, params,
+                           lambda rows: self._history(key, start, today, rows))
+
+    def get_history(self, key: str, anchor: float, year: bool = False) -> dict[str, Any]:
+        """The daily values of the last month, or year. `history_days`: how far back the real ones go."""
         if key not in ALL_CODES:
             raise KeyError(key)
         today = datetime.fromtimestamp(self._clock.now(), timezone.utc).date()
-        start = today - timedelta(days=SERIES_DAYS - 1)
         if self._is_enabled():
-            if key in COIN_IDS:
-                provider = "coinpaprika"
-                url = f"{COIN_URL}/{COIN_IDS[key]}/historical"
-                params = {"start": start.isoformat(), "interval": "1d", "quote": "usd"}
-            else:
-                provider = "frankfurter"
-                url = FX_URL
-                params = {"base": "USD", "quotes": key, "from": start.isoformat(), "to": today.isoformat()}
-            self._fetch(key, provider, HISTORY_REFRESH_SECONDS, url, params,
-                        lambda rows: self._history(key, start, today, rows))
+            status = self._ask_history(key, today, YEAR_DAYS, HISTORY_REFRESH_SECONDS)
+            if 400 <= status < 500 and status != 429:  # Refused, so not that far back.
+                self._ask_history(key, today, MONTH_DAYS, 0)
             with self._lock:
                 points = self._series.get(key, {})
                 missed = key in self._missed_history
-            days = sorted(day for day in points if start <= day <= today)
+            real = sorted(day for day in points if today - timedelta(days=YEAR_DAYS) <= day <= today)
+            days = real if year else [day for day in real if day >= today - timedelta(days=MONTH_DAYS)]
             if len(days) >= 2:
                 stale = missed or days[-1] < today - timedelta(days=1) or (key in FIAT_CODES and today.weekday() >= 5)
                 return {
                     "series": [{"date": day.isoformat(), "rate": points[day]} for day in days],
                     "series_source": "last" if stale else "live",
-                    "series_provider": provider, "series_as_of": days[-1].isoformat(),
+                    "series_provider": "coinpaprika" if key in COIN_IDS else "frankfurter",
+                    "series_as_of": days[-1].isoformat(), "history_days": (today - real[0]).days,
                 }
-        return {
-            "series": simulated_series(key, anchor, today), "series_source": "simulated",
-            "series_provider": "simulator", "series_as_of": today.isoformat(),
-        }
+        return simulated_history(key, anchor, today)
