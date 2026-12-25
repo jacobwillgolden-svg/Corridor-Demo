@@ -90,7 +90,7 @@ inBrowser("a call that ended while the phone was locked says so when the phone i
   assert.equal(await page.evaluate(() => scrollY), 0);
 });
 
-inBrowser("sound that the browser holds back until a touch is asked for, and the line goes when it is there", async (open) => {
+inBrowser("sound that the browser holds back until a touch is asked for, and doesn't keep the call from starting", async (open) => {
   const page = await open();
   await page.evaluate(() => {
     const Sound = window.AudioContext;
@@ -101,7 +101,7 @@ inBrowser("sound that the browser holds back until a touch is asked for, and the
         void super.suspend();
       }
       resume() {
-        return touched ? super.resume() : Promise.reject(new DOMException("It needs a touch.", "NotAllowedError"));
+        return touched ? super.resume() : new Promise<void>(() => {}); // As the standard has it: no answer until the sound may start.
       }
     };
     (window as any).touch = () => {

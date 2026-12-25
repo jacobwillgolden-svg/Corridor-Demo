@@ -390,7 +390,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (over || socket) return;
     events.mic("off"); // Answered. It opens once he has picked up.
     if (stream) {
-      await sound.resume().catch(() => undefined);
+      void sound.resume().catch(() => undefined); // Not waited for: there may be no answer before the next touch, and he was never called.
       await new Promise((done) => window.setTimeout(done, SETTLE_MS));
     }
     dial();
