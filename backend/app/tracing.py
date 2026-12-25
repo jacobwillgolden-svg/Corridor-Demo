@@ -32,6 +32,7 @@ LAST_SECONDS = 3.0  # What the server waits for Langfuse when it stops.
 
 ENDED = {
     "over": "the caller hung up, or left",
+    "line": "nothing came from the page any more",
     "time": "the call reached its time limit",
     "enough": "the caller said as much as one call has room for",
     "manners": "the clerk hung up after a warning about language",

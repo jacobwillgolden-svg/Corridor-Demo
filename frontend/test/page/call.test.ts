@@ -71,3 +71,10 @@ for (const [why, ready] of Object.entries({
     assert.doesNotMatch(await page.evaluate(told), /out loud/);
   });
 }
+
+inBrowser("a call that ended while the phone was locked says so when the phone is opened", async (open) => {
+  const page = await open();
+  await startCall(page);
+  await says(page, [...part(0), { type: "ended", why: "line" }]);
+  await settles(page, () => (/line dropped/.test(document.querySelector(".hero-copy .notice")?.textContent ?? "") ? "" : "the start page says nothing about it"));
+});

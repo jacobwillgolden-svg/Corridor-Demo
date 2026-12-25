@@ -137,3 +137,12 @@ async def test_barge_in_flushes_playback(tmp_path):
     assert transport.flushed >= 1
     await transport.inbox.put({"type": "hangup"})
     await asyncio.wait_for(task, timeout=20)
+
+
+async def test_a_page_that_went_quiet_hears_that_the_line_dropped(tmp_path, monkeypatch):
+    """A phone that was locked for a minute: the call was gone, and the page came back without a word about it."""
+    monkeypatch.setattr("app.session.QUIET_SECONDS", 0.5)
+    transport = MemoryTransport()
+    session = CallSession(transport, log=EventLog(tmp_path / "c.db"), call_seconds=25)
+    await asyncio.wait_for(session.run(), timeout=20)
+    assert transport.events[-1] == {"type": "ended", "why": "line"}

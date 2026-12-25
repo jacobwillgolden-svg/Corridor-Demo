@@ -74,6 +74,7 @@ const LOST_PINGS = 3; // A dead connection can stay "open" for minutes, so the p
 const YES_WORDS = "yes|yeah|yep|yup|ok|okay|sure|correct|confirm|go ahead|send it|swap it|do it|absolutely";
 const A_YES = new RegExp(`^\\W*(?:${YES_WORDS})\\b(?:\\W|\\b(?:${YES_WORDS}|please|now|and|thanks|thank you)\\b)*$`, "i");
 const STATES: string[] = ["listening", "hearing", "thinking", "speaking"];
+const CUT_OFF: Ending[] = ["time", "enough", "manners", "broke", "line"]; // By the server. Otherwise somebody hung up.
 
 function asMode(value: unknown): Mode {
   return value === "live" || value === "backup" ? value : "demo";
@@ -323,7 +324,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         finish("denied");
         break;
       case "ended":
-        finish(said.why === "time" || said.why === "enough" || said.why === "manners" || said.why === "broke" ? said.why : "over");
+        finish(CUT_OFF.find((why) => why === said.why) ?? "over");
         break;
     }
   }
