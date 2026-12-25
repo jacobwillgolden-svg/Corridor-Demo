@@ -12,7 +12,7 @@ from app.config import MISHEARD
 from tests.test_backup import Caller, google  # noqa: F401
 from tests.test_endings import _model
 from tests.test_noise import ID, SEND, hears  # noqa: F401
-from tests.test_over_him import _at_the_read_back
+from tests.test_over_him import _at_the_read_back, _speaking
 
 LOUD_SOUND = ({"type": "audio", "pcm": b"\x00\x10" * 4000}, {"type": "speech_end", "noisy": True})
 
@@ -55,19 +55,55 @@ async def test_a_songs_yeah_sends_no_money(google, ear, sung):  # noqa: F811
     caller = await _waiting_for_a_yes()
     assert await _in_the_noise(caller, ear, sung) == loud.WHOLE_YES
     assert not caller.session.state.transfers() and caller.seen("lost")
-    await _in_the_noise(caller, ear, "Yes, send it.")  # He said how, and that counts at once.
+    await _in_the_noise(caller, ear, "Yes, send it.", "Yeah, send it.")  # He said how, and that counts at once.
     assert len(caller.session.state.transfers()) == 1, caller.seen("agent")
     await caller.hang_up()
 
 
-async def test_nor_does_one_sung_over_his_last_words(google, hears):  # noqa: F811
+@pytest.mark.parametrize("second", ["Yes. No, wait.", "Guess who's sending it.", "", None])
+async def test_a_whole_yes_has_to_be_heard_alike_twice(google, monkeypatch, second):  # noqa: F811
+    """At the edge of what can be made out, a free recogniser wrote "Yes, send it." for "Yes, no, wait."."""
+    tries = ["Yes, send it.", second]
+
+    def transcribe(pcm, live=False):
+        if (said := tries.pop(0)) is None:
+            raise RuntimeError("busy")
+        return said
+
+    monkeypatch.setattr("app.session.transcribe", transcribe)
+    caller = await _waiting_for_a_yes()
+    await caller.turn(*LOUD_SOUND)
+    assert caller.seen("agent")[-1]["text"] == loud.WHOLE_YES and not caller.session.state.transfers()
+    await caller.says("Yes")  # A tap on the button.
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words, asks", [("Yeah.", False), ("Yes, send it.", True)])
+async def test_nor_does_one_sung_over_his_last_words(google, hears, words, asks):  # noqa: F811
     """Without noise it would be kept, and count once he has finished."""
     caller = await _at_the_read_back()
-    hears["text"] = "Yeah."
+    hears["text"] = words
     for message in ({"type": "audio", "pcm": b"\x00\x10" * 4000}, {"type": "speech_end", "left": 0.6, "noisy": True}):
         await caller.transport.inbox.put(message)
     await asyncio.sleep(1)
-    assert caller.seen("carry_on")[0]["yes"] == "" and not caller.session.state.transfers()
+    assert caller.seen("carry_on")[0]["yes"] == ""
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(0.4)
+    assert (caller.seen("agent")[-1]["text"] == loud.WAS_THAT_A_YES) is asks and not caller.session.state.transfers()
+    await caller.hang_up()
+
+
+async def test_a_yes_that_sends_nothing_counts_in_a_loud_room_too(google, hears):  # noqa: F811
+    caller = Caller()
+    await caller.turn()
+    await caller.says(ID)
+    await _speaking(caller, "How long does it take to Panama?")
+    hears["text"] = "Yes."
+    for message in ({"type": "audio", "pcm": b"\x00\x10" * 4000}, {"type": "speech_end", "left": 0.6, "noisy": True}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.5)
+    assert caller.seen("carry_on")[-1]["yes"] == "Yes."
     await caller.hang_up()
 
 

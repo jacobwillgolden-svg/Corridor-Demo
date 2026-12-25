@@ -1,6 +1,7 @@
 """Says how well the page listened: from the results of calls.ts, and the sound it sent for each line.
 
     python evals/loud-room/score.py <folder with calls> <folder with results> [--texts texts.json]
+    python evals/loud-room/score.py calls before after [--texts before.json after.json]        # Side by side.
 
 A line is heard when one turn holds all of it, first word to last. It ends in time when the turn is over within 1.2 seconds
 of the last word, and not before it. `texts.json` is what a recogniser wrote down for each .pcm file of the results (16 kHz,
@@ -123,24 +124,36 @@ def judged(call: dict, lines: dict) -> list[dict]:
     return found
 
 
-def table(lines: list[dict]) -> str:
-    rows = defaultdict(list)
-    for line in lines:
-        rows[(line["room"], line["strength"])].append(line)
-    order = {"quiet": 0, "low voice": 1, "traffic": 2, "crowd": 3, "music": 4, "song": 5, "talker": 6}
-    worded = any("words" in line for line in lines)
-    out = ["| Around the caller | Caller above it | Lines | Heard whole | Ended in time | Late, middle / worst tenth | Noise sent, s a line | He is held up |" + (" Right | Wrong | Ask again |" if worded else "")]
-    out.append("|" + " --- |" * (8 + 3 * worded))
-    for (room, strength), some in sorted(rows.items(), key=lambda row: (order.get(row[0][0], 9), -(row[0][1] or 0))):
-        late = sorted(line["late"] if line["late"] is not None else 21.0 for line in some)
-        held = [line["held"] for line in some if line["held"] is not None]
-        percent = lambda key: f"{100 * sum(bool(line[key]) for line in some) / len(some):.0f} %"
-        row = [room, "" if strength is None else f"{strength} dB", str(len(some)), percent("heard"), percent("in_time"),
-               f"{median(late):.1f} / {late[int(len(late) * 0.9)]:.1f} s", f"{sum(line['extra'] for line in some) / len(some):.1f}",
-               f"{100 * sum(one > 0.6 for one in held) / max(1, len(held)):.0f} %"]
-        if worded:
-            row += [f"{100 * sum(line.get('words') == what for line in some) / len(some):.0f} %" for what in ("right", "wrong", "missing")]
-        out.append("| " + " | ".join(row) + " |")
+HEADS = ["Heard whole", "Ended in time", "Late, middle / worst tenth", "Noise sent, s a line", "He is held up"]
+WORDS = ["Right", "Wrong", "Ask again"]
+ORDER = {"quiet": 0, "low voice": 1, "traffic": 2, "crowd": 3, "music": 4, "song": 5, "talker": 6}
+
+
+def cells(some: list[dict]) -> list[str]:
+    late = sorted(line["late"] if line["late"] is not None else 21.0 for line in some)
+    held = [line["held"] for line in some if line["held"] is not None]
+
+    def percent(found: list[bool]) -> str:
+        return f"{100 * sum(found) / max(1, len(found)):.0f} %"
+
+    row = [percent([line["heard"] for line in some]), percent([line["in_time"] for line in some]), f"{median(late):.1f} / {late[int(len(late) * 0.9)]:.1f} s",
+           f"{sum(line['extra'] for line in some) / len(some):.1f}", percent([one > 0.6 for one in held])]
+    if "words" in some[0]:
+        row += [percent([line["words"] == what for line in some]) for what in ("right", "wrong", "missing")]
+    return row
+
+
+def table(versions: list[list[dict]]) -> str:
+    """One row for each room and strength. With two versions, each cell says what it was and what it is."""
+    rows: dict = defaultdict(lambda: [[] for _ in versions])
+    for at, lines in enumerate(versions):
+        for line in lines:
+            rows[(line["room"], line["strength"])][at].append(line)
+    heads = ["Around the caller", "Caller above it", "Lines", *HEADS, *(WORDS if "words" in versions[0][0] else [])]
+    out = ["| " + " | ".join(heads) + " |", "|" + " --- |" * len(heads)]
+    for (room, strength), some in sorted(rows.items(), key=lambda row: (ORDER.get(row[0][0], 9), -(row[0][1] or 0))):
+        found = [" → ".join(dict.fromkeys(both)) for both in zip(*map(cells, some))]
+        out.append("| " + " | ".join([room, "" if strength is None else f"{strength} dB", str(len(some[0])), *found]) + " |")
     return "\n".join(out)
 
 
@@ -148,22 +161,26 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ask = argparse.ArgumentParser()
     ask.add_argument("calls")
-    ask.add_argument("results")
-    ask.add_argument("--texts", default="")
+    ask.add_argument("results", nargs="+")
+    ask.add_argument("--texts", nargs="*", default=[])
     given = ask.parse_args()
     lines = json.loads((Path(given.calls) / "lines.json").read_text(encoding="utf-8"))
     lines["half"] = {"kind": "pause", "numbers": lines["half1"]["numbers"], "words": lines["half2"]["words"]}
-    calls = [call for part in sorted(Path(given.results).glob("results-*.json")) for call in json.loads(part.read_text(encoding="utf-8"))]
-    found = [line for call in sorted(calls, key=lambda call: call["id"]) for line in judged(call, lines)]
-    if given.texts:
-        texts = json.loads(Path(given.texts).read_text(encoding="utf-8"))
+    versions = []
+    for at, results in enumerate(given.results):
+        calls = [call for part in sorted(Path(results).glob("results-*.json")) for call in json.loads(part.read_text(encoding="utf-8"))]
+        found = [line for call in sorted(calls, key=lambda call: call["id"]) for line in judged(call, lines)]
+        versions.append(found)
+        if at >= len(given.texts):
+            continue
+        texts = json.loads(Path(given.texts[at]).read_text(encoding="utf-8"))
         for line in found:
             text = texts.get(line["turn"] or "", "")
             line["words"] = right({**lines[line["name"]], "kind": line["kind"]}, text) if text else "missing"
         sung = [text for line in found for name in line["noise_turns"] if (text := texts.get(name))]
         yes = sum(bool(YES.search(text)) and not NO.search(text) and len(text.split()) < 5 for text in sung)
-        print(f"{len(sung)} turns with nobody in them were written down as words, {yes} of them as a yes.\n")
-    print(table(found))
+        print(f"{results}: {len(sung)} turns with nobody in them were written down as words, {yes} of them as a yes.\n")
+    print(table(versions))
 
 
 if __name__ == "__main__":

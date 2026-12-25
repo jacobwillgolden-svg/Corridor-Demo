@@ -66,12 +66,15 @@ async def test_a_short_stop_still_stops_him(google, hears, words):  # noqa: F811
 
 async def test_a_yes_over_his_last_word_still_counts_once_he_has_finished(google, hears):  # noqa: F811
     caller = await _at_the_read_back()
-    await _aside(caller, hears, "Yes, send it.", left=0.4)
+    hears["text"] = "Yes, send it."
+    for message in (SCRAP, {"type": "speech_end", "left": 0.4}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.4)
     assert caller.seen("carry_on")[-1]["yes"] == "Yes, send it." and not caller.session.state.transfers()
     await caller.hang_up()
 
 
-@pytest.mark.parametrize("words", ["Sure.", "Yes.", "Okay."])
+@pytest.mark.parametrize("words", ["Sure.", "Yes.", "Okay.", "Sure, send it."])
 async def test_a_short_yes_over_his_question_may_be_himself_so_he_asks(google, hears, words):  # noqa: F811
     """A scrap of his own "Shall I send it?" is written down as "Sure.", and that would send the money."""
     caller = await _at_the_read_back()
@@ -195,6 +198,15 @@ def test_where_he_goes_on():
     assert whole_voice.rest_of(sentences, 1.5) == sentences
     assert whole_voice.rest_of(sentences, 3.0) == sentences[1:]
     assert whole_voice.rest_of(sentences, 60) == sentences[-1:]
+
+
+async def test_a_line_that_was_made_before_goes_out_in_pieces(desk, monkeypatch):
+    """In one it was 300 KB, and on a weak line the page heard nothing until all of it was there, not even its pong, and hung up."""
+    session, _, _ = desk
+    monkeypatch.setitem(gemini._spoken, LINE, a_voice(LINE))
+    await session._say_line(LINE, fixed=False)
+    sent = session.transport.audio
+    assert b"".join(sent) == a_voice(LINE) and {len(piece) for piece in sent[:-1]} == {whole_voice.PIECE}
 
 
 async def test_nothing_more_of_it_goes_out_once_he_is_stopped(desk, monkeypatch):

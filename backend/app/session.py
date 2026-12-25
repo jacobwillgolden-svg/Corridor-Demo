@@ -517,20 +517,27 @@ class CallSession:
 
     async def _unsure(self, text: str, pcm: bytes) -> tuple[str, str] | None:
         """In a loud room, what he asks instead of acting on a yes or a number that may be the music's, and why."""
-        # What the money rules would take for a yes. "I do" and "let's go" are in every other song.
-        agrees = self._agrees(text) or self.policy._clear_yes(text)
-        if self.policy.prepared and self.policy.readback_played and agrees and not loud.whole_yes(text):
-            return (loud.WHOLE_YES_SWAP if self.policy.prepared.kind in SWAPS else loud.WHOLE_YES), "it was loud there, and the yes may have been the music's"
-        if not loud.has_a_number(text):
+        yes = self._sends_it(text)
+        if not yes and not loud.has_a_number(text):
             return None
-        try:  # Google's other model hears the whole recording. Numbers that music makes up don't come out alike twice.
+        whole = loud.WHOLE_YES_SWAP if self.policy.prepared and self.policy.prepared.kind in SWAPS else loud.WHOLE_YES
+        if yes and not loud.whole_yes(text):
+            return whole, "it was loud there, and the yes may have been the music's"
+        try:  # Google's other model hears the whole recording. What music makes up doesn't come out alike twice.
             other = await asyncio.wait_for(asyncio.to_thread(transcribe, pcm, self.hears), timeout=SECOND_EAR_SECONDS)
         except Exception as exc:
-            log.warning("no second try at a number: %s", type(exc).__name__)
-            return None  # He reads every amount back before it moves.
-        if loud.same_numbers(text, other):
+            log.warning("no second ear: %s", type(exc).__name__)
+            other = None
+        if yes:
+            alike = other and self._sends_it(other) and not _TURNS_DOWN.search(other)
+            return None if alike else (whole, "it was loud there, and the yes wasn't heard alike twice")
+        if other is None or loud.same_numbers(text, other):  # Without a second ear the first one counts. He reads every amount back.
             return None
         return loud.WHICH_NUMBER, "it was loud there, and the number wasn't heard alike twice"
+
+    def _sends_it(self, text: str) -> bool:
+        """What the money rules would take for a yes to what he has read back. "I do" and "let's go" are in every other song."""
+        return bool(self.policy.prepared and self.policy.readback_played and (self._agrees(text) or self.policy._clear_yes(text)))
 
     async def _ask_again(self, line: str, why: str, noisy: bool = True) -> None:
         """He says so once, and the page offers typing for as long as he can't make it out."""
@@ -548,20 +555,12 @@ class CallSession:
         # A "no" or "wait" always stops him, even if he has just said the word himself. Not in a scrap of sound: that may be he.
         sure = not how.aside and (not self.policy.prepared or _TURNS_DOWN.search(text))
         own = text if sure else " ".join(text.split()[_his_words(text, self.line, least=1):])
-        # The "Sure." in a song, or in a scrap of his own "Shall I send it?", sends no money.
-        plain_yes_counts = not how.noisy and not (how.aside and self.policy.prepared)
         if not re.search(r"\w", own):
             await self._carry_on("a noise")
         elif reading_back and (_A_YES.fullmatch(text) or _LISTENING.fullmatch(text)):
-            # The yes counts once he has said it all. Only one said over his last words is kept till then.
-            at_the_end = left <= NEARLY_DONE_SECONDS and bool(_A_YES.fullmatch(own))
-            kept = own if at_the_end and (loud.whole_yes(own) or plain_yes_counts) else ""
-            self.maybe_yes = at_the_end and not kept and not how.noisy
-            await self._carry_on("a yes over the read-back", kept)
+            await self._carry_on("a yes over the read-back", self._yes_for_later(own, left, how))
         elif (self.speaking or left > NEARLY_DONE_SECONDS) and (_LISTENING.fullmatch(text) or _A_YES.fullmatch(text)):
-            # A yes near the end of his question is an answer, once he has asked it.
-            answer = left <= NEARLY_DONE_SECONDS and _A_YES.fullmatch(text) and (loud.whole_yes(text) or plain_yes_counts)
-            await self._carry_on("listening", text if answer else "")
+            await self._carry_on("listening", self._yes_for_later(text, left, how))
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
             await self._carry_on("are you there")
         elif how.aside and not _TURNS_DOWN.search(own):  # A syllable of his own is written down as any word at all: "Hello.", "$100."
@@ -569,6 +568,15 @@ class CallSession:
         else:
             return False
         return True
+
+    def _yes_for_later(self, said: str, left: float, how: loud.How) -> str:
+        """A yes over his last words is the answer once he has said them all. But no money is sent on one from a loud room, or on a scrap of
+        sound that may be his own "Shall I send it?". Then he asks."""
+        if left > NEARLY_DONE_SECONDS or not _A_YES.fullmatch(said):
+            return ""
+        counts = not self.policy.prepared or not (how.noisy or how.aside)
+        self.maybe_yes = not counts and (loud.whole_yes(said) or not how.noisy)
+        return said if counts else ""
 
     async def _carry_on(self, why: str, kept: str = "") -> None:
         """Nobody took the floor, so he goes on where he stopped. On a live call from a phone on 2026-12-20 his own voice

@@ -15,6 +15,7 @@ BYTES_A_SECOND = 24_000 * 2
 LETTERS_A_SECOND = 13.5  # A little slower than he speaks, so he rather says a sentence twice than leaves one out.
 TOO_FAST = 25.0  # Letters a second. Nobody reads like that: some of the line is missing.
 BARELY = 0.4  # Seconds. As good as nothing.
+PIECE = BYTES_A_SECOND // 5  # A line that was made before is here in one piece of 300 KB. Nobody waits for the whole of it, and no pong waits behind it.
 FIRST_SOUND_SECONDS = 6.0  # For a new line. His words are on the screen meanwhile, and without a sound they would be all there is.
 
 
@@ -52,6 +53,7 @@ class Voice:
 
     def _begin(self) -> None:
         self._pieces = self._ask(self.unsaid)
+        self._here = b""  # Not handed on yet.
         self._came, self._since = 0, 0.0
 
     @property
@@ -67,7 +69,7 @@ class Voice:
 
     async def next(self) -> bytes | None:
         """The next piece, or nothing once that was all. Raises what broke it if there's no going on."""
-        while True:
+        while not self._here:
             try:
                 async with asyncio.timeout(self._waits()):
                     piece = await asyncio.to_thread(next, self._pieces, None)
@@ -80,10 +82,14 @@ class Voice:
                 log.warning("his voice broke off after %.1f s (%s), so he says the last %d letters again", self.broke_off, type(exc).__name__, len(self.unsaid))
                 self._begin()
                 continue
-            if piece:
-                self._since = self._since or time.monotonic()
-                self._came += len(piece)
-            return piece
+            if piece is None:
+                return None
+            self._since = self._since or time.monotonic()
+            self._came += len(piece)
+            self._here = piece
+        await asyncio.sleep(0)  # The other calls get their turn.
+        piece, self._here = self._here[:PIECE], self._here[PIECE:]
+        return piece
 
     def close(self) -> None:
         with contextlib.suppress(ValueError, AttributeError):  # Still making a piece after a timeout.
