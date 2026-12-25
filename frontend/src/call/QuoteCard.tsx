@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Coin } from "../coins/Coin";
 import { coins, isSwap, money, type QuoteView, type ReadyView } from "../decisions";
 import {
   chartGeometry,
@@ -329,6 +330,7 @@ export function QuoteCard({ quote: quoted, state, ready }: Props) {
             <span className="quote-box-amount">{send.amountNode}</span>
             <span className="quote-box-code">{send.codeLabel}</span>
           </div>
+          <Coin what={send.codeLabel} moved={state === "sent"} />
         </div>
         <div className="quote-swap-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
@@ -348,6 +350,7 @@ export function QuoteCard({ quote: quoted, state, ready }: Props) {
             <span className="quote-box-amount">{get.amountNode}</span>
             <span className="quote-box-code">{get.codeLabel}</span>
           </div>
+          <Coin what={get.codeLabel} moved={state === "sent"} />
         </div>
       </div>
 

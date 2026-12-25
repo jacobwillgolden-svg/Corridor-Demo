@@ -1,19 +1,17 @@
+import { SmallCoin } from "../coins/Coin";
 import { coins, money, type Balances } from "../decisions";
 import { useCount } from "../ui/motion";
 
-/** The coins he can hold, in this order. Each has our own round mark, as dollars do. */
+/** The coins he can hold, in this order. */
 const COINS = ["USDT", "USDC", "BTC", "ETH"];
-const MARKS: Record<string, string> = { USD: "$", USDT: "T", USDC: "U", BTC: "₿", ETH: "Ξ" };
 
 function Held({ what, amount }: { what: string; amount: number }) {
   const shown = useCount(amount);
   const figure = (value: number) => (what === "USD" ? money(value, "USD").replace(/\.00$/, "") : coins(value, what).replace(` ${what}`, ""));
   const places = what.startsWith("USD") ? 100 : 1e6;
   return (
-    <span className={`held held-${what.toLowerCase()}`}>
-      <span className="held-mark" aria-hidden="true">
-        {MARKS[what]}
-      </span>
+    <span className="held">
+      <SmallCoin what={what} />
       <span className="held-figure">
         <span aria-hidden="true">{figure(Math.round(shown * places) / places)}</span>
         <span className="sr-only">{what === "USD" ? money(amount, "USD") : coins(amount, what)}</span>

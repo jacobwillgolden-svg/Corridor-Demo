@@ -619,7 +619,7 @@ input::placeholder {
   white-space: nowrap;
 }
 
-/* What they have, in two pockets: dollars, and coins. Each with our own round mark. It counts when money moves. */
+/* What they have, in two pockets: dollars, and coins. It counts when money moves. */
 .wallet {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -656,24 +656,6 @@ input::placeholder {
   gap: 5px;
   white-space: nowrap;
 }
-
-.held-mark {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  font-size: 0.64rem;
-  font-weight: 700;
-  color: #04101f;
-  background: var(--mark, var(--button));
-}
-
-.held-usd { --mark: var(--confirmed); }
-.held-usdt { --mark: #4fc3a1; }
-.held-usdc { --mark: #4d9fff; }
-.held-btc { --mark: #e0a15a; }
-.held-eth { --mark: #a9b4ff; }
 
 .held-figure {
   font-size: 0.95rem;
@@ -2265,17 +2247,11 @@ select {
     gap: 4px;
   }
 
-  .held-mark {
-    width: 14px;
-    height: 14px;
-    font-size: 0.5rem;
-  }
-
   .held-figure {
     font-size: 0.82rem;
   }
 
-  /* On a phone the round marks name the coins; screen readers still hear them. */
+  /* On a phone the marks name the coins; screen readers still hear them. */
   .held-name {
     display: none;
   }
