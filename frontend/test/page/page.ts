@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "vite";
 
 const HERE = import.meta.dirname;
@@ -15,6 +15,7 @@ const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javas
 export const SIZES = {
   phone: { width: 390, height: 664 },
   "small phone": { width: 320, height: 568 },
+  "phone on its side": { width: 750, height: 342 },
   laptop: { width: 1366, height: 650 },
   "wide screen": { width: 1920, height: 960 },
   "very wide screen": { width: 2560, height: 1300 },
@@ -44,8 +45,9 @@ let folder = "";
 const answers = new Map<string, unknown>();
 const waiting = new Map<RegExp, Promise<void>>();
 const browsers = new Map<string, Browser>();
+let running: Promise<void> | undefined;
 
-before(async () => {
+async function start() {
   folder = await mkdtemp(join(tmpdir(), "corridor-page-"));
   await build({ root: resolve(HERE, "../.."), logLevel: "error", build: { outDir: folder, chunkSizeWarningLimit: 1000 } });
   server = createServer(async (request, response) => {
@@ -66,9 +68,10 @@ before(async () => {
   });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   address = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-});
+}
 
 after(async () => {
+  if (!running) return; // --test-name-pattern found nothing here.
   for (const browser of browsers.values()) await browser.close();
   server.close();
   server.closeAllConnections();
@@ -91,6 +94,7 @@ type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<s
 export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<Page>) => Promise<void>) {
   for (const engine of (process.env.BROWSERS || "chromium").split(",")) {
     test(`${name} (${engine})`, { timeout: 60_000 }, async () => {
+      await (running ??= start());
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {

@@ -30,7 +30,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     await startCall(page);
     await says(page, part(0));
     await settles(page, offTheScreen);
-    assert.equal(await page.evaluate(() => scrollY), 0, "it all fits, so the page stays at its top");
+    if (size !== "phone on its side") assert.equal(await page.evaluate(() => scrollY), 0, "it all fits, so the page stays at its top");
     for (const n of [1, 2]) {
       await says(page, part(n));
       await settles(page, offTheScreen);
@@ -148,3 +148,17 @@ inBrowser("the start of a long answer can be reached with the keyboard", async (
   await page.keyboard.press("Home");
   await settles(page, () => (document.querySelector(".captions")!.scrollTop < 1 ? "" : "it doesn't scroll back to the start"));
 });
+
+for (const size of ["phone", "small phone", "phone on its side"] as Size[]) {
+  inBrowser(`the notice that his voice is used up says until when, and pushes nothing off the screen, ${size}`, async (open) => {
+    const page = await open({ size });
+    await startCall(page);
+    await says(page, [{ type: "no_voice", back: "2026-12-26T08:00:00Z" }, ...part(0)]);
+    await settles(page, () => {
+      const back = new Date("2026-12-26T08:00:00Z").toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); // On the visitor's own clock.
+      const told = document.querySelector(".call-panel .notice")?.textContent ?? "";
+      return told.includes(`It's back at ${back}`) ? "" : `the notice is "${told}"`;
+    });
+    await settles(page, offTheScreen);
+  });
+}

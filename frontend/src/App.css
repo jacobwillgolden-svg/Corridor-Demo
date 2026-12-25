@@ -2026,21 +2026,17 @@ select {
     flex: 1 1 auto;
   }
 
-  /* The scene above, the call below, all of it on one screen. */
+  /* The scene above, the call below, all of it on one screen. A quote or a notice makes it longer. */
   .hero.in-call {
     --scene: clamp(96px, calc(100dvh - 600px), 46dvh);
     display: flex;
     flex-direction: column;
-    height: 100dvh;
-    min-height: min-content;
+    min-height: 100dvh; /* WebKit doesn't take min-content here, and cut the end off. */
     padding-top: var(--scene);
   }
 
-  /* Let the call grow when a quote and captions need more than one screen. */
   .hero.in-call:has(.quote) {
     --scene: clamp(64px, calc(100dvh - 800px), 32dvh);
-    height: auto;
-    min-height: 100dvh;
   }
 
   .in-call .hero-canvas,
@@ -2482,7 +2478,6 @@ select {
 @media (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
   .hero.in-call {
     padding: 0 0 0 36%;
-    height: 100dvh;
   }
 
   .in-call .hero-canvas,
