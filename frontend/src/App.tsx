@@ -193,9 +193,9 @@ export default function App() {
   const panelRef = useRef<HTMLDivElement>(null);
   const [micOn, setMicOn] = useState(false);
   const [micAsked, setMicAsked] = useState(false); // The browser is asking, and he hasn't picked up yet.
+  const [hisVoice, setHisVoice] = useState<CallRecord | null>(null); // Of the last call: how his lines came through.
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [hisVoice, setHisVoice] = useState<CallRecord | null>(null);
   const [hours, setHours] = useState<{ closed: Closed | ""; opens: string }>({ closed: "", opens: "" });
   const voiceName = mode ? VOICES[mode] : "";
   const waits = stage === "readback" || stage === "awaiting_yes";
@@ -311,6 +311,7 @@ export default function App() {
           noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
           heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
           lost: (noisy) => setNotice(lostNotice(noisy)),
+          record: setHisVoice,
           kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
           you: (text) => {
             setOffered(false);
@@ -412,9 +413,8 @@ export default function App() {
             waveRef.current?.voice(level);
             heroRef.current?.voice(level);
           },
-          ended: (why, record) => {
+          ended: (why) => {
             callRef.current = null;
-            setHisVoice(record);
             turned.current = performance.now();
             setOnCall(false);
             setCallState("idle");

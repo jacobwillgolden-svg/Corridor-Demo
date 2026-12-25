@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { asText, inWords, type CallRecord } from "../call-record";
-import "./his-voice.css";
 
 /** After a call: how much of each of his lines was heard, and what stopped it. One tap to read it, one more to send it to somebody. */
 export function HisVoice({ record }: { record: CallRecord }) {
   const [copied, setCopied] = useState(false);
   if (!record.lines.length) return null;
-  const whole = record.lines.filter(({ end }) => end === "all").length;
+  const whole = record.lines.filter(({ end, written }) => end === "all" && !written).length;
 
   async function copy() {
     try {

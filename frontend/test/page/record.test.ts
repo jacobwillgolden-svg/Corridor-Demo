@@ -11,7 +11,7 @@ for (const size of ["small phone", "laptop"] as Size[]) {
     await startCall(page);
     await says(page, [{ type: "agent", text: "Payments desk. My ID is no secret." }, { type: "state", state: "speaking" }]);
     await page.evaluate(() => (window as unknown as { desk: Desk }).desk.speaks(1));
-    await says(page, [{ type: "turn", turn: 1 }]);
+    await says(page, [{ type: "turn", n: 1 }]);
     await settles(page, sent, "played");
     const line = await page.evaluate(() => (window as unknown as { desk: Desk }).desk.sent.find((message) => message.type === "record"));
     assert.equal(line?.end, "all");

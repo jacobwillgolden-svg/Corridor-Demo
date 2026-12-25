@@ -3,7 +3,6 @@
  *     node evals/whole-lines/lines.ts <folder of sounds> <folder for the results> [<the page's folder>]
  *
  * The page's own call code plays him, in the made-up browser of evals/loud-room. README.md says what is in the folder of sounds.
- * DESK=before sends his voice as our server did until 25 December 2026: plain, and a kept line in one piece.
  * For each line: how much of it was heard, how often and how long he was quiet in the middle of it, and why. */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,7 +18,6 @@ const CALLS = Number(process.env.CALLS ?? 6); // Of each kind.
 const TO_WORDS = 0.35; // Seconds: speech to text, which finds no words, because nobody has said any.
 const SPOKEN = 10 ** (-26 / 20); // How loud a caller is at the microphone. Decibels below are under that.
 const STREAMED = 6000; // Samples in a piece.
-const BEFORE = process.env.DESK === "before";
 
 /** What the line does to what the server sends: how much gets through, how late, and how often nothing does. */
 type Link = { kbits: number; late: number; gaps?: { every: number; least: number; most: number } };
@@ -226,7 +224,7 @@ async function run(kind: Case, number: number) {
   let gap = kind.link?.gaps ? (1 + random()) * kind.link.gaps.every : Infinity;
   const sends = (message: Record<string, unknown> | ArrayBuffer) => {
     if (!kind.link) return world.says(message);
-    const bytes = message instanceof ArrayBuffer ? message.byteLength / (BEFORE ? 1 : 4) : 80;
+    const bytes = message instanceof ArrayBuffer ? message.byteLength : 80;
     const { kbits, late, gaps } = kind.link;
     let at = Math.max(world.seconds, free) + bytes / ((kbits * 1000) / 8);
     while (gaps && at > gap) {
@@ -247,7 +245,7 @@ async function run(kind: Case, number: number) {
     if (message.type === "start") {
       sends({ type: "state", state: "listening" });
       sends({ type: "ready", seconds: 300, quote_seconds: 90, mode: "live", mic: true, closed: "", opens: "" });
-    } else if (message.type === "ping") sends({ type: "pong" });
+    } else if (message.type === "ping") sends({ type: "pong", got: world.taken });
     else if (message.type === "played") played = true;
     else if (message.type === "speech_end") {
       const left = typeof message.left === "number" ? message.left : null;
@@ -274,10 +272,10 @@ async function run(kind: Case, number: number) {
     sends({ type: "agent", text: name });
     sends({ type: "state", state: "speaking" });
     // A line that is being made comes about four times as fast as he says it.
-    const size = kind.kept && BEFORE ? half.length : STREAMED;
+    const size = kind.kept ? half.length : STREAMED;
     const every = kind.kept ? 0 : 60;
     for (let at = 0, piece = 0; at < half.length; at += size, piece++) world.clock.set(() => sends(half.slice(at, at + size).buffer), every * piece);
-    world.clock.set(() => (sends({ type: "turn" }), sends({ type: "stage", stage: "" })), every * Math.ceil(half.length / size) + 1);
+    world.clock.set(() => (sends({ type: "turn", n: k + 1 }), sends({ type: "stage", stage: "" })), every * Math.ceil(half.length / size) + 1);
     while (!played && !over && world.seconds < begun + 90) await world.step();
     const one = whatWasHeard(name, half, world.played.slice(before), begun, world.seconds);
     one.stops = stops.length - stopsBefore;

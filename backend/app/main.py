@@ -157,7 +157,7 @@ async def _serve_call(socket: WebSocket) -> None:
         await socket.close()
         return
     try:
-        await _take_call(socket, address, small=start.get("sound") == "small")
+        await _take_call(socket, address)
     finally:
         end_call(address)
 
@@ -183,9 +183,9 @@ async def _on_another_call(address: str) -> bool:
     return False
 
 
-async def _take_call(socket: WebSocket, address: str, small: bool) -> None:
+async def _take_call(socket: WebSocket, address: str) -> None:
     configured = not use_fake_model()
-    transport = BrowserAudioTransport(socket, small)
+    transport = BrowserAudioTransport(socket)
     if configured and await _on_another_call(address):
         await transport.send_event({"type": "denied", "text": ONE_EACH})
         await transport.close()
@@ -209,7 +209,7 @@ async def call_socket(socket: WebSocket) -> None:
 
 _SQUEEZE = {
     ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-    ".svg": "image/svg+xml", ".glb": "model/gltf-binary", ".bin": "application/octet-stream",
+    ".svg": "image/svg+xml", ".glb": "model/gltf-binary",
 }
 
 

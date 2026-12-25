@@ -1,11 +1,10 @@
 import { audioContext } from "./audio";
+import { hisEcho } from "./over-him";
+import { voiceOut } from "./voice-out";
 import { callRecord, deviceOf, type CallRecord } from "./call-record";
 import { ears, type Ears } from "./listen/ears";
 import { nearVoice } from "./listen/near";
 import { overHim } from "./listen/over";
-import { hisEcho } from "./over-him";
-import { unpacked } from "./small-sound";
-import { voiceOut } from "./voice-out";
 
 export type CallState = "listening" | "hearing" | "thinking" | "speaking";
 
@@ -45,13 +44,14 @@ export type CallEvents = {
   state: (state: CallState) => void;
   turn: () => void;
   denied: (text: string) => void;
-  /** `record` says how well his lines came through. */
-  ended: (why: Ending, record: CallRecord) => void;
+  ended: (why: Ending) => void;
   /** Whether the browser is asking for the microphone, it is open, refused, or stopped in the middle. */
   mic: (mic: "asking" | "on" | "off" | "refused" | "stopped") => void;
   /** Loudness, 0 to 1, about 25 and 60 times a second. */
   micLevel: (level: number) => void;
   voiceLevel: (level: number) => void;
+  /** Once, right before `ended`: how well his lines came through. */
+  record: (record: CallRecord) => void;
 };
 
 export type Call = {
@@ -129,7 +129,6 @@ export function startCall(events: CallEvents, talk = true): Call {
   let held = false; // Somebody spoke over him: he is quiet, and keeps his place until it's known who has the floor.
   let holding = 0;
   let talking = false; // The caller, by the microphone.
-  let small = false; // His voice comes in four bits a sample.
   const record = callRecord(() => performance.now() / 1000, (line) => send({ type: "record", ...line }));
   record.record.device = deviceOf(navigator.userAgent);
   const early: string[] = []; // Typed before he picked up.
@@ -144,7 +143,6 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (unanswered >= LOST_PINGS) return lineLost();
     unanswered += 1;
     send({ type: "ping" });
-    record.ping();
   }, PING_MS);
 
   function send(message: Record<string, unknown> | ArrayBuffer) {
@@ -157,7 +155,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (!awaitingPlayed || voice.busy()) return;
     awaitingPlayed = false;
     record.ends("all", 0, voice.holes());
-    send({ type: "played", turn });
+    send({ type: "played", n: turn });
     sayYes();
   }
   voice.onIdle(sendPlayed);
@@ -290,7 +288,8 @@ export function startCall(events: CallEvents, talk = true): Call {
     if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close();
     void opened?.then((stream) => stream?.getTracks().forEach((track) => track.stop()));
     events.voiceLevel(0);
-    events.ended(why, record.record);
+    events.record(record.record);
+    events.ended(why);
   }
 
   /** What's here of his sentence is still heard. The line can't bring any more of it. */
@@ -317,7 +316,6 @@ export function startCall(events: CallEvents, talk = true): Call {
         ready = true;
         window.clearTimeout(giveUp);
         const mode = asMode(said.mode);
-        small = said.sound === "small";
         events.ready(mode, Number(said.quote_seconds) || 90, said.mic ? "" : asClosed(said.closed) || "off", String(said.opens ?? ""));
         if (said.mic) void openMic();
         else {
@@ -328,14 +326,11 @@ export function startCall(events: CallEvents, talk = true): Call {
         early.splice(0).forEach((line) => send({ type: "text", text: line }));
         break;
       }
-      case "pong":
-        record.pong();
-        break;
       case "mode":
         events.mode(asMode(said.mode));
         if (said.mode !== "live") {
           stopMic();
-          carryOn(); // Nobody will tell him now who has the floor.
+          carryOn(); // Nobody is over him any more.
           events.mic("off");
         }
         break;
@@ -360,7 +355,9 @@ export function startCall(events: CallEvents, talk = true): Call {
         voice.then(() => events.agent(text));
         break;
       case "voice":
-        if (!deaf && text) voice.line(text);
+        if (deaf || !text) break;
+        record.wrote(text.length);
+        voice.line(text);
         break;
       case "flush":
         letGo();
@@ -380,7 +377,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       case "turn":
         if (deaf) break;
         awaitingPlayed = true;
-        turn = said.turn;
+        turn = said.n;
         ear?.load(); // His greeting is here and still to be heard, so the line is free for a while.
         voice.then(events.turn);
         break;
@@ -429,13 +426,12 @@ export function startCall(events: CallEvents, talk = true): Call {
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     socket = new WebSocket(`${protocol}://${window.location.host}/ws/call`);
     socket.binaryType = "arraybuffer";
-    socket.onopen = () => send({ type: "start", sound: "small" });
+    socket.onopen = () => send({ type: "start" });
     socket.onmessage = (event) => {
       if (over) return;
       unanswered = 0;
-      record.message();
       if (event.data instanceof ArrayBuffer) {
-        const samples = small ? unpacked(event.data) : new Int16Array(event.data, 0, event.data.byteLength >> 1);
+        const samples = new Int16Array(event.data, 0, event.data.byteLength >> 1);
         if (!deaf) {
           record.came(samples.length / OUT_RATE);
           voice.pcm(samples);
@@ -495,6 +491,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       stream = first ? await first : await askForMic();
       opened = null; // Asked for once. "Turn it on again" asks afresh.
       if (!stream) throw new Error("refused");
+      void micSound.resume().catch(() => undefined); // Outside a tap a phone starts it only now.
       if (micWanted && !over) await micSound!.audioWorklet.addModule("/live-mic.js");
       if (!micWanted || over) {
         stream.getTracks().forEach((track) => track.stop());

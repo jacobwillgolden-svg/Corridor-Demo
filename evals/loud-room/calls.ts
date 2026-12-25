@@ -181,7 +181,7 @@ async function run(call: Call) {
     if (message.type === "start") {
       says({ type: "state", state: "listening" });
       says({ type: "ready", seconds: 300, quote_seconds: 90, mode: "live", mic: true, closed: "", opens: "" });
-    } else if (message.type === "ping") says({ type: "pong" });
+    } else if (message.type === "ping") says({ type: "pong", got: world.taken });
     else if (message.type === "played") {
       if (!speaking) return;
       speaking = false;

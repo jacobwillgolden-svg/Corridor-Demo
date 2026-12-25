@@ -8,8 +8,8 @@ import re
 from typing import Any
 
 MOST_LINES = 120  # On one call.
-_LINE = ("line", "letters", "came", "heard", "waited", "holes", "silent", "stuck", "ping", "quiet")
-_STOP = ("at", "level", "limit", "his", "sure", "took")
+_LINE = ("line", "letters", "written", "came", "heard", "waited", "gap", "holes", "silent", "stuck")
+_STOP = ("at", "level", "limit", "his", "sure", "took", "held")
 _ENDS = {"all", "cut", "typed", "hung up", "sound stopped", "line lost", "over"}
 _WAS = {"caller", "scrap"}
 _THEN = {"went on", "cut"}
@@ -49,11 +49,16 @@ def in_short(found: dict[str, Any]) -> str:
     """One line for the server's log."""
     get = found.get
     parts = [f"heard {get('heard', 0)} of {get('came', 0)} s", f"end: {get('end')}"]
+    if get("written"):
+        parts.append(f"{get('written'):.0f} of {get('letters', 0):.0f} letters only written")
     if get("holes"):
         parts.append(f"{get('holes'):.0f} holes, {get('silent')} s")
-    parts += [f"{one['was']} at {one.get('at')} s, level {one.get('level')} over {one.get('limit')}: {one['then'] or 'open'}" for one in found["stops"]]
+    for one in found["stops"]:
+        parts.append(f"{one['was']} at {one.get('at')} s, level {one.get('level')} over {one.get('limit')}: {one['then'] or 'open'}")
+        if one.get("held"):
+            parts[-1] += f", silent for {one['held']} s"
     if get("sound"):
         parts.append(f"sound {get('sound')}")
     if get("stuck"):
         parts.append(f"clock stood still {get('stuck'):.0f} times")
-    return "; ".join([*parts, f"first sound after {get('waited', 0)} s", f"ping {get('ping', 0):.0f} ms", f"longest silence of the line {get('quiet', 0)} s"])
+    return "; ".join([*parts, f"first sound after {get('waited', 0)} s", f"longest wait for more {get('gap', 0)} s"])

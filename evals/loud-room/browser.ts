@@ -309,6 +309,8 @@ export class World {
   desk: Desk = { hears: () => undefined };
   /** Everything he said, piece by piece. */
   played: Played[] = [];
+  /** How many messages the page has sent. One that can take up a broken connection wants to know with each pong. */
+  taken = 0;
   #speaker: Float32Array;
   #line: { onmessage?: (event: { data: unknown }) => void } | null = null;
   #loading: Promise<unknown> | null = null; // Code that the page has asked for. No time goes by until it's there.
@@ -340,7 +342,7 @@ export class World {
     put("clearInterval", clock.clear);
     put("requestAnimationFrame", (run: (now: number) => void) => clock.set(() => run(clock.now), 1000 / 60));
     put("cancelAnimationFrame", clock.clear);
-    put("performance", { now: () => clock.now, mark() {}, measure() {} });
+    put("performance", { now: () => clock.now, mark() {}, measure() {}, getEntriesByType: () => [] });
     put("location", { protocol: "https:", host: "page", href: "https://page/" });
     put("document", { ...target, hidden: false, visibilityState: "visible" });
     put("window", Object.assign(globalThis, target));
@@ -409,7 +411,10 @@ export class World {
       }
       send(data: string | ArrayBuffer) {
         const message = typeof data === "string" ? (JSON.parse(data) as Record<string, unknown>) : data.slice(0);
-        clock.set(() => world.desk.hears(message));
+        clock.set(() => {
+          if (message instanceof ArrayBuffer || !["start", "ping"].includes(String(message.type))) world.taken += 1;
+          world.desk.hears(message);
+        });
       }
       close() {
         this.readyState = 3;

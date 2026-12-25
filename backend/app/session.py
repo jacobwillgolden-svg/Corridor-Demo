@@ -73,22 +73,18 @@ _ASKS_LANGUAGE = re.compile(r"\b(?:speak|talk in|language)\b|\b(?:spanish|hindi|
 MESSAGES_AT_ONCE = 1000
 MESSAGES_A_SECOND = 100
 
-MORE_TO_COME = 60.0  # Seconds left of a line that has only begun.
-SECOND_EAR_SECONDS = 2.5  # For a number said in a loud room. He asks the other model before he takes it.
-MOST_ASIDES = 40  # Short sounds over him that are written down on one call,
-ASIDE_BYTES = BYTES_A_SECOND * 2  # and how long one can be.
-PIECE_BYTES = 12_000  # A quarter of a second. He begins once the first is there, and nothing waits long behind one: not a pong, not "stop".
-PLAYED_SECONDS = 30.0  # Longer than the line itself. Then the page has no sound, or is gone.
-FIRST_SOUND_SECONDS = 6.0  # For a new line. His words are on the screen meanwhile, and without a sound they would be all there is.
-GOODBYE_SECONDS = 40.0  # For the line he is in, and the goodbye after it.
-MOST_SENTENCES = 6
-
 # Said over him: the sounds of somebody listening, and a yes.
 _LISTENING = re.compile(r"\W*(?:(?:m+h+m+|m+|h+m+|uh[- ]?huh|ah|oh|right|i see|got it|ok|okay)\b\W*)+", re.IGNORECASE)
 _A_YES = re.compile(r"\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|right|go ahead|send it|swap it|do it|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
 _ARE_YOU_THERE = re.compile(r"\W*(?:(?:hello|hey|hi|are you (?:still )?there|(?:is )?any(?:body|one) there|you there|can you hear me|do you hear me)\b\W*)+", re.IGNORECASE)
 # With this much of his line left he is at the last amount or at "Shall I send it?". He still says the rest first.
 NEARLY_DONE_SECONDS = 2.0
+MORE_TO_COME = 60.0  # Seconds left of a line that has only begun.
+MOST_ASIDES = 40  # Short sounds over him that are written down on one call,
+ASIDE_BYTES = BYTES_A_SECOND * 2  # and how long one can be.
+SECOND_EAR_SECONDS = 2.5  # For a number said in a loud room. He asks the other model before he takes it.
+GOODBYE_SECONDS = 40.0  # For the line he is in, and the goodbye after it.
+MOST_SENTENCES = 6  # In one answer.
 
 
 def _plain(text: str) -> list[str]:
@@ -167,10 +163,10 @@ class CallSession:
         self.pcm_buf = bytearray()
         self.said_misheard = False  # Once is enough, until the caller says something.
         self.unheard = loud.Lost()
-        self.noisy = False  # It was loud around the caller in what they said last.
+        self.how = loud.How()  # How it was around them when they spoke last.
         self.line = ""  # All he is saying in this turn, or said in the last one.
         self.line_turn = 0
-        self.sounded = 0  # Bytes of his voice in this turn.
+        self.unsaid = ""  # What would have to be shown of his line if his voice failed now.
         self.asides = 0
         self.maybe_yes = False  # Something like a yes was heard over his last words, and it may have been he himself.
         self.heard_lines = 0
@@ -387,16 +383,19 @@ class CallSession:
             if kind == "hangup" or kind == "end":
                 self.played.set()
                 return "over"
+            if kind == "played" and message.get("n", self.turn_index) != self.turn_index:
+                continue  # Late, and for a line that was cut. It isn't about this one.
             if kind == "played":
-                if message.get("turn") in (None, self.turn_index):  # One for a line that was cut comes late. It isn't about this one.
-                    self.played.set()
+                self.played.set()
                 continue
             if kind == "record":
                 self._heard_line(message)
                 continue
-            if kind == "speech_end" and message.get("aside") is True and len(self.pcm_buf) <= ASIDE_BYTES:
-                self._aside(message.get("left"), message.get("noisy") is True)
-                continue
+            if kind == "speech_end":
+                self.how = loud.How(noisy=message.get("noisy") is True, aside=message.get("aside") is True and len(self.pcm_buf) <= ASIDE_BYTES)
+                if self.how.aside:
+                    self._aside(message.get("left"))
+                    continue
             if kind in {"text", "speech_end"} and not self._room_for_a_turn():
                 self.pcm_buf.clear()
                 self.ears.forget()
@@ -420,19 +419,19 @@ class CallSession:
                 self.ears.hear(pcm)
                 await self._state("hearing")
             elif kind == "speech_end":
-                self._start(self._speech_ended_audio(message.get("left"), message.get("noisy") is True))
+                self._start(self._speech_ended_audio(message.get("left")))
             elif kind == "barge_in":
                 await self._barge_in()
         return "over"
 
-    def _aside(self, left: Any, noisy: bool) -> None:
+    def _aside(self, left: Any) -> None:
         """A short sound over him, and he went on. It counts as nothing they said, or a rubbing cable would use up the call."""
         self.asides += 1
         if self.asides > MOST_ASIDES or len(self.tasks) >= 8:
             self.pcm_buf.clear()
             self.ears.forget()
             return
-        self._start(self._speech_ended_audio(left if left is not None else 0, noisy, aside=True))
+        self._start(self._speech_ended_audio(left if left is not None else 0))
 
     def _heard_line(self, message: dict[str, Any]) -> None:
         """How a line of his came through, by the page. So that after a call that went badly the cause can be read, not guessed."""
@@ -453,23 +452,23 @@ class CallSession:
         self.asked += 1
         return True
 
-    async def _caller_text(self, text: str, stopped_at: float | None = None, transcription_ms: float = 0.0, noisy: bool = False) -> None:
+    async def _caller_text(self, text: str, stopped_at: float | None = None, transcription_ms: float = 0.0) -> None:
         text = " ".join(text.split())
         if not text:
             return
         if len(text) > MAX_TEXT_CHARS:
             await self._say_fixed("That's a lot at once. Could you give me the short version, please?")
             return
-        self.said_misheard, self.noisy = False, noisy
+        self.said_misheard = False
         if self.speaking:
             await self._barge_in()
         await self._agent_turn(text, record=True, stopped_at=stopped_at, transcription_ms=transcription_ms)
 
-    async def _speech_ended_audio(self, left: Any = None, noisy: bool = False, aside: bool = False) -> None:
+    async def _speech_ended_audio(self, left: Any = None) -> None:
         """The caller stopped speaking. `left`: they spoke over him, and he has this many seconds to go. The page holds his
-        voice, or he had just finished (0). `noisy`: with music or voices around them that aren't much quieter than they are.
-        `aside`: it was short, and he is still speaking."""
+        voice, or he had just finished (0)."""
         over = isinstance(left, (int, float)) and not isinstance(left, bool)
+        how = self.how
         pcm = bytes(self.pcm_buf)
         self.pcm_buf.clear()
         self._count_talking()
@@ -501,64 +500,63 @@ class CallSession:
         text = " ".join((text or "").split())
         if over:
             text = _the_callers(text, self.line, float(left))
-            if await self._still_his_turn(text, float(left), noisy, aside):
+            if await self._still_his_turn(text, float(left), how):
                 return
             await self._barge_in()
-        if not text:
-            await self._no_words(noisy)
-            return
-        if not over and self.speaking and await self._still_his_turn(text, MORE_TO_COME):
+        elif text and self.speaking and await self._still_his_turn(text, MORE_TO_COME, how):
             return  # Said while he was still thinking, and he has begun since. An "okay" doesn't cut him off.
-        if noisy and (line := await self._unsure(text, pcm)):
-            await self._ask_again(line, noisy)
+        if text and how.noisy and (unsure := await self._unsure(text, pcm)):
+            await self._ask_again(*unsure)
             return
-        await self._caller_text(text, stopped_at, transcription_ms, noisy)
+        if not text:
+            await self._no_words(how.noisy)
+            return
+        await self._caller_text(text, stopped_at, transcription_ms)
         if not self.live and self.hears and not self.pcm_buf and (closed := talk_refused(self.address)):
             await self._stop_listening(closed)
 
-    async def _unsure(self, text: str, pcm: bytes) -> str:
-        """In a loud room, what he asks instead of acting on a yes or a number that may be the music's."""
+    async def _unsure(self, text: str, pcm: bytes) -> tuple[str, str] | None:
+        """In a loud room, what he asks instead of acting on a yes or a number that may be the music's, and why."""
         # What the money rules would take for a yes. "I do" and "let's go" are in every other song.
         agrees = self._agrees(text) or self.policy._clear_yes(text)
         if self.policy.prepared and self.policy.readback_played and agrees and not loud.whole_yes(text):
-            self.trace.note("unsure", what="a yes")
-            return loud.WHOLE_YES_SWAP if self.policy.prepared.kind in SWAPS else loud.WHOLE_YES
+            return (loud.WHOLE_YES_SWAP if self.policy.prepared.kind in SWAPS else loud.WHOLE_YES), "it was loud there, and the yes may have been the music's"
         if not loud.has_a_number(text):
-            return ""
+            return None
         try:  # Google's other model hears the whole recording. Numbers that music makes up don't come out alike twice.
             other = await asyncio.wait_for(asyncio.to_thread(transcribe, pcm, self.hears), timeout=SECOND_EAR_SECONDS)
         except Exception as exc:
             log.warning("no second try at a number: %s", type(exc).__name__)
-            return ""  # He reads every amount back before it moves.
+            return None  # He reads every amount back before it moves.
         if loud.same_numbers(text, other):
-            return ""
-        self.trace.note("unsure", what="a number")
-        return loud.WHICH_NUMBER
+            return None
+        return loud.WHICH_NUMBER, "it was loud there, and the number wasn't heard alike twice"
 
-    async def _ask_again(self, line: str, noisy: bool) -> None:
+    async def _ask_again(self, line: str, why: str, noisy: bool = True) -> None:
         """He says so once, and the page offers typing for as long as he can't make it out."""
         await self.transport.send_event({"type": "lost", "noisy": noisy})
         if line := self.unheard.again(line):
+            self._because("a fixed line", why)
             await self._say_fixed(line)
         elif not self.turn_lock.locked():
             await self._state("listening")
 
-    async def _still_his_turn(self, text: str, left: float, noisy: bool = False, aside: bool = False) -> bool:
+    async def _still_his_turn(self, text: str, left: float, how: loud.How) -> bool:
         """Whether what was said over him leaves him the floor: a noise, his own voice, "mhm", or a yes before he has read it all."""
         reading_back = self.policy.prepared and not self.policy.readback_played
         # With a transfer waiting, no word of his own is the caller's yes, or his "Shall I send it?" would send it.
         # A "no" or "wait" always stops him, even if he has just said the word himself. Not in a scrap of sound: that may be he.
-        sure = not aside and (not self.policy.prepared or _TURNS_DOWN.search(text))
+        sure = not how.aside and (not self.policy.prepared or _TURNS_DOWN.search(text))
         own = text if sure else " ".join(text.split()[_his_words(text, self.line, least=1):])
         # The "Sure." in a song, or in a scrap of his own "Shall I send it?", sends no money.
-        plain_yes_counts = not noisy and not (aside and self.policy.prepared)
+        plain_yes_counts = not how.noisy and not (how.aside and self.policy.prepared)
         if not re.search(r"\w", own):
             await self._carry_on("a noise")
         elif reading_back and (_A_YES.fullmatch(text) or _LISTENING.fullmatch(text)):
             # The yes counts once he has said it all. Only one said over his last words is kept till then.
             at_the_end = left <= NEARLY_DONE_SECONDS and bool(_A_YES.fullmatch(own))
             kept = own if at_the_end and (loud.whole_yes(own) or plain_yes_counts) else ""
-            self.maybe_yes = at_the_end and not kept and not noisy
+            self.maybe_yes = at_the_end and not kept and not how.noisy
             await self._carry_on("a yes over the read-back", kept)
         elif (self.speaking or left > NEARLY_DONE_SECONDS) and (_LISTENING.fullmatch(text) or _A_YES.fullmatch(text)):
             # A yes near the end of his question is an answer, once he has asked it.
@@ -566,7 +564,7 @@ class CallSession:
             await self._carry_on("listening", text if answer else "")
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
             await self._carry_on("are you there")
-        elif aside and not _TURNS_DOWN.search(own):  # A syllable of his own is written down as any word at all: "Hello.", "$100."
+        elif how.aside and not _TURNS_DOWN.search(own):  # A syllable of his own is written down as any word at all: "Hello.", "$100."
             await self._carry_on("a scrap of sound")
         else:
             return False
@@ -580,14 +578,14 @@ class CallSession:
         await self.transport.send_event({"type": "carry_on", "nobody": why == "a noise", "yes": kept})
         await self._state("speaking" if self.speaking else "listening")
 
-    async def _no_words(self, noisy: bool = False) -> None:
+    async def _no_words(self, noisy: bool) -> None:
         """A door, a fan, a television. He asks once, in case it was the caller, and never talks over a read-back they heard."""
         if self.said_misheard or self.policy.readback_played or self.turn_lock.locked():
             if not self.turn_lock.locked():
                 await self._state("listening")
             return
         self.said_misheard = True
-        await self._ask_again(loud.COME_CLOSER if noisy else MISHEARD, noisy)
+        await self._ask_again(loud.COME_CLOSER if noisy else MISHEARD, "no words came out of what the microphone took", noisy)
 
     async def _choose_voice(self) -> None:
         if not self.live:
@@ -727,11 +725,11 @@ class CallSession:
             if stranger:
                 self.history = self.history[len(before) :]  # The note was for the script.
             self.answer_ready_at = self.clock()
-            if not loud.cant_make_it_out(final, noisy=self.noisy and stopped_at is not None):
+            if not loud.cant_make_it_out(final, noisy=self.how.noisy and stopped_at is not None):
                 self.unheard.found()
             elif stopped_at is not None:  # The model couldn't make it out either. What was typed always gets its answer.
-                await self.transport.send_event({"type": "lost", "noisy": self.noisy})
-                final = self.unheard.again(loud.COME_CLOSER if self.noisy else final)
+                await self.transport.send_event({"type": "lost", "noisy": self.how.noisy})
+                final = self.unheard.again(loud.COME_CLOSER if self.how.noisy else final)
             if final:
                 await self._speak_checked(final)
             await self._finish_turn()
@@ -956,16 +954,15 @@ class CallSession:
     async def _say_line(self, sentence: str, fixed: bool) -> None:
         if not sentence or self.muted:
             return
-        if self.line_turn != self.turn_index:
-            self.line, self.sounded = "", 0
-        self.line = f"{self.line} {sentence}".strip()
+        self.line = f"{self.line} {sentence}" if self.line_turn == self.turn_index else sentence
         self.line_turn = self.turn_index
+        self.unsaid = sentence
         self.policy.record_agent_speech(sentence)
         self.trace.note("say", line=sentence)
         self.log.add(self.call_id, "turn", {"role": "agent", "text": redact(sentence)})
         await self.transport.send_event({"type": "agent", "text": shown.words(sentence), "fixed": fixed})
         await self._state("speaking")
-        if self.google_voice and self.live and not (sentence := await self._speak_live(sentence)):
+        if self.google_voice and self.live and await self._speak_live(sentence):
             return
         if not self.muted:
             if self.live:
@@ -973,56 +970,43 @@ class CallSession:
             self._text_only = True
             self.speaking = True
             await self._report_latency()
-            await self.transport.send_event({"type": "voice", "text": shown.words(sentence)})
+            await self.transport.send_event({"type": "voice", "text": shown.words(self.unsaid)})
 
-    async def _speak_live(self, line: str) -> str:
-        """Gives what of the line wasn't heard: nothing, or what the page shows instead. A voice that breaks off in the middle is asked
-        once for the rest, from the sentence it was in."""
-        sent, whole = await self._sound(line)
-        if not whole and whole_voice.seconds(sent) >= whole_voice.BARELY:
-            line = whole_voice.rest_of(sentences(line), whole_voice.seconds(sent))
-            log.info("turn %s: his voice broke off after %.1f s, so he says the last %d letters again", self.turn_index, whole_voice.seconds(sent), len(line))
-            self.trace.note("broke_off", after=round(whole_voice.seconds(sent), 1))
-            _, whole = await self._sound(line)
-        return "" if whole else line
-
-    async def _sound(self, line: str) -> tuple[int, bool]:
-        """Sends his voice for a line while it's being made. Gives how many bytes went out, and whether that was all there is to hear."""
-        sent, began, pieces = 0, 0.0, None
+    async def _speak_live(self, sentence: str) -> bool:
+        """After the greeting, what is missing of a line that failed is shown and never replayed."""
+        sounded = False
+        pieces = None
         try:
             greeting, self._greeting = self._greeting, b""
-            if greeting and line == HELLO:
-                pieces = iter([greeting])
+            if greeting and sentence == HELLO:
+                pieces = whole_voice.Voice([HELLO], lambda _: iter([greeting]), VOICE_TIMEOUT_SECONDS)
             else:
                 self._may_ask = self._may_ask or limits.tts.admit(TTS_MODEL, self.call_id)
-                pieces = speak_stream(line, True, kept_only=not self._may_ask)
+                pieces = whole_voice.Voice(sentences(sentence), lambda line: speak_stream(line, True, kept_only=not self._may_ask), VOICE_TIMEOUT_SECONDS)
             while not self.muted:
-                # Once he speaks, the next piece may take as long as the page still has something to play, and a second more.
-                ahead = whole_voice.seconds(sent) - (time.monotonic() - began) + 1.0
-                async with asyncio.timeout(min(VOICE_TIMEOUT_SECONDS, max(1.5, ahead)) if sent else FIRST_SOUND_SECONDS):
-                    pcm = await asyncio.to_thread(next, pieces, None)
+                pcm = await pieces.next()
                 if pcm is None:
                     break
-                for start in range(0, len(pcm), PIECE_BYTES):
-                    if self.muted:
-                        break
-                    began = began or time.monotonic()
-                    self._text_only = False
-                    self.speaking = True
-                    await self._report_latency()
-                    await self.transport.send_audio(pcm[start : start + PIECE_BYTES])
-                    sent += len(pcm[start : start + PIECE_BYTES])
-                    await asyncio.sleep(0)  # A kept line is all here at once. The other calls get their turn.
+                if self.muted:
+                    break
+                self._text_only = False
+                sounded = True
+                self.speaking = True
+                await self._report_latency()
+                await self.transport.send_audio(pcm)
         except Exception as exc:
             log.warning("voice failed: %s", type(exc).__name__)
+            if pieces:
+                self.unsaid = pieces.unsaid
             if backup.gemini_out():
                 await self._go_to_backup()
-            return sent, self.muted
+            return False
         finally:
-            self.sounded += sent
+            if pieces and pieces.broke_off:
+                self.trace.note("failed", what="his voice", error=f"it broke off after {pieces.broke_off} s, and he said the rest again")
             with contextlib.suppress(ValueError, AttributeError):  # Still making a piece after a timeout.
                 pieces.close()  # Cut off: the next line doesn't wait for the rest of this one.
-        return sent, bool(sent) or self.muted
+        return sounded or self.muted
 
     async def _report_latency(self) -> None:
         if self.latency_armed and self.speech_ended_at is not None:
@@ -1045,11 +1029,11 @@ class CallSession:
         self.trace.note("turn_end")
         self.awaiting_played = True
         self.played.clear()  # Before the browser is told, or a quick "played" would be lost.
-        await self.transport.send_event({"type": "turn", "turn": self.turn_index})
+        await self.transport.send_event({"type": "turn", "n": self.turn_index})
         await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
         if not self.muted:  # Cut off already: the browser has nothing left to play, and won't say it played it.
             try:
-                await asyncio.wait_for(self.played.wait(), timeout=PLAYED_SECONDS + whole_voice.seconds(self.sounded))
+                await asyncio.wait_for(self.played.wait(), timeout=30.0)
             except asyncio.TimeoutError:
                 self.muted = True
         heard = not self.muted
@@ -1058,10 +1042,10 @@ class CallSession:
             self.policy.mark_readback_played(cut=not heard)
         self.speaking = False
         self.muted = False
-        await self._state("listening")
         maybe_yes, self.maybe_yes = self.maybe_yes, False
         if maybe_yes and heard and self.policy.prepared:
             self._start(self._say_fixed(loud.WAS_THAT_A_YES_SWAP if self.policy.prepared.kind in SWAPS else loud.WAS_THAT_A_YES))
+        await self._state("listening")
 
     async def _barge_in(self) -> None:
         again, self.muted = self.muted, True

@@ -2,17 +2,12 @@
 as a word and cut him off, and a voice that broke off in the middle of a line stayed like that, for every later caller too."""
 
 import asyncio
-import math
-from array import array
-from pathlib import Path
 
 import pytest
 
 from app import gemini, heard, limits, loud, said_before, whole_voice
 from app.db import EventLog
 from app.session import MOST_ASIDES, CallSession
-from app.transport.browser import BrowserAudioTransport
-from app.transport.small_sound import SmallSound
 from tests.test_backup import Caller, google  # noqa: F401
 from tests.test_noise import ID, SEND, hears  # noqa: F401
 from tests.test_over_him import _at_the_read_back, _speaking
@@ -196,16 +191,14 @@ async def test_if_the_rest_doesnt_come_either_it_is_written(desk):
 
 def test_where_he_goes_on():
     sentences = ["It takes about twelve minutes.", "Nothing moves before you say so.", "Which country is it?"]
-    assert whole_voice.rest_of(sentences, 0.2) == " ".join(sentences)
-    assert whole_voice.rest_of(sentences, 1.5) == " ".join(sentences)
-    assert whole_voice.rest_of(sentences, 3.0) == " ".join(sentences[1:])
-    assert whole_voice.rest_of(sentences, 60) == sentences[-1]
+    assert whole_voice.rest_of(sentences, 0.2) == sentences
+    assert whole_voice.rest_of(sentences, 1.5) == sentences
+    assert whole_voice.rest_of(sentences, 3.0) == sentences[1:]
+    assert whole_voice.rest_of(sentences, 60) == sentences[-1:]
 
 
-async def test_a_long_line_goes_out_in_pieces_and_stops_when_he_is_stopped(desk, monkeypatch):
-    session, _, _ = desk
-    whole = a_voice(LINE)
-    monkeypatch.setitem(gemini._spoken, LINE, whole)
+async def test_nothing_more_of_it_goes_out_once_he_is_stopped(desk, monkeypatch):
+    session, broken, asked = desk
     sent = session.transport.send_audio
 
     async def until_stopped(pcm):
@@ -213,78 +206,27 @@ async def test_a_long_line_goes_out_in_pieces_and_stops_when_he_is_stopped(desk,
         if len(session.transport.audio) == 3:
             await session._barge_in()
 
-    await session._say_line(LINE, fixed=False)
-    assert b"".join(session.transport.audio) == whole and max(map(len, session.transport.audio)) <= 12_000
-    session.transport.audio.clear()
-    session.turn_index, session.muted = 2, False
     monkeypatch.setattr(session.transport, "send_audio", until_stopped)
+    broken.append("fails")
     await session._say_line(LINE, fixed=False)
-    assert len(session.transport.audio) == 3, "nothing more of it after the flush"
-
-
-# His voice, four times smaller.
-
-def _unpacked(piece: bytes) -> list[int]:
-    from app.transport import small_sound
-
-    at, index = int.from_bytes(piece[:2], "little", signed=True), piece[2]
-    out = []
-    for byte in piece[4:]:
-        for code in (byte & 15, byte >> 4):
-            step = small_sound._STEPS[index]
-            by = (step >> 3) + (step if code & 4 else 0) + (step >> 1 if code & 2 else 0) + (step >> 2 if code & 1 else 0)
-            at = max(-32768, min(32767, at - by if code & 8 else at + by))
-            index = max(0, min(88, index + small_sound._NEXT[code & 7]))
-            out.append(at)
-    return out
-
-
-def test_the_small_sound_is_the_same_voice():
-    wave = array("h", (int(9000 * math.sin(i / 9) * math.sin(i / 700) + 3000 * math.sin(i / 3)) for i in range(24_001)))
-    packer, sound = SmallSound(), wave.tobytes()
-    cuts = [0, 5000, 5002, 17_006, len(sound)]  # Pieces of any length, also with an odd number of samples.
-    small = [packer.pack(sound[start:end]) for start, end in zip(cuts, cuts[1:])]
-    heard_again = [one for piece in small for one in _unpacked(piece)]
-    assert len(heard_again) == 24_000 and sum(map(len, small)) < len(sound) / 3.9
-    error = sum((one - other) ** 2 for one, other in zip(wave, heard_again))
-    assert sum(one * one for one in wave) / error > 300, "25 decibels"
-
-
-async def test_only_a_page_that_asks_gets_it():
-    class Socket:
-        def __init__(self):
-            self.sent = []
-
-        async def send_bytes(self, data):
-            self.sent.append(data)
-
-        async def send_json(self, event):
-            self.sent.append(event)
-
-    for small in (False, True):
-        socket = Socket()
-        transport = BrowserAudioTransport(socket, small)
-        await transport.send_event({"type": "ready", "seconds": 300})
-        await transport.send_audio(b"\x10\x00" * 6000)
-        assert socket.sent[0] == ({"type": "ready", "seconds": 300, "sound": "small"} if small else {"type": "ready", "seconds": 300})
-        assert len(socket.sent[1]) == (3004 if small else 12_000)
+    assert len(session.transport.audio) == 3 and asked == [LINE], "and nobody asks for the rest of it"
 
 
 # What the page says of each line.
 
 def test_the_record_takes_numbers_and_set_words_only():
     given = {
-        "type": "record", "line": 3, "letters": 120, "came": 9.44, "heard": 5.1, "waited": 0.6, "holes": 1, "silent": 0.72, "end": "cut", "ping": 310, "quiet": 2.4, "stuck": 0,
+        "type": "record", "line": 3, "letters": 120, "written": 40, "came": 9.44, "heard": 5.1, "waited": 0.6, "gap": 2.4, "holes": 1, "silent": 0.72, "end": "cut", "stuck": 0,
         "sound": "interrupted, running", "said": "my card number", "came2": 1,
-        "stops": [{"at": 5.1, "was": "caller", "level": 0.31, "limit": 0.04, "his": 0.4, "sure": -1, "took": 0.6, "then": "cut", "words": "secret"}, {"was": "Bob"}, 7],
+        "stops": [{"at": 5.1, "was": "caller", "level": 0.31, "limit": 0.04, "his": 0.4, "sure": -1, "took": 0.6, "held": 0.4, "then": "cut", "words": "secret"}, {"was": "Bob"}, 7],
     }
     found = heard.line(given)
     assert "card" not in str(found) and "secret" not in str(found) and "Bob" not in str(found) and found["end"] == "cut"
     assert [stop["was"] for stop in found["stops"]] == ["caller", "?"]
     found["stops"].pop()
     assert heard.in_short(found) == (
-        "heard 5.1 of 9.44 s; end: cut; 1 holes, 0.72 s; caller at 5.1 s, level 0.31 over 0.04: cut; sound interrupted, running; "
-        "first sound after 0.6 s; ping 310 ms; longest silence of the line 2.4 s"
+        "heard 5.1 of 9.44 s; end: cut; 40 of 120 letters only written; 1 holes, 0.72 s; caller at 5.1 s, level 0.31 over 0.04: cut, silent for 0.4 s; "
+        "sound interrupted, running; first sound after 0.6 s; longest wait for more 2.4 s"
     )
     for odd in ({}, {"line": "x", "came": float("nan"), "stops": "no", "end": ["all"], "sound": {"a": 1}}, {"line": True, "stops": [[]], "end": None, "sound": "<b>"}):
         assert heard.line(odd) == {"end": "?", "stops": []}
@@ -313,10 +255,10 @@ async def test_a_late_played_isnt_about_his_next_line(google, hears):  # noqa: F
     await caller.turn()
     await caller.says(ID)
     await _speaking(caller, "How long does it take to Panama?")
-    cut = caller.seen("turn")[-1]["turn"]
+    cut = caller.seen("turn")[-1]["n"]
     await _speaking(caller, SEND)
-    assert caller.seen("agent")[-1]["text"].endswith("Shall I send it?") and caller.seen("turn")[-1]["turn"] != cut
-    await caller.transport.inbox.put({"type": "played", "turn": cut})
+    assert caller.seen("agent")[-1]["text"].endswith("Shall I send it?") and caller.seen("turn")[-1]["n"] != cut
+    await caller.transport.inbox.put({"type": "played", "n": cut})
     await asyncio.sleep(0.1)
     assert not caller.session.policy.readback_played
     hears["text"] = "Yes."
@@ -324,7 +266,7 @@ async def test_a_late_played_isnt_about_his_next_line(google, hears):  # noqa: F
         await caller.transport.inbox.put(message)
     await asyncio.sleep(0.4)
     assert not caller.session.state.transfers()
-    await caller.transport.inbox.put({"type": "played", "turn": caller.seen("turn")[-1]["turn"]})
+    await caller.transport.inbox.put({"type": "played", "n": caller.seen("turn")[-1]["n"]})
     await asyncio.sleep(0.1)
     assert caller.session.policy.readback_played
     await caller.says("Yes, send it.")

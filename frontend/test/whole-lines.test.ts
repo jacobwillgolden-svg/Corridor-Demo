@@ -7,7 +7,6 @@ import { asText, callRecord, deviceOf, inWords } from "../src/call-record.ts";
 import { overHim } from "../src/listen/over.ts";
 import { voiced } from "../src/listen/near.ts";
 import { hisEcho } from "../src/over-him.ts";
-import { unpacked } from "../src/small-sound.ts";
 
 const PAGE = new URL("..", import.meta.url).pathname;
 const RATE = 48000;
@@ -57,8 +56,8 @@ async function oneLine({ sound, at = 4, echo = 0, slips = false, kbits = 0, whol
     sent.push({ ...message, time: world.seconds });
     if (message.type === "start") {
       says({ type: "state", state: "listening" });
-      says({ type: "ready", mode: "live", mic: true, sound: "plain" });
-    } else if (message.type === "ping") says({ type: "pong" });
+      says({ type: "ready", mode: "live", mic: true });
+    } else if (message.type === "ping") says({ type: "pong", got: world.taken });
     else if (message.type === "speech_end") world.clock.set(() => says({ type: "carry_on", nobody: true, yes: "" }), 350);
   };
   const { startCall } = await world.open();
@@ -68,7 +67,7 @@ async function oneLine({ sound, at = 4, echo = 0, slips = false, kbits = 0, whol
   says({ type: "state", state: "speaking" });
   const size = whole ? pcm.length : 6000;
   for (let from = 0, k = 0; from < pcm.length; from += size, k++) world.clock.set(() => says(pcm.slice(from, from + size).buffer), 60 * k);
-  world.clock.set(() => says({ type: "turn", turn: 1 }), 60 * Math.ceil(pcm.length / size));
+  world.clock.set(() => says({ type: "turn", n: 1 }), 60 * Math.ceil(pcm.length / size));
   while (world.seconds < 30 && !sent.some(({ type }) => type === "played")) await world.step();
   const spans = world.played.map(({ samples, rate, from, to }) => [from, Math.min(to, from + samples.length / rate)]).filter(([from, to]) => to > from).sort(([one], [other]) => one - other);
   const breaks = spans.slice(1).map(([from], i) => from - spans[i][1]).filter((gap) => gap > 0.005);
@@ -81,7 +80,7 @@ test("nobody speaks, and he says all of it without a break", async () => {
   assert.deepEqual(breaks, []);
   assert.equal(record?.end, "all");
   assert.equal(record?.heard, 8);
-  assert.equal(sent.find(({ type }) => type === "played")?.turn, 1, "which line it was");
+  assert.equal(sent.find(({ type }) => type === "played")?.n, 1, "which line it was");
 });
 
 for (const [what, around] of Object.entries({
@@ -159,15 +158,6 @@ test("a voice has a pitch, and a breath has none", () => {
   assert.equal(voiced(new Int16Array(640)), false);
 });
 
-test("his voice in four bits a sample can be read piece by piece", () => {
-  // From backend/app/transport/small_sound.py: the samples 0, 700, 1400 ... 4900, packed.
-  const small = new Uint8Array([0, 0, 0, 0, 0x70, 0x77, 0x77, 0x77]);
-  const read = unpacked(small.buffer);
-  assert.equal(read.length, 8);
-  assert.ok([...read].every((one, i) => i === 0 || one >= read[i - 1]));
-  assert.equal(unpacked(new ArrayBuffer(3)).length, 0);
-});
-
 test("the record says in plain words what became of each line, and has no word of the call in it", () => {
   let time = 0;
   const done: unknown[] = [];
@@ -176,17 +166,25 @@ test("the record says in plain words what became of each line, and has no word o
   time = 0.6;
   log.came(9.4);
   log.stops({ was: "scrap", level: 0.2, limit: 0.04, his: 0.4, sure: -1, took: 0.5 }, 7);
+  log.stops({ was: "caller", level: 0.31, limit: 0.04, his: 0.4, sure: 0.9, took: 0.6 }, 5.3);
+  time = 2.1;
+  log.wentOn();
   log.stops({ was: "caller", level: 0.31, limit: 0.04, his: 0.4, sure: 0.9, took: 0.6 }, 4.3);
   log.sound("interrupted");
   log.ends("cut", 4.3, { count: 1, seconds: 0.7 });
-  assert.equal(done.length, 1);
-  const [line] = log.record.lines;
+  log.begins(60, { count: 1, seconds: 0.7 });
+  log.wrote(60);
+  log.ends("all", 0, { count: 1, seconds: 0.7 });
+  assert.equal(done.length, 2);
+  const [line, next] = log.record.lines;
   assert.deepEqual([line.came, line.heard, line.waited, line.holes, line.end], [9.4, 5.1, 0.6, 1, "cut"]);
   assert.equal(
     inWords(line),
     "5.1 s of 9.4 s heard. The caller had the floor. A short sound over him after 2.4 s, and he went on (0.2 loud, over 0.04). " +
+      "Somebody heard over him after 4.1 s (0.31 loud, over 0.04), and he went on 1.5 s later. " +
       "Somebody heard over him after 5.1 s (0.31 loud, over 0.04). A hole of 0.7 s: his voice came too slowly. The phone's sound was interrupted.",
   );
+  assert.equal(inWords(next), "It had no voice and was only written.");
   assert.ok(asText({ ...log.record, device: "iPhone, iOS 18.6, Safari 18.6", mic: 48000 }).startsWith("iPhone, iOS 18.6, Safari 18.6. Microphone 48 kHz."));
 });
 

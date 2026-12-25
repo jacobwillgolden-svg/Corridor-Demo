@@ -8,6 +8,7 @@ It only decides what counts as heard, before the rules see it.
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from app.config import MISHEARD
 from app.numbers import extract_numbers
@@ -25,6 +26,13 @@ LINES = (COME_CLOSER, WHOLE_YES, WHOLE_YES_SWAP, WHICH_NUMBER, TYPE_IT)
 
 _WHAT_TO_DO = re.compile(r"\b(?:send|swap|confirm|transfer)\b", re.IGNORECASE)
 _GO_AHEAD = re.compile(r"\b(?:yes|yeah|yep|yup|sure|okay|ok)\b.*\bgo ahead\b", re.IGNORECASE)
+
+
+class How(NamedTuple):
+    """What the page says with the end of what was said."""
+
+    noisy: bool = False  # With music or voices around them that aren't much quieter than they are.
+    aside: bool = False  # A sound of half a second or less, and he went on over it.
 
 
 def whole_yes(text: str) -> bool:
