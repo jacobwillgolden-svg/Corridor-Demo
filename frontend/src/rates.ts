@@ -22,6 +22,7 @@ export interface RateDetail {
   series_provider: string;
   series_as_of: string;
   history_days: number; // How far back there are real values. The server makes up a month at most, and never a year.
+  history_coming: boolean; // It's made up, and the real one is on its way.
   series: SeriesPoint[];
 }
 
@@ -114,7 +115,7 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as Record<string, unknown>;
   const { code, kind, mid, desk_buy, desk_sell, source, provider, as_of, timestamp,
-    series_source, series_provider, series_as_of, history_days } = data;
+    series_source, series_provider, series_as_of, history_days, history_coming } = data;
   if (typeof code !== "string" || !/^[A-Z]{3,4}$/.test(code) || (kind !== "coin" && kind !== "currency")) return null;
   const expected = kind === "coin" ? "coinpaprika" : "frankfurter";
   if (!positive(mid) || !positive(desk_buy) || !positive(desk_sell) || desk_buy >= mid || desk_sell <= mid ||
@@ -131,7 +132,7 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
   return {
     code, kind, mid, desk_buy, desk_sell, source, provider: String(provider), as_of, timestamp,
     series_source, series_provider: String(series_provider), series_as_of,
-    history_days: positive(history_days) ? history_days : 0, series,
+    history_days: positive(history_days) ? history_days : 0, history_coming: history_coming === true, series,
   };
 }
 
@@ -144,9 +145,16 @@ export const RANGES = [
 export const MONTH = 30;
 export const YEAR = 364;
 
+/** For how many days there has been no real value. */
+const quietDays = ({ timestamp, series_as_of }: RateDetail) => (Date.parse(timestamp.slice(0, 10)) - Date.parse(series_as_of)) / DAY_MS;
+
+/** The day of the last real value, when it's longer ago than the longest weekend. */
+export const stoppedOn = (detail: RateDetail) => (quietDays(detail) > 5 ? detail.series_as_of : "");
+
 /** Only what there are real values for. The first days of a range can be a weekend or a holiday. */
 export function rangesOf(detail: RateDetail | null) {
-  const found = RANGES.filter(({ days }) => (detail?.history_days ?? 0) >= days - Math.max(5, days / 20));
+  if (!detail) return [];
+  const found = RANGES.filter(({ days }) => quietDays(detail) < days && detail.history_days >= days - Math.max(5, days / 20));
   return found.length > 1 ? found : [];
 }
 
@@ -229,7 +237,8 @@ export function graphWords({ points }: Graph, detail: RateDetail): string {
   const today = detail.timestamp.slice(0, 10);
   const say = (rate: number) => valueText(rate, detail);
   return `From ${say(rates[0])} on ${dayText(points[0].date, today)} to ${say(rates[rates.length - 1])} today. ` +
-    `Lowest ${say(Math.min(...rates))}, highest ${say(Math.max(...rates))}.`;
+    `Lowest ${say(Math.min(...rates))}, highest ${say(Math.max(...rates))}.` +
+    (stoppedOn(detail) ? ` No values after ${dayText(stoppedOn(detail), today)}.` : "");
 }
 
 export const SOURCES = {
@@ -237,15 +246,14 @@ export const SOURCES = {
   currency: { name: "Frankfurter", link: "https://frankfurter.dev" },
 } as const;
 
-/** Where the numbers on the card come from, and what of them is made up. Each is said once. */
+/** Where the rate on the card comes from, and what of it is made up. Of a made-up history the graph itself says so. */
 export function rateNote(quote: Pick<QuoteView, "kind" | "rateSource" | "rateAsOf">, detail: RateDetail | null) {
-  const rateMadeUp = quote.rateSource === "simulated";
-  const historyMadeUp = detail?.series_source === "simulated";
   if (!quote.rateSource) return null;
-  if (rateMadeUp && (historyMadeUp || !detail)) return { source: null, asOf: "", words: detail ? "Rate and history are simulated" : "Simulated rate" };
+  const madeUp = quote.rateSource === "simulated";
+  if (madeUp && (detail?.series_source ?? "simulated") === "simulated") return { source: null, asOf: "", words: "Simulated rate" };
   return {
     source: SOURCES[quote.kind ? "coin" : "currency"],
     asOf: quote.rateSource === "last" ? formatShortDate(quote.rateAsOf) : "",
-    words: rateMadeUp ? "today's rate is simulated" : historyMadeUp ? "history and today's moves are simulated" : "today's moves are simulated",
+    words: madeUp ? "today's rate is simulated" : "today's moves are simulated",
   };
 }

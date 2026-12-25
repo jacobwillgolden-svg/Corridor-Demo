@@ -731,10 +731,18 @@ input::placeholder {
 .rate-ranges {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 2px;
-  height: 28px;
-  margin: 0 0 12px -10px;
+  min-height: 1.75rem;
+  margin: 0 0 12px -7px;
+  font-size: 0.82rem;
+  color: var(--muted);
   transition: opacity 0.15s;
+}
+
+.rate-ranges span {
+  padding: 0 10px;
 }
 
 /* The day under the finger is written where these stand. */
@@ -889,6 +897,7 @@ input::placeholder {
   line-height: 1.4;
   white-space: nowrap;
   color: #3b516b;
+  pointer-events: none; /* Or it would catch a mouse on its way up to "1 year". */
 }
 
 .rate-pill strong {
@@ -950,6 +959,7 @@ input::placeholder {
   padding: 0 1rem;
   font-size: 0.85rem;
   text-align: center;
+  text-wrap: balance;
   color: var(--muted);
 }
 
@@ -1572,7 +1582,8 @@ input::placeholder {
   }
 
   .rate-dot,
-  .rate-pill {
+  .rate-pill,
+  .rate-ranges button[aria-pressed="true"] {
     border: 1px solid CanvasText;
   }
 }

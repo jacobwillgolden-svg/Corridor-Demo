@@ -12,15 +12,19 @@ const COIN_QUOTE = {
 };
 const YEAR = {
   ...RATES, history_days: 364,
-  series: Array.from({ length: 365 }, (_, day) => ({ date: new Date(Date.parse("2025-12-01") + day * 86_400_000).toISOString().slice(0, 10), rate: 1 })),
+  series: Array.from({ length: 365 }, (_, day) => ({ date: new Date(Date.parse("2025-12-01") + day * 86_400_000).toISOString().slice(0, 10), rate: 0.7 + day / 1000 })),
 };
+const MADE_UP = { ...RATES, series_source: "simulated", series_provider: "simulator", history_days: 0 };
+
+const QUOTED = part(2).find((message) => message.name === "get_quote")!;
 
 const graphThere = () => (document.querySelector(".rate-dot") ? "" : "no graph");
 
-/** Until the card has slid in, and the window has followed it. */
+/** Until the card has slid in, its line is drawn, and the window has followed it. */
 async function standsStill(page: Page) {
   await page.evaluate(async () => {
-    for (const what of [".call-panel", ".quote"]) for (const slide of document.querySelector(what)!.getAnimations()) await slide.finished;
+    const moves = [...document.querySelector(".call-panel")!.getAnimations(), ...document.querySelector(".quote")!.getAnimations({ subtree: true })];
+    await Promise.allSettled(moves.filter(({ effect }) => effect!.getComputedTiming().endTime !== Infinity).map((move) => move.finished));
   });
   const top = () => Math.round(document.querySelector(".quote")!.getBoundingClientRect().top);
   let now = await page.evaluate(top);
@@ -41,40 +45,49 @@ async function atTheReadBack(open: Open, visit: Visit = {}, there = graphThere):
   return page;
 }
 
-/** What stands above the graph, what a screen reader says, how far along the dot is, in percent, and whether the rest of the line is grey. */
+/** What stands above the graph, what a screen reader says, how far along the dot is and how far the line has its colour, both in percent, and whether
+ *  the rest of it is grey. */
 const shown = () => {
-  const middle = (what: string) => document.querySelector(what)!.getBoundingClientRect();
-  const [dot, plot] = [middle(".rate-dot"), middle(".rate-plot")];
+  const [dot, plot] = [".rate-dot", ".rate-plot"].map((what) => document.querySelector(what)!.getBoundingClientRect());
   return {
     pill: document.querySelector(".rate-pill")?.textContent ?? "",
     told: document.querySelector(".rate-plot input")!.getAttribute("aria-valuetext"),
     at: Math.round(((dot.x + dot.width / 2 - plot.x) / plot.width) * 100),
+    coloured: Math.round(100 - Number(/([\d.]+)%/.exec(getComputedStyle(document.querySelector(".rate-line")!).clipPath)![1])),
     grey: getComputedStyle(document.querySelector(".rate-after")!).visibility === "visible",
   };
 };
 
-/** One finger, by shares of the graph's width and height. */
-const finger = (steps: [type: string, x: number, y: number][]) => {
+/** Fingers, by shares of the graph's width and height. The second one has the number 8. */
+const finger = (steps: [type: string, x: number, y: number, id?: number][]) => {
   const plot = document.querySelector(".rate-plot")!;
   const { left, top, width, height } = plot.getBoundingClientRect();
-  for (const [type, x, y] of steps) {
-    plot.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, pointerType: "touch", clientX: left + x * width, clientY: top + y * height }));
+  for (const [type, x, y, pointerId = 7] of steps) {
+    plot.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: pointerId === 7, pointerId, pointerType: "touch", clientX: left + x * width, clientY: top + y * height }));
   }
 };
 
-const AT_REST = { pill: "", told: "Today, 1.0000 PAB", at: 100, grey: false };
+const AT_REST = { pill: "", told: "Today, 1.0000 PAB", at: 100, coloured: 100, grey: false };
 
 inBrowser("a finger that goes along the graph shows each day's value above it, and today's when it's lifted", async (open) => {
   const page = await atTheReadBack(open);
+  const [plot, card] = await page.evaluate(() => [".rate-plot", ".quote"].map((what) => document.querySelector(what)!.getBoundingClientRect().height));
+  assert.ok(plot >= 80, `a graph of ${plot} pixels in a card of ${card}`);
+  await page.evaluate(() => Object.defineProperty(navigator, "vibrate", { value: () => ((window as any).ticks = ((window as any).ticks ?? 0) + 1), configurable: true }));
   assert.deepEqual(await page.evaluate(shown), AT_REST);
-  await page.evaluate(finger, [["pointerdown", 0.6, 0.9], ["pointermove", 0.5, 0.9], ["pointermove", 0.41, 1.3]]);
+  await page.evaluate(finger, [["pointerdown", 0.6, 0.9], ["pointermove", 0.5, 0.9], ["pointermove", 0.41, 1.3], ["pointermove", 0.415, 1.3]]);
   await settles(page, () => (document.querySelector(".rate-pill") ? "" : "nothing above the graph"));
-  assert.deepEqual(await page.evaluate(shown), { pill: "0.9979 PAB Fri 13 Nov", told: "Fri 13 Nov, 0.9979 PAB", at: 41, grey: true });
-  await page.evaluate(finger, [["pointermove", -0.2, 0.5]]);
-  await settles(page, () => (/ 1 Nov/.test(document.querySelector(".rate-pill")!.textContent!) ? "" : "past the edge it isn't at the first day"));
+  assert.deepEqual(await page.evaluate(shown), { pill: "0.9979 PAB Fri 13 Nov", told: "Fri 13 Nov, 0.9979 PAB", at: 41, coloured: 41, grey: true });
+  assert.equal(await page.evaluate(() => (window as any).ticks), 1, "a light touch for another day, and none for the same");
+  const [under, top] = await page.evaluate(() => [document.querySelector(".rate-pill")!.getBoundingClientRect().bottom, document.querySelector(".rate-plot")!.getBoundingClientRect().top]);
+  assert.ok(under <= top, "the finger covers the value");
+  await page.evaluate(finger, [["pointerdown", 0.8, 0.5, 8], ["pointerup", 0.8, 0.5, 8], ["pointermove", -0.2, 0.5]]);
+  await settles(page, () => (/ 1 Nov/.test(document.querySelector(".rate-pill")?.textContent ?? "") ? "" : "a second finger ended it, or past the edge it isn't at the first day"));
   await page.evaluate(finger, [["pointerup", 0.4, 0.5]]);
   await settles(page, () => (document.querySelector(".rate-pill") ? "the value is still there" : ""));
   assert.deepEqual(await page.evaluate(shown), AT_REST);
+  await page.evaluate(finger, [["pointerdown", 0.6, 0.5, 8], ["pointermove", 0.41, 0.5, 8]]);
+  await settles(page, () => (/13 Nov/.test(document.querySelector(".rate-pill")?.textContent ?? "") ? "" : "nothing happens while another finger rests elsewhere"));
 });
 
 inBrowser("a finger that rests on the graph shows the day under it, and one that goes up or down leaves it to the page", async (open) => {
@@ -85,7 +98,9 @@ inBrowser("a finger that rests on the graph shows the day under it, and one that
   assert.deepEqual(await page.evaluate(shown), AT_REST);
   // Whether the page may still scroll by it.
   const scrolls = () => document.querySelector(".rate-plot")!.dispatchEvent(new Event("touchmove", { bubbles: true, cancelable: true }));
-  await page.evaluate(finger, [["pointerdown", 0.2, 0.5]]);
+  await page.evaluate(finger, [["pointerdown", 0.2, 0.5], ["pointermove", 0.214, 0.52]]);
+  assert.equal(await page.evaluate(scrolls), true, "a swipe up can begin a few pixels sideways");
+  await page.evaluate(finger, [["pointerup", 0.214, 0.52], ["pointerdown", 0.2, 0.5]]);
   await settles(page, () => (document.querySelector(".rate-pill") ? "" : "a finger that rests there shows nothing"));
   await page.evaluate(finger, [["pointermove", 0.21, 0.9]]);
   assert.equal(await page.evaluate(scrolls), true, "it rested first, and is still free to scroll");
@@ -103,6 +118,11 @@ inBrowser("the mouse needn't press, and the arrow keys go from day to day", asyn
   });
   await page.mouse.move(at.x, at.y);
   await settles(page, () => (document.querySelector(".rate-pill") ? "" : "the mouse shows nothing"));
+  const caught = await page.evaluate(() => {
+    const { x, y, width, height } = document.querySelector(".rate-pill")!.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2)!.closest(".rate-pill") !== null;
+  });
+  assert.equal(caught, false, "the value catches the mouse on its way to the buttons it covers");
   await page.mouse.move(at.x, at.under);
   await settles(page, () => (document.querySelector(".rate-pill") ? "the value is still there" : ""));
 
@@ -162,9 +182,67 @@ inBrowser("rates that come late, or not at all, move nothing on the card", async
 
   const without = await atTheReadBack(open, { api: { "/api/rates/PAB": null } }, () => (document.querySelector(".rate-none") ? "" : "nothing says that the graph didn't come"));
   assert.deepEqual(await without.evaluate(heights), before);
+  assert.equal(await without.evaluate(() => document.querySelectorAll(".rate-rule").length), 0, "a line runs through the words");
+
+  const madeUp = await atTheReadBack(open, { api: { "/api/rates/PAB": MADE_UP } });
+  assert.deepEqual(await madeUp.evaluate(heights), before);
+  assert.equal(await madeUp.evaluate(() => document.querySelector(".rate-ranges")!.textContent), "Simulated history", "it offers no choice");
 });
 
-inBrowser("the year is asked for only when somebody wants it, and made-up history offers no choice", async (open) => {
+inBrowser("a yes that is quicker than the rates, and a price that a person has to look at, have their graph as well", async (open) => {
+  let come = () => {};
+  const quick = await atTheReadBack(open, { hold: /^\/api\/rates/, until: new Promise<void>((done) => (come = done)), size: "wide screen" }, () => (document.querySelector(".quote") ? "" : "no card"));
+  await says(quick, part(3));
+  await settles(quick, () => (document.querySelector(".quote-sent") ? "" : "it wasn't sent"));
+  come();
+  await settles(quick, graphThere);
+
+  const held = await open();
+  await startCall(held);
+  await says(held, [...part(0), ...part(1), { type: "tool", name: "hand_off_to_human", reason: "", result: { allowed: true, needs_person: true } }, QUOTED]);
+  await settles(held, () => (document.querySelector(".quote-held") ? "" : "it isn't held"));
+  await settles(held, graphThere);
+  assert.deepEqual(await held.evaluate(() => [...document.querySelectorAll(".quote-facts dt")].map((fact) => fact.textContent)), ["Fee"], "it says when it arrives, and it isn't going yet");
+  await says(held, part(2)); // He goes on with it, and our code lets it be read back.
+  await settles(held, () => (document.querySelector(".quote-ready") ? "" : "he waits for a yes, and the card for a person"));
+});
+
+inBrowser("an update that is missed leaves the graph as it was, and what didn't come is asked for again", async (open) => {
+  const page = await open({ api: { "/api/rates/PAB": { ...RATES, history_days: 364 }, "/api/rates/PAB?days=365": YEAR } });
+  await page.evaluate((coming) => {
+    const [w, wait, ask] = [window as any, window.setTimeout, window.fetch];
+    w.setTimeout = (run: () => void, ms = 0) => wait(run, ms >= 1000 && ms <= 20_000 ? ms / 50 : ms); // The times between two updates.
+    w.fetch = (...given: Parameters<typeof fetch>) => {
+      w.asked = (w.asked ?? 0) + 1;
+      return w.now === "offline" ? Promise.reject(new TypeError("offline")) : w.now === "coming" ? Promise.resolve(Response.json(coming)) : ask(...given);
+    };
+    w.now = "offline";
+  }, { ...MADE_UP, history_coming: true });
+  const turns = (now: string) => page.evaluate((now) => void Object.assign(window, { now, asked: 0 }), now);
+  const asksOn = () => settles(page, () => ((window as any).asked > 2 ? "" : "it doesn't ask again"));
+  await startCall(page);
+  await says(page, [...part(0), ...part(1), ...part(2)]);
+  await settles(page, () => (document.querySelector(".rate-none") ? "" : "nothing says that the graph didn't come"));
+  await turns("coming");
+  await asksOn();
+  assert.equal(await page.evaluate(() => /Simulated history/.test(document.querySelector(".quote")!.textContent!)), false, "the real one is on its way");
+  await turns("");
+  await settles(page, () => (document.querySelector(".rate-dot") && !document.querySelector(".rate-none") ? "" : "they aren't asked for again"));
+  await turns("offline");
+  await asksOn();
+  assert.equal(await page.evaluate(() => document.querySelectorAll(".rate-dot").length), 1);
+
+  const press = (name: string) => page.evaluate((name) => [...document.querySelectorAll<HTMLElement>(".rate-ranges button")].find((button) => button.textContent === name)!.click(), name);
+  await press("1 year");
+  await settles(page, () => (document.querySelector(".rate-none")?.textContent === "The year didn't come." ? "" : "nothing says that the year didn't come"));
+  await press("1 month");
+  await settles(page, graphThere);
+  await turns("");
+  await press("1 year");
+  await settles(page, () => (document.querySelector(".rate-dates span")?.textContent === "1 Dec 2025" ? "" : "the year isn't asked for again"));
+});
+
+inBrowser("the year is asked for only when somebody wants it, and only once", async (open) => {
   const page = await atTheReadBack(open, { api: { "/api/rates/PAB": { ...RATES, history_days: 364 }, "/api/rates/PAB?days=365": YEAR } });
   const asked = () => performance.getEntriesByType("resource").filter(({ name }) => name.includes("days=365")).length;
   const press = (name: string) => [...document.querySelectorAll<HTMLElement>(".rate-ranges button")].find((button) => button.textContent === name)!.click();
@@ -172,16 +250,22 @@ inBrowser("the year is asked for only when somebody wants it, and made-up histor
   assert.deepEqual([await page.evaluate(asked), await page.evaluate(from)], [0, "1 Nov"]);
   await page.evaluate(press, "1 year");
   await settles(page, () => (document.querySelector(".rate-dates span")?.textContent === "1 Dec 2025" ? "" : "no year"));
+  // It climbs, and the dot goes with it.
+  await page.evaluate(finger, [["pointerdown", 0.6, 0.5], ["pointermove", 0.25, 0.5]]);
+  await settles(page, () => (document.querySelector(".rate-pill") ? "" : "nothing above the graph"));
+  const off = await page.evaluate(() => {
+    const [dot, plot] = [".rate-dot", ".rate-plot"].map((what) => document.querySelector(what)!.getBoundingClientRect());
+    const [x, y] = [((dot.x + 5 - plot.x) / plot.width) * 100, ((dot.y + 5 - plot.y) / plot.height) * 100];
+    const points = document.querySelector(".rate-line path")!.getAttribute("d")!.slice(1).split("L").map((point) => point.split(" ").map(Number));
+    return { from: Math.abs(points.sort((a, b) => Math.abs(a[0] - x) - Math.abs(b[0] - x))[0][1] - y), middle: Math.abs(50 - y) };
+  });
+  assert.ok(off.from < 1 && off.middle > 10, `the dot is ${off.from} percent off the line`);
+  await page.evaluate(finger, [["pointerup", 0.25, 0.5]]);
   await page.evaluate(press, "1 week");
   await settles(page, () => (document.querySelector(".rate-dates span")?.textContent === "23 Nov" ? "" : "no week"));
   await page.evaluate(press, "1 year");
   await settles(page, () => (document.querySelector(".rate-dates span")?.textContent === "1 Dec 2025" ? "" : "no year the second time"));
   assert.equal(await page.evaluate(asked), 1);
-
-  const made = { ...RATES, series_source: "simulated", series_provider: "simulator", history_days: 0 };
-  const simulated = await atTheReadBack(open, { api: { "/api/rates/PAB": made } });
-  assert.equal(await simulated.evaluate(() => document.querySelectorAll(".rate-ranges button").length), 0);
-  assert.match(await simulated.evaluate(() => document.querySelector(".quote-note")!.textContent!), /history and today's moves are simulated/);
 });
 
 inBrowser("on a small phone his last sentence stays in sight while the card is scrolled, and right above the text box", async (open) => {
@@ -197,11 +281,68 @@ inBrowser("on a small phone his last sentence stays in sight while the card is s
   await pause(200);
   assert.equal(await page.evaluate(() => scrollY), 0);
   await settles(page, words);
+  // A keyboard that shortens the window takes room from his words.
+  await page.evaluate(() => void Object.assign(document.querySelector<HTMLElement>(".captions")!.style, { minHeight: 0, height: "30px" }));
+  await settles(page, () => {
+    const { scrollHeight, scrollTop, clientHeight } = document.querySelector(".captions")!;
+    return clientHeight <= 30 && scrollHeight - scrollTop - clientHeight < 1 ? "" : "the end of his sentence is out of sight";
+  });
+});
+
+/** Texts of the card that lie over each other, over the lock or the arrow, or outside the card, and how much of the card is out of sight. */
+const collisions = () => {
+  const card = document.querySelector(".quote")!;
+  const edge = card.getBoundingClientRect();
+  const parts: { name: string; of: Element; left: number; right: number; top: number; bottom: number }[] = [];
+  const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const { textContent, parentElement: of } = texts.currentNode;
+    if (!textContent!.trim() || of!.closest(".sr-only") || parseFloat(getComputedStyle(of!).fontSize) < 1) continue;
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    for (const { left, right, top, bottom, height } of range.getClientRects()) parts.push({ name: textContent!, of: of!, left, right, top: top + height / 5, bottom: bottom - height / 5 });
+  }
+  for (const [selector, name] of [[".quote-lock", "the lock"], [".quote-swap-icon", "the arrow"]]) {
+    const of = card.querySelector(selector)!;
+    if (of.getClientRects().length) parts.push({ name, of, ...of.getBoundingClientRect().toJSON() });
+  }
+  const found = parts.filter(({ left, right }) => left < edge.left || right > edge.right).map(({ name }) => `${name} sticks out of the card`);
+  parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
+    if (a.of.contains(b.of) || b.of.contains(a.of)) return;
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) found.push(`${a.name} lies over ${b.name}`);
+  }));
+  return { found, above: Math.max(0, Math.round(-edge.top)), under: Math.max(0, Math.round(edge.bottom - document.querySelector(".call-dock")!.getBoundingClientRect().top)) };
+};
+
+inBrowser("the longest figures collide with nothing, and the whole card is on the screen", async (open) => {
+  const dong = { ...RATES, code: "VND", history_days: 364, mid: 26012.4, desk_buy: 25900, desk_sell: 26100, series: RATES.series.map(({ date, rate }) => ({ date, rate: rate * 26012.4 })) };
+  const quote = { ...(QUOTED.result as object), amount_usd: 2500, receive_currency: "VND", rate: 26012.4, receive_amount: 65031000, destination_name: "Vietnam" };
+  for (const size of ["phone", "small phone", "laptop", "phone on its side"] as const) {
+    const page = await open({ size, api: { "/api/rates/VND": dong } });
+    await startCall(page);
+    await says(page, [...part(0), ...part(1), { ...QUOTED, result: quote }, { type: "tool", name: "prepare_transfer", reason: "", result: { allowed: true, to: "Nguyen Thi Minh Khai" } }, { type: "stage", stage: "readback" }]);
+    await settles(page, graphThere);
+    await standsStill(page);
+    const { found, above, under } = await page.evaluate(collisions);
+    assert.deepEqual([found, under], [[], 0], size);
+    assert.ok(above <= (size === "phone on its side" ? 12 : 0), `${size}: ${above} pixels of the card are above the window`);
+  }
 });
 
 inBrowser("one sees that the rate is locked, and that it no longer is", async (open) => {
+  const lock = () => document.querySelector(".quote-lock")?.textContent;
+  const stranger = await open();
+  await startCall(stranger);
+  await says(stranger, [...part(0), QUOTED]);
+  await settles(stranger, graphThere);
+  assert.equal(await stranger.evaluate(lock), undefined, "after the ID, that price is looked up again");
   const page = await atTheReadBack(open);
-  assert.equal(await page.evaluate(() => document.querySelector(".quote-lock")?.textContent), "Locked");
+  assert.equal(await page.evaluate(lock), "Locked");
+  await says(page, [{ ...QUOTED, result: { ...(QUOTED.result as object), expires_at: Date.now() / 1000 - 1 } }]);
+  await settles(page, () => (/run out/.test(document.querySelector(".quote-word")?.textContent ?? "") ? "" : "nothing says that the price has run out"));
+  assert.equal(await page.evaluate(lock), undefined);
+  await says(page, part(2));
+  await settles(page, () => (document.querySelector(".quote-lock") ? "" : "the new price isn't locked"));
   await says(page, part(3));
   await settles(page, () => (document.querySelector(".quote-sent") ? "" : "it wasn't sent"));
   assert.equal(await page.evaluate(() => document.querySelector(".quote-lock")), null);
@@ -216,17 +357,18 @@ inBrowser("a tap on the amount asks him for another one, and the card shows only
     return { id: input.id, line: input.value, figure: input.value.slice(input.selectionStart!, input.selectionEnd!), keys: input.inputMode };
   });
   assert.deepEqual(box, { id: "caller-text", line: "Make it 2,500 dollars.", figure: "2,500", keys: "decimal" });
-  for (const key of "300") await page.keyboard.press(key);
+  for (const key of "300,5") await page.keyboard.press(key); // The key for the cents, on many a phone.
   assert.equal(await page.evaluate(amount), "2,500.00", "nothing is quoted yet");
   await page.keyboard.press("Enter");
   await settles(page, () => {
     const { type, text } = (window as any).desk.sent.at(-1);
-    return type === "text" && text === "Make it 300 dollars." ? "" : `he was told "${text}"`;
+    return type === "text" && text === "Make it 300.5 dollars." ? "" : `he was told "${text}"`;
   });
   assert.equal(await page.evaluate(amount), "2,500.00", "still the server's");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  assert.equal(await page.evaluate(() => document.querySelector<HTMLInputElement>("#caller-text")!.inputMode), "text", "letters again for the next line");
 
-  const quote = part(2).find((message) => message.name === "get_quote")!;
-  await says(page, [{ ...quote, result: { ...(quote.result as object), amount_usd: 300, fee_usd: 2.8, receive_amount: 299.22 } }]);
+  await says(page, [{ ...QUOTED, result: { ...(QUOTED.result as object), amount_usd: 300, fee_usd: 2.8, receive_amount: 299.22 } }]);
   await settles(page, () => (document.querySelector(".quote-box-amount .sr-only")?.textContent === "300.00" ? "" : "the new quote isn't on the card"));
 
   await says(page, part(3));
@@ -234,4 +376,35 @@ inBrowser("a tap on the amount asks him for another one, and the card shows only
   await says(page, [{ type: "tool", name: "get_quote", reason: "", result: COIN_QUOTE }]);
   await settles(page, () => (/USDT/.test(document.querySelector(".quote")?.textContent ?? "") ? "" : "no quote for the coin"));
   assert.equal(await page.evaluate(() => document.querySelector(".quote-change")), null, "he isn't asked for coins in dollars");
+});
+
+/** The server's own answers, and what the card makes of them: above the amounts, on the first box, on the second, and under them. */
+const CARDS: [what: string, quote: object, ready: object | null, words: string[]][] = [
+  ["dollars abroad", QUOTED.result as object, { to: "Maria Gonzalez" }, ["1 USD = 0.9974 PAB", "You send 2,520.40 with the fee 2,500.00 USD", "MG Maria gets in Panama 2,493.50 PAB", "Fee 20.40 USD Arrives in about 12 min"]],
+  ["from the bank", { ...(QUOTED.result as object), destination_name: "Philippines", receive_currency: "PHP", rate: 58, receive_amount: 145000, pay_from: "bank", eta_minutes: 4320 }, { to: "Ana Cruz" }, ["1 USD = 58.0000 PHP", "You send 2,520.40 with the fee 2,500.00 USD", "AC Ana gets in the Philippines 145,000 PHP", "Fee 20.40 USD Arrives in about 3 business days"]],
+  ["a coin", { ...COIN_QUOTE, routes: 2 }, { to: "Maria Gonzalez", kind: "send_coin", address_end: "Rk8v", network: "Tron", routes: 1 }, ["1 USDT = $0.9998", "You send 100 USDT", "MG Maria gets 100 USDT", "Worth $99.98, saved wallet ending Rk8v", "Fee 1.00 USD extra Arrives in about 2 min"]],
+  ["buying", { kind: "buy_coin", coin: "BTC", coin_amount: 0.002164, amount_usd: 200, fee_usd: 1, rate: 92416.27, desk_rate: 92878.35 }, null, ["1 BTC = $92,416.27", "You pay 201.00 with the fee 200.00 USD", "You get 0.002164 BTC", "Fee 1.00 USD Arrives right away"]],
+  ["selling", { kind: "sell_coin", coin: "BTC", coin_amount: 0.01, amount_usd: 924.16, fee_usd: 4.62, rate: 92416.27, desk_rate: 91954.19 }, null, ["1 BTC = $92,416.27", "You sell worth $924.16 0.01 BTC", "You get after the fee 919.54 USD", "Fee 4.62 USD Arrives right away"]],
+  ["one coin for another", { kind: "swap_coin", coin: "BTC", coin_amount: 0.016921, from_coin: "ETH", from_amount: 0.5, amount_usd: 1563.74, fee_usd: 7.82, rate: 92416.27, desk_rate: 92878.35 }, null, ["1 BTC = $92,416.27", "You swap worth $1,563.74 0.5 ETH", "You get 0.016921 BTC", "Fee 7.82 USD extra Arrives right away"]],
+];
+
+inBrowser("the card says what the server quoted, for each way to move money", async (open) => {
+  const page = await open();
+  await startCall(page);
+  await says(page, part(0));
+  for (const [what, quote, ready, words] of CARDS) {
+    const result = { allowed: true, send_currency: "USD", receive_currency: "USD", receive_amount: 0, eta_minutes: 0, routes: 3, keeps: 99, rate_source: "live", rate_as_of: "2026-11-30T11:55:00Z", ...quote };
+    await says(page, [{ type: "tool", name: "get_quote", reason: "", result }, ...(ready ? [{ type: "tool", name: "prepare_transfer", reason: "", result: { allowed: true, ...ready } }] : [])]);
+    await settles(page, (words) => {
+      const said = [".quote-rate-line", ".quote-box:first-child", ".quote-box:last-child", ".quote-gets", ".quote-facts"].flatMap((part) => {
+        const copy = document.querySelector(part)?.cloneNode(true) as HTMLElement | undefined;
+        for (const counting of copy?.querySelectorAll("[aria-hidden]:not(.quote-who)") ?? []) counting.remove(); // A figure that still counts up. The final one stands beside it.
+        const texts = copy ? document.createTreeWalker(copy, NodeFilter.SHOW_TEXT) : null;
+        const found: string[] = [];
+        while (texts?.nextNode()) found.push(texts.currentNode.textContent!.trim());
+        return copy ? [found.filter(Boolean).join(" ").replace(/ (?=,)/g, "")] : [];
+      });
+      return JSON.stringify(said) === JSON.stringify(words) ? "" : `the card says ${JSON.stringify(said)}`;
+    }, words, 6).catch((error) => assert.fail(`${what}: ${error.message}`));
+  }
 });

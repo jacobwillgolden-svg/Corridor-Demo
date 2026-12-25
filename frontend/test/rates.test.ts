@@ -15,6 +15,7 @@ import {
   rangesOf,
   rateNote,
   scaleOf,
+  stoppedOn,
   valueText,
   weekdayText,
   YEAR,
@@ -192,6 +193,15 @@ test("a week, a month and a year can be chosen only where there are real values 
   assert.deepEqual(rangesOf(null), []);
 });
 
+test("a history that stopped says until when it goes, and offers no week without a value", () => {
+  const stopped = (series_as_of: string) => detailOf({ history_days: 364, series_source: "last", series_as_of, series: [{ date: "2026-11-21", rate: 3.31 }, { date: series_as_of, rate: 3.34 }] });
+  const names = (detail: RateDetail) => rangesOf(detail).map(({ name }) => name).join(", ");
+  const [easter, weekAgo, month] = [stopped("2026-12-16"), stopped("2026-12-15"), stopped("2026-12-08")]; // It's the 21st.
+  assert.deepEqual([easter, weekAgo, month].map(stoppedOn), ["", "2026-12-15", "2026-12-08"]);
+  assert.deepEqual([easter, weekAgo, month].map(names), ["1 week, 1 month, 1 year", "1 week, 1 month, 1 year", "1 month, 1 year"]);
+  assert.match(graphWords(graphOf(month.series, month.mid, "2026-12-21", MONTH)!, month), / today\. .* No values after 8 Dec\.$/);
+});
+
 test("somebody who can't see the line hears where it began, where it is and how far it went", () => {
   const detail = detailOf();
   const graph = graphOf(detail.series, detail.mid, "2026-12-21", MONTH);
@@ -209,22 +219,22 @@ test("the note names the source once, and what is made up", () => {
   assert.equal(said("live", "", detailOf()), "Frankfurter | today's moves are simulated");
   assert.equal(said("last", "", detailOf()), "Frankfurter | 18 Dec | today's moves are simulated");
   assert.equal(said("live", "buy_coin", detailOf(coin)), "Powered by CoinPaprika | today's moves are simulated");
-  assert.equal(said("live", "buy_coin", detailOf({ ...coin, ...made })), "Powered by CoinPaprika | history and today's moves are simulated");
   assert.equal(said("simulated", "buy_coin", detailOf(coin)), "Powered by CoinPaprika | today's rate is simulated");
-  assert.equal(said("simulated", "", detailOf(made)), "Rate and history are simulated");
-  assert.equal(said("simulated", "", null), "Simulated rate");
-  assert.equal(said("live", "", null), "Frankfurter | today's moves are simulated", "the graph didn't come");
+  // The same before the graph has come, when its history is made up, and when none comes: the line under the rate never grows.
+  for (const detail of [null, detailOf(made)]) {
+    assert.equal(said("live", "", detail), "Frankfurter | today's moves are simulated");
+    assert.equal(said("simulated", "", detail), "Simulated rate");
+  }
   assert.equal(said("", "", detailOf()), null);
 });
 
-test("the quote event preserves the locked desk price, mid, source and server expiry", () => {
+test("the quote event keeps the locked rate, its source and the server's expiry", () => {
   const quote = quoteFromTool({ name: "get_quote", result: {
     allowed: true, amount_usd: 100, fee_usd: 1.15, receive_amount: 332.70, receive_currency: "ILS",
     eta_minutes: 18, rate: 3.327, desk_rate: 3.302, rate_source: "last",
     rate_as_of: "2026-12-18", expires_at: 1797854490,
   } });
   assert.ok(quote);
-  assert.equal(quote.deskRate, 3.302);
   assert.equal(quote.rate, 3.327);
   assert.equal(quote.rateSource, "last");
   assert.equal(quote.rateAsOf, "2026-12-18");

@@ -8,38 +8,54 @@ import {
   parseRateDetail,
   POLL_MS,
   rangesOf,
+  stoppedOn,
   valueText,
   weekdayText,
   type RateDetail,
 } from "../rates";
 
 const RETRY_MS = 5_000; // Sooner than the next regular time, while there is nothing to see.
+const COMING_MS = 1_000; // The server has asked for the history already.
+const LATE_MS = 10_000; // No answer by then is none.
 const HOLD_MS = 90; // A finger that rests this long sees the day under it.
-const SIDEWAYS_PX = 2; // From here on it's the graph's, no longer the page's. Safari takes a later no only until it scrolls.
+const SIDEWAYS_PX = 8; // From here on it's the graph's, no longer the page's. A thumb that swipes up can begin with less, and Safari scrolls from 10.
 const TICK_MS = 8; // On Android. Safari gives a page no way to do it.
 
-async function ask(code: string, days: number, signal: AbortSignal): Promise<RateDetail | null> {
+async function ask(code: string, days: number, gone: AbortSignal): Promise<RateDetail | null> {
+  const request = new AbortController();
+  const stop = () => request.abort();
+  const timer = window.setTimeout(stop, LATE_MS);
+  gone.addEventListener("abort", stop);
   try {
-    const answer = await fetch(`/api/rates/${encodeURIComponent(code)}${days > MONTH ? "?days=365" : ""}`, { cache: "no-store", signal });
+    const answer = await fetch(`/api/rates/${encodeURIComponent(code)}${days > MONTH ? "?days=365" : ""}`, { cache: "no-store", signal: request.signal });
     const found = answer.ok ? parseRateDetail(await answer.json()) : null;
     return found?.code === code ? found : null;
   } catch {
     return null; // The price on the card is locked, and stands without it.
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
-/** The rate now and its last month, for as long as the price is open. Undefined until there is an answer, null when none came. */
+/** The rate now and its last month, again and again while the price is open. Undefined until there is an answer, null when none came. */
 export function useRates(code: string, open: boolean): RateDetail | null | undefined {
-  const [detail, setDetail] = useState<RateDetail | null>();
+  const [got, setGot] = useState<{ code: string; detail: RateDetail | null }>();
+  const here = useRef(""); // Whose rates have come.
   useEffect(() => {
-    if (!open || !code || code === "USD") return;
+    // A yes can be quicker than the rates, and a card can open with the price already in a person's hands. The graph still belongs there.
+    if (!code || code === "USD" || (!open && here.current === code)) return;
     let timer = 0;
     const gone = new AbortController();
     async function load() {
-      const next = await ask(code, MONTH, gone.signal);
+      const detail = await ask(code, MONTH, gone.signal);
       if (gone.signal.aborted) return;
-      setDetail((before) => next ?? (before?.code === code ? before : null)); // One that is missed leaves what there was.
-      timer = window.setTimeout(load, next ? POLL_MS : RETRY_MS);
+      if (detail?.history_coming) {
+        timer = window.setTimeout(load, COMING_MS);
+        return;
+      }
+      if (detail) here.current = code;
+      if (detail || here.current !== code) setGot({ code, detail }); // One that is missed leaves what there was.
+      if (open || !detail) timer = window.setTimeout(load, detail ? POLL_MS : RETRY_MS);
     }
     void load();
     return () => {
@@ -47,35 +63,39 @@ export function useRates(code: string, open: boolean): RateDetail | null | undef
       gone.abort();
     };
   }, [code, open]);
-  return detail && detail.code !== code ? undefined : detail;
+  return got?.code === code ? got.detail : undefined;
 }
 
 /** The rate over the last month, week or year. A finger, the mouse or the arrow keys pick a day; let go, and it's back at today. */
 export function RateGraph({ code, detail }: { code: string; detail: RateDetail | null | undefined }) {
   const plot = useRef<HTMLDivElement>(null);
-  const finger = useRef<{ x: number; y: number; ours: boolean; timer: number } | null>(null);
+  const finger = useRef<{ id: number; x: number; y: number; ours: boolean; timer: number } | null>(null);
   const felt = useRef(""); // The last day, or month of a year, that the finger felt.
   const [days, setDays] = useState<number>(MONTH);
-  const [year, setYear] = useState<RateDetail | null>(null);
+  const [year, setYear] = useState<RateDetail | null>(); // As above: undefined until there is an answer, null when none came.
   const [at, setAt] = useState<number | null>(null); // The day that is picked. None: today.
 
   // Twelve months of it come only when somebody wants them.
   useEffect(() => {
-    if (days <= MONTH || year) return;
+    if (days <= MONTH || year !== undefined) return;
     const gone = new AbortController();
     void ask(code, days, gone.signal).then((found) => {
-      if (gone.signal.aborted) return;
-      if (found && found.history_days > MONTH) setYear(found);
-      else setDays(MONTH);
+      if (!gone.signal.aborted) setYear(found && found.history_days > MONTH ? found : null);
     });
     return () => gone.abort();
   }, [code, days, year]);
 
+  function goBack(back: number) {
+    setDays(back);
+    setYear((before) => before ?? undefined); // One that didn't come is asked for again.
+  }
+
   const today = detail?.timestamp.slice(0, 10) ?? "";
-  const coming = days > MONTH && !year; // The month stands there until then.
+  const coming = days > MONTH && year === undefined; // The month stands there until then.
+  const from = days > MONTH && !coming ? year : detail;
   const graph = useMemo(
-    () => (detail ? graphOf((days > MONTH && year ? year : detail).series, detail.mid, today, coming ? MONTH : days) : null),
-    [detail, year, days, coming, today],
+    () => (detail && from ? graphOf(from.series, detail.mid, today, coming ? MONTH : days) : null),
+    [detail, from, days, coming, today],
   );
   const ranges = rangesOf(detail ?? null);
   const last = graph ? graph.points.length - 1 : 0;
@@ -101,41 +121,45 @@ export function RateGraph({ code, detail }: { code: string; detail: RateDetail |
     setAt(next);
   }
 
-  function letGo({ pointerType }: PointerEvent) {
-    if (pointerType === "mouse" && finger.current) return; // It has left, and the finger is still there.
+  function letGo({ pointerType, pointerId }: PointerEvent) {
+    if (pointerType === "mouse" ? finger.current : finger.current?.id !== pointerId) return; // Another one, and the finger is still there.
     window.clearTimeout(finger.current?.timer);
     finger.current = null;
     felt.current = "";
     setAt(null);
   }
 
-  function down({ pointerType, clientX: x, clientY: y, isPrimary }: PointerEvent) {
-    if (pointerType === "mouse" || !isPrimary) return;
-    finger.current = { x, y, ours: false, timer: window.setTimeout(() => pick(x, true), HOLD_MS) };
+  function down({ pointerType, pointerId: id, clientX: x, clientY: y, isPrimary }: PointerEvent) {
+    if (pointerType === "mouse" || (finger.current && !isPrimary)) return;
+    window.clearTimeout(finger.current?.timer);
+    finger.current = { id, x, y, ours: false, timer: window.setTimeout(() => pick(x, true), HOLD_MS) };
   }
 
-  function move({ pointerType, clientX: x, clientY: y, isPrimary }: PointerEvent) {
+  function move({ pointerType, pointerId, clientX: x, clientY: y }: PointerEvent) {
     if (pointerType === "mouse") return pick(x, false);
     const touch = finger.current;
-    if (!touch || !isPrimary) return;
-    if (!touch.ours) {
-      const across = Math.abs(x - touch.x);
-      if (across < SIDEWAYS_PX || across < Math.abs(y - touch.y)) return; // Up and down are the page's.
+    if (touch?.id !== pointerId) return;
+    const across = Math.abs(x - touch.x);
+    if (!touch.ours && across >= SIDEWAYS_PX && across > Math.abs(y - touch.y)) {
       touch.ours = true;
       window.clearTimeout(touch.timer);
     }
-    pick(x, true);
+    if (touch.ours || at !== null) pick(x, true); // Once a value is there, it follows from the first pixel. Up and down are still the page's.
   }
 
   return (
     <div className={`quote-chart${at === null ? "" : " picking"}${coming ? " coming" : ""}`} aria-busy={detail === undefined || coming}>
-      <div className="rate-ranges" role="group" aria-label="How far back">
-        {ranges.map(({ days: back, name }) => (
-          <button key={name} type="button" aria-pressed={days === back} onClick={() => setDays(back)}>
-            {name}
-          </button>
-        ))}
-      </div>
+      {ranges.length ? (
+        <div className="rate-ranges" role="group" aria-label="How far back">
+          {ranges.map(({ days: back, name }) => (
+            <button key={name} type="button" aria-pressed={days === back} onClick={() => goBack(back)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="rate-ranges">{detail?.series_source === "simulated" ? <span>Simulated history</span> : null}</div>
+      )}
       <div
         className="rate-plot"
         ref={plot}
@@ -146,9 +170,13 @@ export function RateGraph({ code, detail }: { code: string; detail: RateDetail |
         onPointerCancel={letGo}
         onPointerLeave={letGo}
       >
-        <i className="rate-rule" />
-        <i className="rate-rule" />
-        <i className="rate-rule" />
+        {from === null ? null : (
+          <>
+            <i className="rate-rule" />
+            <i className="rate-rule" />
+            <i className="rate-rule" />
+          </>
+        )}
         {graph && point && detail ? (
           <>
             <svg className="rate-after" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -186,12 +214,19 @@ export function RateGraph({ code, detail }: { code: string; detail: RateDetail |
       <p className="rate-dates" aria-hidden="true">
         {graph ? (
           <>
-            <span>{dayText(graph.points[0].date, today)}</span>
+            <span>
+              {dayText(graph.points[0].date, today)}
+              {detail && stoppedOn(detail) ? ` to ${dayText(stoppedOn(detail), today)}` : ""}
+            </span>
             <span>Today</span>
           </>
         ) : null}
       </p>
-      {detail === null ? <p className="rate-none">The graph didn't come. Your price stays as it is.</p> : null}
+      {from === null ? (
+        <p className="rate-none" role="status">
+          {detail === null ? "The graph didn't come. Your price stays as it is." : "The year didn't come."}
+        </p>
+      ) : null}
     </div>
   );
 }
