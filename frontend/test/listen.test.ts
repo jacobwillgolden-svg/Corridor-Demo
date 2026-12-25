@@ -134,6 +134,13 @@ test("in a quiet room somebody a metre away is heard to the end, and a neighbour
   assert.equal(goesOn(0.05), false, "far lower: that's somebody else");
 });
 
+test("without the networks the \"s\" that a word begins with isn't learned as the room", () => {
+  const near = nearVoice();
+  for (let i = 0; i < 40; i++) near.frame(frame(0.004));
+  for (let i = 0; i < 12; i++) near.frame(frame(0.3, { over: new Int16Array(640) })); // He's held, and there's no pitch in it yet.
+  assert.equal(near.frame(frame(0.2)), true);
+});
+
 test("it's noisy when the room is nearly as loud as they are", () => {
   const says = (room: number, voice: number) => {
     const near = nearVoice();
@@ -281,4 +288,23 @@ test("the worker fetches both, and says when it can't have them or the phone is 
   assert.deepEqual(await says(async () => Promise.reject(new Error("no line"))), [{ state: "didn't come" }]);
   let time = 0;
   assert.deepEqual(await says(both, () => (time += 20)), [{ state: "too slow" }]);
+});
+
+test("networks that came in the middle of a word start afresh in the first silence", async () => {
+  // Else the second one had the wrong idea of the room, and the caller's next sentence wasn't heard at all.
+  const sound = Int16Array.from([...madeUpVoice(0.7), ...new Float32Array(24000), ...madeUpVoice(1.2)], (one) => one * 32767);
+  const answers = async (from: number) => {
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => ({ ok: true, arrayBuffer: async () => (url === "speech" ? SPEECH : CLOSEST) })) as unknown as typeof fetch;
+    const heard: number[] = [];
+    const scope: Parameters<typeof work>[0] = { onmessage: null, postMessage: (message) => "sure" in message && heard.push(message.sure) };
+    work(scope);
+    await (scope.onmessage!({ data: { speech: "speech", closest: "closest" } }) as unknown as Promise<void>);
+    globalThis.fetch = before;
+    for (let at = from; at + 640 <= sound.length; at += 640) scope.onmessage!({ data: { pcm: sound.slice(at, at + 640).buffer, his: 0 } });
+    return heard.slice(-25);
+  };
+  const [whole, middle] = [await answers(10240), await answers(5120)]; // From the silence on, or from the middle of the word before it.
+  const apart = whole.reduce((sum, sure, i) => sum + Math.abs(sure - middle[i]), 0) / whole.length;
+  assert.ok(apart < 0.03, String(apart));
 });

@@ -48,6 +48,7 @@ export function work(scope: Scope) {
   let any = 0;
   let quiet = 0;
   let since = 0;
+  let settled = false; // They may have come in the middle of a word, and got the wrong idea of the room. They start again in the first silence.
 
   scope.onmessage = async ({ data }) => {
     if ("speech" in data) {
@@ -70,8 +71,10 @@ export function work(scope: Scope) {
       any = anybody.hear(chunk);
       quiet = any < NOBODY ? quiet + 1 : 0;
       sure = caller.hear(anybody.about, data.his);
-      if (++since > DULL_CHUNKS && quiet > 5) {
+      if (++since > (settled ? DULL_CHUNKS : 0) && quiet > 5) {
         anybody.forget();
+        if (!settled) caller.forget();
+        settled = true;
         since = 0;
       }
     }

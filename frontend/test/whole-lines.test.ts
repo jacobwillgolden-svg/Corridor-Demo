@@ -126,14 +126,18 @@ test("on a line that is too slow he waits a little more, instead of stuttering a
 
 test("he gets quieter first, and only what goes on then stops him", () => {
   const told: boolean[] = [];
+  // x: louder than he can be, o: still there, and no louder than he is.
   const feed = (frames: string) => {
     const over = overHim((on) => told.push(on));
-    return [...frames].map((one) => over.frame(one === "x").is);
+    return [...frames].map((one) => over.frame(one === "x", false, one === "o").is);
   };
   assert.ok(feed("x.x.x.x...").every((is) => is === "nobody"));
   assert.deepEqual(feed("xxxx" + ".....xxx").at(-1), "caller");
-  assert.deepEqual(feed("xxxx" + "...........").at(-1), "scrap");
+  assert.deepEqual(feed("xxxx" + ".............").at(-1), "scrap");
   assert.deepEqual(told, [true, false, true, false]);
+  assert.deepEqual(feed("xxxx" + "ooooo.........xxx").at(-1), "caller", "\"no\", a pause, and \"wait\"");
+  assert.equal(feed("xxxx" + "o".repeat(40)).indexOf("scrap"), 4 + 23, "after a second he goes on in any case");
+  assert.ok(feed("xxxx" + "x...x...x....").every((is) => is !== "caller"), "one crack now and then is no voice");
 });
 
 test("what fades with him was his own voice, and what doesn't is somebody else's", () => {

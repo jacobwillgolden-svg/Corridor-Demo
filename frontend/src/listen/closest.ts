@@ -9,7 +9,7 @@
 import { ABOUT, unpack, type Shape } from "./speech.ts";
 
 const SIZE = 32;
-const INPUTS = ABOUT + 1;
+export const INPUTS = ABOUT + 1;
 const SHAPES: Shape[] = [
   [SIZE, INPUTS, 1],
   [3 * SIZE, SIZE, 1],
@@ -21,9 +21,17 @@ export type Closest = {
   /** What the speech network made of the next 32 ms (`about`), and how loud the clerk was meanwhile, 0 to 1. Gives how sure this one is
    * that somebody speaks close by. */
   hear: (about: Float32Array, his: number) => number;
+  /** Starts its memory afresh. */
+  forget: () => void;
 };
 
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+
+/** What it's given for 32 ms, `his` being how loud the clerk was. evals/loud-room/about.ts teaches it with the same. */
+export function inputs(about: Float32Array, his: number, into: Float32Array) {
+  into.set(about);
+  into[ABOUT] = Math.log10(his + 0.003) / 2;
+}
 
 export function closest(file: ArrayBuffer): Closest {
   const usual = new Float32Array(file, 0, 2 * INPUTS); // The middle of each input, and how far it goes from there.
@@ -40,8 +48,7 @@ export function closest(file: ArrayBuffer): Closest {
 
   return {
     hear(about, his) {
-      scaled.set(about);
-      scaled[ABOUT] = Math.log10(his + 0.003) / 2;
+      inputs(about, his, scaled);
       for (let i = 0; i < INPUTS; i++) scaled[i] = (scaled[i] - usual[i]) / usual[INPUTS + i];
       for (let o = 0; o < SIZE; o++) now[o] = Math.tanh(input.bias[o] + row(input, o, scaled));
       for (let g = 0; g < gates.length; g++) gates[g] = fromInput.bias[g] + row(fromInput, g, now);
@@ -57,5 +64,6 @@ export function closest(file: ArrayBuffer): Closest {
       state.set(next);
       return sigmoid(answer);
     },
+    forget: () => void state.fill(0),
   };
 }

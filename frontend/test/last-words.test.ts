@@ -20,14 +20,17 @@ const word = (seconds: number, loud = 0.2) =>
 
 /** When it's said: so long before he has finished, into his line, or after it. */
 type Says = { line: number; left?: number; into?: number; after?: number; sound: Float32Array };
-type Sent = { type: string; time: number; heard: number; aside?: boolean; left?: number; text?: string };
+type Sent = { type: string; time: number; heard: number; aside?: boolean; left?: number; text?: string; k?: number };
+type Answer = Record<string, unknown> & { ms?: number };
 
-/** He says lines of so many seconds, one after the other. `answer`: what the server says to words over him. */
-async function call({ lines, says, hello = 1, far = 0, answer = { type: "flush" } }: { lines: number[]; says: Says[]; hello?: number; far?: number; answer?: Record<string, unknown> }) {
+/** He says lines of so many seconds, one after the other. `answer`: what the server says to words over him, and to a
+ * short one if it's a list: one answer for each sound. `late`: how far his voice comes behind, as over Bluetooth. */
+async function call({ lines, says, hello = 1, far = 0, late = 0, answer = { type: "flush" } }: { lines: number[]; says: Says[]; hello?: number; far?: number; late?: number; answer?: Answer | Answer[] }) {
   const sounds: { from: number; sound: Float32Array }[] = [];
   const world = new World(PAGE, {
     echo: 0.01,
-    echoLate: 0.05,
+    echoLate: 0.05 + late,
+    late,
     fetches: 100, // Without the networks. A tone is no voice to them.
     air(at, into) {
       for (let i = 0; i < into.length; i++) into[i] = 0.0002 * Math.sin(i + at);
@@ -67,8 +70,9 @@ async function call({ lines, says, hello = 1, far = 0, answer = { type: "flush" 
     else if (message.type === "speech_end") {
       heard = 0;
       if (message.left === undefined) return;
-      tell(message.aside ? { type: "carry_on", nobody: false, yes: "" } : answer, 350);
-      if (!message.aside && answer.type === "flush") world.clock.set(over, 350);
+      const { ms = 350, ...says } = (Array.isArray(answer) ? answer.shift() : message.aside ? null : answer) ?? { type: "carry_on", nobody: false, yes: "" };
+      tell({ ...says, k: message.k }, ms);
+      if (says.type === "flush") world.clock.set(over, ms);
     }
   };
   const { startCall } = await world.open();
@@ -124,6 +128,34 @@ for (const into of [1.33, 1.67, 2, 2.33, 2.67, 3]) {
   });
 }
 
+for (const into of [1.4, 1.8, 2.2, 2.6, 3]) {
+  test(`nor is "Make it - three hundred dollars", with a soft "it", ${into} s into it`, async () => {
+    const sound = Float32Array.from([...word(0.3, 0.3), ...word(0.35, 0.06), ...word(0.1, 0.002), ...word(1.2, 0.3)]);
+    const { ends } = await call({ lines: [9], says: [{ line: 1, into, sound }] });
+    assert.ok(ends.length === 1 && !ends[0].aside && ends[0].heard > 1.85, JSON.stringify(ends));
+  });
+}
+
+for (const ms of [900, 1500]) {
+  test(`"that was nobody", said ${ms} ms late about a short sound, isn't said of the sentence after it`, async () => {
+    // It was taken for how loud he can be, and nobody could cut in on his next line.
+    const sentence = voice(2, 0.3, RATE, 210);
+    const says = [{ line: 1, into: 2.16, sound: word(0.4) }, { line: 1, into: 3.36, sound: sentence }, { line: 2, into: 2, sound: sentence }];
+    const { ends, at } = await call({ lines: [9, 9], says, answer: [{ type: "carry_on", nobody: true, yes: "", ms }, { type: "flush" }, { type: "flush" }] });
+    const next = ends.filter(({ time }) => time > at[2]);
+    assert.ok(next.reduce((sum, { heard }) => sum + heard, 0) > 1.7, `of 2 s the page sent ${JSON.stringify(next)}`);
+  });
+}
+
+for (const [gap, into] of [[0.2, 1.67], [0.3, 2], [0.45, 2.33], [0.45, 3]]) {
+  test(`"No", ${gap} s of nothing, and "wait" arrive together`, async () => {
+    const sound = Float32Array.from([...word(0.3), ...new Float32Array(gap * RATE), ...word(0.4)]);
+    const { ends } = await call({ lines: [9], says: [{ line: 1, into, sound }] });
+    const last = ends.at(-1)!;
+    assert.ok(!last.aside && last.heard > gap + 0.65 && last.left !== undefined, JSON.stringify(ends));
+  });
+}
+
 for (const after of [0.05, 0.2, 0.35]) {
   test(`he says hello at once, and who answers ${after} s later is heard`, async () => {
     const { ends } = await call({ lines: [3], hello: 0.02, says: [{ line: 1, after, sound: voice(3, 0.3, RATE, 210) }] });
@@ -144,3 +176,13 @@ test("a yes over his last words is passed on when nothing comes after it", async
   const played = sent.findIndex(({ type }) => type === "played");
   assert.ok(played >= 0 && sent.findIndex(({ type }) => type === "text") > played, JSON.stringify(sent.map(({ type }) => type)));
 });
+
+for (const left of [0.6, 0.45, 0.3, 0.15]) {
+  test(`after a yes over his last words a cough ${left} s before he has finished doesn't lose it, and a "no" does`, async () => {
+    const says = [{ line: 1, left: 1.9, sound: word(0.7) }, { line: 1, left, sound: word(0.3) }];
+    const yes = { type: "carry_on", nobody: false, yes: "Yes, send it." };
+    const passedOn = async (then: Record<string, unknown>) => (await call({ lines: [6], says: [...says], answer: [yes, then] })).sent.filter(({ type }) => type === "text").length;
+    assert.equal(await passedOn({ type: "carry_on", nobody: true, yes: "" }), 1);
+    assert.equal(await passedOn({ type: "flush" }), 0);
+  });
+}

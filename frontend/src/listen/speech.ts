@@ -2,7 +2,7 @@
  *
  * A small network that learned from thousands of hours what speech sounds like, so music, traffic and a fan aren't taken
  * for it however loud they are. It isn't ours: whose it is stands in public/listen/speech-LICENSE.txt. The usual way to run such
- * a network in a browser is a runtime of several megabytes. These few sums are all it takes, and they run on any phone. */
+ * a network in a browser is a runtime of several megabytes. These few sums are all it takes. Whether a phone keeps up is worker.ts's question. */
 
 export const CHUNK = 512; // Samples it takes at a time.
 const CONTEXT = 64; // And the last ones of the time before.

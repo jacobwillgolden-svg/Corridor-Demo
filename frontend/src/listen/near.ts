@@ -30,7 +30,7 @@ const BEGINS = 0.4;
 const GOES_ON = 0.35; // A word that has begun is still one when it gets quiet.
 const ANYBODY = 0.5;
 const STILL = 0.5;
-const SOFT = 0.035; // A quiet voice.
+export const SOFT = 0.035; // A quiet voice.
 const SOFTEST = 0.012; // Under this nobody can be understood anyway.
 const FAINT = 0.25; // Of how loud they are. Whoever goes on talking 12 decibels under that is somebody else, further away.
 const NOISY = 5; // Less than 14 decibels between them and the room,
@@ -84,6 +84,7 @@ export function nearVoice(later = false): Near {
       if (lingers) frames = FIRST_FRAMES; // He has begun, and what comes after him can be the caller's answer.
       const beatsHim = his === 0 || without(level) > his;
       let near: boolean;
+      let loud = false;
       if (frames < FIRST_FRAMES && !lingers) {
         frames += 1;
         noise = Math.max(noise, noise + (level - noise) / frames);
@@ -98,10 +99,11 @@ export function nearVoice(later = false): Near {
         const voice = !over || pitches.filter(Boolean).length >= PITCHED;
         still = voice && level > Math.max(0.035, noise * 3.2);
         // Less is enough to go on speaking than to begin: a sentence gets quieter towards its end.
-        near = voice && level > Math.max(talking ? 0.025 : 0.035, noise * (talking ? 2 : 3.2)) && beatsHim;
+        loud = level > Math.max(talking ? 0.025 : 0.035, noise * (talking ? 2 : 3.2));
+        near = voice && loud && beatsHim;
       }
-      // Neither his voice nor the caller's is the room's noise.
-      if (!lingers) noise += (level - noise) * (near || talking ? 0.005 : 0.05);
+      // Neither his voice nor the caller's is the room's noise. The "s" that a word begins with has no pitch, and is theirs too.
+      if (!lingers) noise += (level - noise) * (near || loud || talking ? 0.005 : 0.05);
       if (near || lingers) lately.length = 0;
       else if (lately.push(level) > MAYBE_A_WORD) {
         const past = lately.shift()!;
