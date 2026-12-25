@@ -1,8 +1,8 @@
 """A line said in a loud room: he rather asks again than guesses.
 
 With music around the caller a "yeah" can be the singer's, and speech to text may write down a number that nobody said. So a
-yes that would send money has to say what to do, and a number has to be heard alike twice. Nothing here decides about money.
-It only decides what counts as heard, before the rules see it.
+yes that would send money has to say what to do, and it and every number have to be heard alike twice. Nothing here decides about
+money. It only decides what counts as heard, before the rules see it.
 """
 
 from __future__ import annotations
@@ -16,15 +16,14 @@ from app.policy import caller_digit_stream
 from app.script import NOT_FOLLOWED, NOT_FOLLOWED_AGAIN
 
 COME_CLOSER = "It's loud where you are. Come closer to the microphone and say it once more, or type it to me."
-WHOLE_YES = "It's loud there, so a plain yes won't do. Say: yes, send it. Or tap the button."
-WHOLE_YES_SWAP = "It's loud there, so a plain yes won't do. Say: yes, swap it. Or tap the button."
-WAS_THAT_A_YES = "Was that a yes? Then say: yes, send it. Or tap the button."
-WAS_THAT_A_YES_SWAP = "Was that a yes? Then say: yes, swap it. Or tap the button."
+# There's no "yes" in these two. His own voice in the microphone would be one, and what they say over his last words would pass for his.
+SURE_SEND = "I want to be sure I heard you. Tell me to send it, or tap the button."
+SURE_SWAP = "I want to be sure I heard you. Tell me to swap it, or tap the button."
 WHICH_NUMBER = "The noise got into that number. Say it once more, or type it to me."
 TYPE_IT = "I still can't make it out. Type it to me, and I'll carry on."
-LINES = (COME_CLOSER, WHOLE_YES, WHOLE_YES_SWAP, WHICH_NUMBER, TYPE_IT)
 
 _WHAT_TO_DO = re.compile(r"\b(?:send|swap|confirm|transfer)\b", re.IGNORECASE)
+_AN_AMOUNT = re.compile(r"[$€£]|\d\.\d|\d\s?k\b|\b(?:hundred|thousand|grand|million|half|quarter|point|dollars?|bucks|cents?|usd[tc]?|btc|eth|bitcoins?|ether|coins?)\b", re.IGNORECASE)
 _GO_AHEAD = re.compile(r"\b(?:yes|yeah|yep|yup|sure|okay|ok)\b.*\bgo ahead\b", re.IGNORECASE)
 
 
@@ -41,6 +40,7 @@ def whole_yes(text: str) -> bool:
 
 
 def _numbers(text: str) -> tuple[list[float], str]:
+    text = re.sub(r"\b(\d+(?:\.\d+)?)\s?k\b", lambda said: f"{float(said[1]) * 1000:g}", text, flags=re.IGNORECASE)
     text = re.sub(r"\blast (?:four|4)\b", " ", text, flags=re.IGNORECASE)  # "And the last four, four four one two."
     return sorted(extract_numbers(text)), caller_digit_stream([text])
 
@@ -50,9 +50,10 @@ def has_a_number(text: str) -> bool:
 
 
 def same_numbers(one: str, other: str) -> bool:
-    """Written differently is fine: "250 dollars" and "two hundred and fifty", "4412" and "four four one two"."""
+    """Written differently is fine: "250 dollars" and "two hundred and fifty", "4412" and "four four one two". But only an ID may be
+    compared figure by figure: "2 hundred" and "2 thousand" have the same."""
     (amounts, digits), (others, other_digits) = _numbers(one), _numbers(other)
-    return amounts == others or bool(digits) and digits == other_digits
+    return amounts == others or len(digits) >= 4 and digits == other_digits and not _AN_AMOUNT.search(f"{one} {other}")
 
 
 def cant_make_it_out(line: str, noisy: bool) -> bool:

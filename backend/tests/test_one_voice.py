@@ -6,7 +6,6 @@ from app.config import HELLO
 from tests.test_backup import Caller, google  # noqa: F401
 
 ID = "My customer id is CUST-1001 and the last four is 4412."
-WHOLE = b"\1\0" * 24_000 * 5  # As long as it takes to say a line.
 
 
 @pytest.fixture
@@ -56,10 +55,10 @@ def test_a_kept_greeting_costs_no_request(google, monkeypatch):  # noqa: F811
     """Google was asked for a "Hello." first, about once a call, to know whether it could still speak. The page says so now if it can't."""
     from app import gemini, limits
 
-    monkeypatch.setitem(gemini._spoken, HELLO, WHOLE)
-    assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [WHOLE]
+    monkeypatch.setitem(gemini._spoken, HELLO, b"\1\0")
+    assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [b"\1\0"]
     limits.tts.exhaust(gemini.TTS_MODEL)
-    assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [WHOLE] and google.hits == 0
+    assert list(gemini.speak_stream(HELLO, True, greeting=True)) == [b"\1\0"] and google.hits == 0
 
 
 def test_a_full_minute_is_not_a_used_up_day(google, monkeypatch):  # noqa: F811
@@ -81,7 +80,7 @@ def test_a_full_minute_is_not_a_used_up_day(google, monkeypatch):  # noqa: F811
 async def _a_call_without_new_lines(monkeypatch, *says):
     from app import gemini, limits
 
-    monkeypatch.setitem(gemini._spoken, HELLO, WHOLE)
+    monkeypatch.setitem(gemini._spoken, HELLO, b"\1\0" * 2400)
     limits.tts.exhaust(gemini.TTS_MODEL)
     caller = Caller()
     await caller.turn()
@@ -107,7 +106,7 @@ async def test_what_was_made_before_is_still_heard(google, monkeypatch):  # noqa
     from app import gemini
     from app.config import AFTER_NO
 
-    monkeypatch.setitem(gemini._spoken, AFTER_NO, WHOLE)
+    monkeypatch.setitem(gemini._spoken, AFTER_NO, b"\2\0" * 2400)
     caller = await _a_call_without_new_lines(monkeypatch, ID, "Send 250 dollars to Panama for Maria Gonzalez.", "No.")
     assert caller.seen("agent")[-1]["text"] == AFTER_NO and len(caller.seen("voice")) == 2
 

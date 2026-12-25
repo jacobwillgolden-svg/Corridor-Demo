@@ -151,6 +151,11 @@ def transcribe(pcm: bytes, live: bool = False) -> str:
         return _transcribe_fallback(audio, live)
 
 
+def transcribe_again(pcm: bytes, live: bool = False) -> str:
+    """By the model that answers. For a second opinion on what `transcribe` has written down."""
+    return _transcribe_fallback(base64.b64encode(pcm_to_wav(pcm)).decode("ascii"), live)
+
+
 def _transcribe_fallback(audio: str, live: bool) -> str:
     url = f"{_base(live)}/v1beta/models/{TEXT_MODEL}:generateContent"
     payload = {

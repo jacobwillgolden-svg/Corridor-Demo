@@ -172,11 +172,11 @@ async def test_silence_is_misheard_and_stays_live(google):
     await caller.hang_up()
 
 
-async def test_voice_that_doesnt_come_is_shown_in_full(google, monkeypatch):
+async def test_voice_that_breaks_off_is_shown_in_full(google, monkeypatch):
     def half(text, live=False, preferred="", **kwargs):
+        yield speak(text, live)
         if "Please confirm" in text:
             raise RuntimeError("broke off")
-        yield speak(text, live)
 
     monkeypatch.setattr("app.session.speak_stream", half)
     caller = Caller()

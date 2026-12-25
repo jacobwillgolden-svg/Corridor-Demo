@@ -633,7 +633,6 @@ def test_voice_stream_falls_back_only_before_the_first_sound(monkeypatch):
     backup.reset_for_tests()
     monkeypatch.setattr(gemini, "use_fake_for", lambda live=False: False)
     monkeypatch.setattr(gemini, "speak", lambda text, live=False, model="", **kwargs: b"whole")
-    monkeypatch.setattr(gemini.whole_voice, "whole", lambda line, sound: True)  # A sound is only a word here.
 
     def silent(line, live, model=""):
         raise RuntimeError("refused")

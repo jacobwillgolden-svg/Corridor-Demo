@@ -3,11 +3,11 @@ said, and nothing about who called, so it can stand in the server's log. fronten
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 
-MOST_LINES = 120  # On one call.
+MOST_LINES = 60  # On one call,
+MOST_STOPS = 6  # and in one line.
 _LINE = ("line", "letters", "written", "came", "heard", "waited", "gap", "holes", "silent", "stuck")
 _STOP = ("at", "level", "limit", "his", "sure", "took", "held")
 _ENDS = {"all", "cut", "typed", "hung up", "sound stopped", "line lost", "over"}
@@ -20,8 +20,8 @@ def _numbers(given: dict[str, Any], names: tuple[str, ...]) -> dict[str, float]:
     found = {}
     for name in names:
         value = given.get(name)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-            found[name] = round(max(-1.0, min(99_999.0, value)), 2)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and -2 < value < 100_000:
+            found[name] = round(float(value), 2)
     return found
 
 
@@ -39,7 +39,7 @@ def line(given: dict[str, Any]) -> dict[str, Any]:
     stops = given.get("stops")
     found["stops"] = [
         {**_numbers(stop, _STOP), "was": _one_of(_WAS, stop.get("was")) or "?", "then": _one_of(_THEN, stop.get("then"))}
-        for stop in (stops[:20] if isinstance(stops, list) else [])
+        for stop in (stops[:MOST_STOPS] if isinstance(stops, list) else [])
         if isinstance(stop, dict)
     ]
     return found

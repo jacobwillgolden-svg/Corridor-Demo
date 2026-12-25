@@ -4,6 +4,7 @@ A "yeah" from a song is a clear yes to the money rules, and speech to text can w
 """
 
 import asyncio
+import time
 
 import pytest
 
@@ -21,7 +22,8 @@ LOUD_SOUND = ({"type": "audio", "pcm": b"\x00\x10" * 4000}, {"type": "speech_end
 def ear(monkeypatch):
     """What each try at the next sound makes of it: the first one, and the second he asks for when there's a number in it."""
     tries: list[str] = []
-    monkeypatch.setattr("app.session.transcribe", lambda pcm, live=False: tries.pop(0) if tries else "")
+    for one in ("transcribe", "transcribe_again"):
+        monkeypatch.setattr(f"app.session.{one}", lambda pcm, live=False: tries.pop(0) if tries else "")
     return tries
 
 
@@ -53,7 +55,7 @@ async def _waiting_for_a_yes():
 @pytest.mark.parametrize("sung", ["Yeah.", "Yeah, yeah, yeah.", "Oh yeah.", "Do it.", "Sure.", "I do.", "Let's go.", "Of course.", "Absolutely."])
 async def test_a_songs_yeah_sends_no_money(google, ear, sung):  # noqa: F811
     caller = await _waiting_for_a_yes()
-    assert await _in_the_noise(caller, ear, sung) == loud.WHOLE_YES
+    assert await _in_the_noise(caller, ear, sung) == loud.SURE_SEND
     assert not caller.session.state.transfers() and caller.seen("lost")
     await _in_the_noise(caller, ear, "Yes, send it.", "Yeah, send it.")  # He said how, and that counts at once.
     assert len(caller.session.state.transfers()) == 1, caller.seen("agent")
@@ -71,16 +73,17 @@ async def test_a_whole_yes_has_to_be_heard_alike_twice(google, monkeypatch, seco
         return said
 
     monkeypatch.setattr("app.session.transcribe", transcribe)
+    monkeypatch.setattr("app.session.transcribe_again", transcribe)
     caller = await _waiting_for_a_yes()
     await caller.turn(*LOUD_SOUND)
-    assert caller.seen("agent")[-1]["text"] == loud.WHOLE_YES and not caller.session.state.transfers()
+    assert caller.seen("agent")[-1]["text"] == loud.SURE_SEND and not caller.session.state.transfers()
     await caller.says("Yes")  # A tap on the button.
     assert len(caller.session.state.transfers()) == 1
     await caller.hang_up()
 
 
-@pytest.mark.parametrize("words, asks", [("Yeah.", False), ("Yes, send it.", True)])
-async def test_nor_does_one_sung_over_his_last_words(google, hears, words, asks):  # noqa: F811
+@pytest.mark.parametrize("words", ["Yeah.", "Yes, send it."])
+async def test_nor_does_one_sung_over_his_last_words(google, hears, words):  # noqa: F811
     """Without noise it would be kept, and count once he has finished."""
     caller = await _at_the_read_back()
     hears["text"] = words
@@ -90,7 +93,7 @@ async def test_nor_does_one_sung_over_his_last_words(google, hears, words, asks)
     assert caller.seen("carry_on")[0]["yes"] == ""
     await caller.transport.inbox.put({"type": "played"})
     await asyncio.sleep(0.4)
-    assert (caller.seen("agent")[-1]["text"] == loud.WAS_THAT_A_YES) is asks and not caller.session.state.transfers()
+    assert caller.seen("agent")[-1]["text"] == loud.SURE_SEND and not caller.session.state.transfers()
     await caller.hang_up()
 
 
@@ -137,11 +140,93 @@ async def test_when_the_second_try_breaks_the_first_one_counts(google, monkeypat
         return tries.pop()
 
     monkeypatch.setattr("app.session.transcribe", transcribe)
+    monkeypatch.setattr("app.session.transcribe_again", transcribe)
     caller = Caller()
     await caller.turn()
     await caller.says(ID)
     await caller.turn(*LOUD_SOUND)
     assert "send 50 USDT" in caller.seen("agent")[-1]["text"]
+    await caller.hang_up()
+
+
+async def test_a_correction_that_got_lost_in_the_noise_isnt_sent_over(google, ear):  # noqa: F811
+    """ "No, make it 15.", and the second ear heard 50. He asked for the number again, and the next yes sent what he had read out before."""
+    caller = await _waiting_for_a_yes()
+    assert await _in_the_noise(caller, ear, "No, make it 15.", "No, make it 50.") == loud.WHICH_NUMBER
+    said = await _in_the_noise(caller, ear, "Yes, send it.", "Yes, send it.")
+    assert said.endswith("Shall I send it?") and not caller.session.state.transfers(), "he reads it out again first"
+    await _in_the_noise(caller, ear, "Yes, send it.", "Yes, send it.")
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words", ["Yeah.", "Yes.", "Yes, send it."])
+@pytest.mark.parametrize("noisy", [True, False])
+async def test_a_yes_from_before_he_has_read_it_out_is_no_answer(google, ear, words, noisy):  # noqa: F811
+    """A song's "yeah" while he was still thinking about the order waited until he had read it out, and then sent the money."""
+    caller = Caller()
+    await caller.turn()
+    await caller.says(ID)
+    think = caller.session._run_hermes
+
+    def slowly(text, live):
+        time.sleep(1)
+        return think(text, live)
+
+    caller.session._run_hermes = slowly
+    ear[:] = [words, words]
+    for message in ({"type": "text", "text": SEND}, {"type": "audio", "pcm": b"\x00\x10" * 12_000}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.2)
+    await caller.transport.inbox.put({"type": "speech_end", **({"noisy": True} if noisy else {})})
+    caller.turns += 1
+    while len(caller.seen("turn")) < caller.turns:
+        await asyncio.sleep(0.02)
+    assert caller.seen("agent")[-1]["text"].endswith("Shall I send it?")
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(1)
+    assert not caller.session.state.transfers() and caller.seen("state")[-1]["state"] == "listening"
+    await caller.says("Yes, send it.")
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+async def test_a_yes_that_goes_on_isnt_one(google, monkeypatch):  # noqa: F811
+    """ "Yes, send it. ... No, wait.": the second half begins while the second ear still listens to the first."""
+    tries = ["Yes, send it.", "Yes, send it."]
+
+    def slowly(pcm, live=False):
+        time.sleep(0.05 if len(tries) == 2 else 0.8)
+        return tries.pop() if tries else "No, wait."
+
+    monkeypatch.setattr("app.session.transcribe", slowly)
+    monkeypatch.setattr("app.session.transcribe_again", slowly)
+    caller = await _waiting_for_a_yes()
+    for message in (*LOUD_SOUND, LOUD_SOUND[0]):
+        await caller.transport.inbox.put(message)
+        await asyncio.sleep(0.15)
+    await asyncio.sleep(1)
+    assert not caller.session.state.transfers()
+    await caller.hang_up()
+
+
+async def test_the_second_ear_is_another_model(google, monkeypatch):  # noqa: F811
+    """When the words didn't come while they were spoken, the recording has been written down already, and by the one that would be asked again."""
+    asked = []
+    for one in ("transcribe", "transcribe_again"):
+        monkeypatch.setattr(f"app.session.{one}", lambda pcm, live=False, one=one: asked.append(one) or "Yes, send it.")
+    caller = await _waiting_for_a_yes()
+    await caller.turn(*LOUD_SOUND)
+    assert asked == ["transcribe", "transcribe_again"] and len(caller.session.state.transfers()) == 1
+
+    async def words(may_send_money=False):
+        return "Yes, send it."
+
+    caller.session.ears.words = words  # They came while they were spoken.
+    await caller.says("Send 20 dollars to Panama for Maria Gonzalez.")
+    asked.clear()
+    await caller.turn(*LOUD_SOUND)
+    assert asked == ["transcribe"] and len(caller.session.state.transfers()) == 2
     await caller.hang_up()
 
 
@@ -152,7 +237,7 @@ async def test_he_says_once_that_it_is_loud_then_offers_typing_and_then_leaves_i
     caller = Caller()
     await caller.turn()
     said = [await _in_the_noise(caller, ear, words, quiet=True) for words in sung]
-    assert [line for line in said if line in loud.LINES] == said[:2] == [loud.COME_CLOSER, loud.TYPE_IT] and not said[2] and not said[3]
+    assert said[:2] == [loud.COME_CLOSER, loud.TYPE_IT] and not said[2] and not said[3]
     assert len(caller.seen("lost")) >= 3 and MISHEARD not in str(caller.seen("agent"))
     assert caller.seen("state")[-1]["state"] == "listening"
     await caller.says(ID)  # Typing always works, and gets its answer.
@@ -168,6 +253,14 @@ async def test_he_says_once_that_it_is_loud_then_offers_typing_and_then_leaves_i
     ("Send 250 dollars.", "", False),
     ("Four four one two.", "4412", True),
     ("Four four one two.", "4 4 1 5", False),
+    ("Send 2 thousand dollars.", "Send 2 hundred dollars.", False),
+    ("Send a hundred and fifty dollars.", "Send fifty dollars.", False),
+    ("Send $1.50.", "Send $150.", False),
+    ("Send 5k.", "Send 5 dollars.", False),
+    ("Send 5k.", "Send five thousand.", True),
+    ("Send 250.", "Send 2 50.", False),
+    ("My number is 44 12.", "My number is 4412.", True),
+    ("Send 50 cents.", "Send 50.", False),
 ])
 def test_the_same_numbers_may_be_written_differently(one, other, same):
     assert loud.same_numbers(one, other) is same
