@@ -146,7 +146,13 @@ export const rings = (page: Page) => settles(page, () => ((window as any).desk.l
 
 /** Press the button, and he picks up. `ready` changes what the server says first. */
 export async function startCall(page: Page, ready: Message = {}) {
-  await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+  await settles(page, () => {
+    const button = document.querySelector(".start-row .primary");
+    if (!button) return "there is no button to start a call";
+    // Clicked while it slides in, Playwright would scroll the page and try again, and the call wouldn't begin at the top.
+    const slides = document.getAnimations().filter(({ effect, playState }) => playState === "running" && effect!.getComputedTiming().endTime !== Infinity && (effect as KeyframeEffect).target?.contains(button));
+    return slides.length ? "the button to start a call is still moving" : "";
+  });
   await page.click(".start-row .primary");
   await rings(page);
   await says(page, [{ type: "ready", seconds: 300, quote_seconds: 90, mode: "live", mic: true, closed: "", opens: "2026-12-26T00:00:00Z", ...ready }]);
