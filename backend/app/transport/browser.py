@@ -25,6 +25,7 @@ class BrowserAudioTransport:
     text, speech_end, barge_in, and hangup, plus transcript, stage, and tools.
     Spoken over him, the page holds his voice and says in speech_end how many seconds he has left (`left`), or 60 if
     the rest of his line isn't there yet. The answer is flush (they have the floor) or carry_on (he goes on).
+    `noisy` in speech_end says that it was loud around the caller. `lost` tells the page that he couldn't make it out.
     """
 
     def __init__(self, socket: WebSocket) -> None:
