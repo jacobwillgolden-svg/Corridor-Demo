@@ -3,6 +3,8 @@ import type { FromWorker, ToWorker } from "./worker.ts";
 
 /** `his` is how loud the clerk was playing. */
 type Frame = { pcm: ArrayBuffer; level: number; his: number };
+/** What the networks say of it: see worker.ts. */
+export type Known = { sure: number; anybody: number };
 
 export type Ears = {
   /** A frame of 40 ms. */
@@ -15,7 +17,7 @@ export type Ears = {
 const LATE = 8; // Frames that may wait for an answer. After a third of a second the page goes on without, for the rest of the call.
 
 /** `tell` hears what became of the networks, for the record of the call. */
-export function ears(give: (frame: Frame, sure?: number) => void, tell: (state: "used" | "not on this device" | "too slow") => void = () => undefined): Ears {
+export function ears(give: (frame: Frame, known?: Known) => void, tell: (state: "used" | "not on this device" | "too slow") => void = () => undefined): Ears {
   let worker: Worker | null = null;
   let ready = false;
   let waiting: Frame[] = [];
@@ -34,7 +36,7 @@ export function ears(give: (frame: Frame, sure?: number) => void, tell: (state: 
     hear(frame) {
       if (!ready) return give(frame);
       waiting.push(frame);
-      ask({ pcm: frame.pcm });
+      ask({ pcm: frame.pcm, his: frame.his });
       if (waiting.length <= LATE) return;
       without();
       tell("too slow");
@@ -52,7 +54,7 @@ export function ears(give: (frame: Frame, sure?: number) => void, tell: (state: 
             return;
           }
           const frame = waiting.shift();
-          if (frame) give(frame, data.sure);
+          if (frame) give(frame, data);
         };
         ask({ speech: new URL("./speech.bin", import.meta.url).href, closest: new URL("./closest.bin", import.meta.url).href });
       } catch {

@@ -80,13 +80,13 @@ def far_away(sound: np.ndarray, seed: int, seconds: float = 0.6) -> np.ndarray:
     return signal.fftconvolve(sound, room)[: len(sound)].astype(np.float32)
 
 
-def around(parts: list[list], seed: int, club: bool) -> np.ndarray:
+def around(parts: list[list], seed: int, speakers: bool) -> np.ndarray:
     """What is going on around the caller, a minute or two of it, played over and over."""
     sound = np.concatenate([load(path, start, seconds) for path, start, seconds in parts])
-    if club:  # A sound system has more bass than a record.
+    if speakers:  # A sound system has more bass than a record.
         bass = signal.butter(2, 120, "lowpass", fs=RATE, output="sos")
         sound = sound + 1.5 * signal.sosfilt(bass, sound)
-    sound = signal.sosfilt(LOW_CUT, far_away(sound, seed)) if club else signal.sosfilt(LOW_CUT, sound)
+    sound = signal.sosfilt(LOW_CUT, far_away(sound, seed)) if speakers else signal.sosfilt(LOW_CUT, sound)
     fade = int(0.05 * RATE)
     sound[:fade] *= np.linspace(0, 1, fade)
     sound[-fade:] *= np.linspace(1, 0, fade)
@@ -151,7 +151,7 @@ def main() -> None:
     for room, takes in chosen["rooms"].items():
         for number, take in enumerate(takes):
             name = f"rooms/{given.set}-{room}-{number}"
-            rooms.setdefault(room, []).append(write(name, lambda: around(take, number, club=room in ("song", "music", "talker"))))
+            rooms.setdefault(room, []).append(write(name, lambda: around(take, number, speakers=room in ("song", "music", "talker"))))
 
     strengths = [int(one) for one in given.strengths.split(",") if one] or STRENGTHS
     calls = []

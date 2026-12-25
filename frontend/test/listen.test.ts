@@ -155,7 +155,7 @@ function workerThat(act: (message: ToWorker, answer: (message: FromWorker) => vo
 }
 const listenTo = (count: number, load = true) => {
   const given: string[] = [];
-  const ear = ears(({ level }, sure) => given.push(sure === undefined ? `${level}` : `${level}:${sure}`));
+  const ear = ears(({ level }, known) => given.push(known ? `${level}:${known.sure}` : `${level}`));
   if (load) ear.load();
   for (let level = 1; level <= count; level++) ear.hear({ pcm: new ArrayBuffer(1280), level, his: 0 });
   return { given, ear };
@@ -171,13 +171,13 @@ test("without the networks every frame goes on at once", () => {
 });
 
 test("with them each frame goes on with its answer", () => {
-  workerThat((message, answer) => answer("speech" in message ? { ready: true } : { sure: 0.5 }));
+  workerThat((message, answer) => answer("speech" in message ? { ready: true } : { sure: 0.5, anybody: 0.9 }));
   assert.deepEqual(listenTo(3).given, ["1:0.5", "2:0.5", "3:0.5"]);
 });
 
 test("if they fall behind, nothing is lost and the page goes on without them", () => {
   let answered = 0;
-  const made = workerThat((message, answer) => ("speech" in message ? answer({ ready: true }) : ++answered <= 2 && answer({ sure: 0.5 })));
+  const made = workerThat((message, answer) => ("speech" in message ? answer({ ready: true }) : ++answered <= 2 && answer({ sure: 0.5, anybody: 0.9 })));
   const { given, ear } = listenTo(14);
   assert.deepEqual(given, ["1:0.5", "2:0.5", ...Array.from({ length: 12 }, (_, i) => `${i + 3}`)]);
   assert.equal(made[0].ended, true);

@@ -3,8 +3,9 @@
 export type Frame = {
   /** How loud the voices are, on the page's scale: 0.035 is a quiet voice, 1 is shouting. */
   level: number;
-  /** From the networks: how sure they are that the caller speaks. Not there yet, or not on this phone: undefined. */
+  /** From the networks: how sure they are that the caller speaks, and that anybody does. Not there yet, or not on this phone: undefined. */
   sure?: number;
+  anybody?: number;
   /** They were speaking in the frame before. */
   talking: boolean;
   /** What a sound must beat to be somebody other than the clerk. 0 while he is quiet. */
@@ -24,12 +25,15 @@ export type Near = {
 };
 
 const BEGINS = 0.4;
-const GOES_ON = 0.2; // A word that has begun is still one when it gets quiet.
+const GOES_ON = 0.35; // A word that has begun is still one when it gets quiet.
+const ANYBODY = 0.5;
+const SOFT = 0.035; // A quiet voice.
 const SOFTEST = 0.012; // Under this nobody can be understood anyway.
 const NOISY = 5; // Less than 14 decibels between them and the room,
 const SILENCE = 0.02; // unless it's a low voice in a quiet room.
 const MAYBE_A_WORD = 8; // Frames. A word begins softly, and that isn't the room.
 const PITCH = 0.55; // How much one swing of a voice is like the next.
+const LATELY = 75; // Three seconds of frames. In a quiet room there's silence between the words, and in a song there's none.
 const FIRST_FRAMES = 10; // The clerk hasn't greeted anybody yet, so what there is to hear is the room. A song used to open the caller's turn.
 
 /** Whether a frame has a pitch, as a voice has. A breath, a rubbing cable or a chair has none. */
@@ -56,18 +60,27 @@ export function nearVoice(): Near {
   let theirs = 0; // and how loud they are.
   const lately: number[] = []; // What isn't theirs, unless a word comes right after it.
   let frames = 0;
+  const levels: number[] = [];
+  /** Whether it was quiet for a quarter of the time lately. */
+  const quiet = () => levels.filter((level) => level < SILENCE).length > levels.length / 4;
   const without = (level: number) => Math.sqrt(Math.max(0, level * level - room * room));
 
   return {
     voice: (level, sure) => (sure === undefined || sure > GOES_ON ? without(level) : 0),
-    frame({ level, sure, talking, his, lingers, over }) {
+    frame({ level, sure, anybody = 0, talking, his, lingers, over }) {
+      levels.push(level);
+      if (levels.length > LATELY) levels.shift();
       const beatsHim = his === 0 || without(level) > his;
       let near: boolean;
       if (frames < FIRST_FRAMES && !lingers) {
         frames += 1;
         noise = Math.max(noise, noise + (level - noise) / frames);
         near = false;
-      } else if (sure !== undefined) near = sure > (talking ? GOES_ON : BEGINS) && level > SOFTEST && beatsHim;
+      } else if (sure !== undefined) {
+        near = (talking ? sure > GOES_ON : sure > BEGINS && level > SOFTEST) && beatsHim;
+        // In a quiet room a voice is the caller's, however low it is.
+        near ||= anybody > ANYBODY && (talking || level > SOFT) && !over && !lingers && quiet();
+      }
       // Less is enough to go on speaking than to begin: a sentence gets quieter towards its end.
       else near = level > Math.max(talking ? 0.025 : 0.035, noise * (talking ? 2 : 3.2)) && beatsHim && (!over || voiced(over));
       // Neither his voice nor the caller's is the room's noise.

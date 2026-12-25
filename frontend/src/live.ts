@@ -63,7 +63,8 @@ export type Call = {
 
 const OUT_RATE = 24000;
 const FRAME_MS = 40;
-const SILENCE_FRAMES = Math.round(600 / FRAME_MS);
+const SILENCE_FRAMES = Math.round(600 / FRAME_MS); // After a line. A pause inside one is mostly shorter.
+const SILENCE_KNOWN = Math.round(520 / FRAME_MS); // The networks notice a fifth of a second later that a voice has stopped.
 const START_FRAMES = 3;
 const OVER_HIM_FRAMES = 4; // A moment longer when the end of his line can still be in the microphone,
 const OVER_HIM_WITHIN = 6; // and words dip in the middle: "yes, send".
@@ -556,10 +557,11 @@ export function startCall(events: CallEvents, talk = true): Call {
       loudFrames = 0;
     };
 
-    const heard = (ear = ears(({ pcm, level, his }, sure) => {
+    const heard = (ear = ears(({ pcm, level, his }, known) => {
+      const sure = known?.sure;
       const hisTurn = speaking || voice.busy(); // Between two sentences there's nothing to play, but it's still his turn.
       const limit = echo.frame(near.voice(level, sure), his, talking);
-      const loud = near.frame({ level, sure, talking, his: limit, lingers: echo.lingers(), over: hisTurn ? new Int16Array(pcm) : undefined });
+      const loud = near.frame({ level, sure, anybody: known?.anybody, talking, his: limit, lingers: echo.lingers(), over: hisTurn ? new Int16Array(pcm) : undefined });
       now = { level, limit, his, sure: sure ?? -1 };
       loudFrames = loud ? loudFrames + 1 : 0;
       events.micLevel(Math.min(1, level * 4));
@@ -609,7 +611,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       else if (!loud) silentFrames += 1;
       else silentFrames = near.noisy() ? Math.max(0, silentFrames - BLIP_FRAMES) : 0;
       if (loud && !echo.lingers()) words = true;
-      const enough = held && !words ? NOTHING_FRAMES : SILENCE_FRAMES;
+      const enough = held && !words ? NOTHING_FRAMES : known ? SILENCE_KNOWN : SILENCE_FRAMES;
       if (silentFrames >= enough || sentFrames >= LONGEST_FRAMES) endOfSpeech();
     }, (state) => record.networks(state)));
     if (greeted) ear.load(); // Turned on again in the middle of a call.

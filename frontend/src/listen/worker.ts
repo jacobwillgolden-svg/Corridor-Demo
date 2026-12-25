@@ -2,10 +2,11 @@
 import { closest, type Closest } from "./closest.ts";
 import { CHUNK, speech, type Speech } from "./speech.ts";
 
-/** Where the weights are. Then each frame of the microphone, 16 kHz and 16 bits. */
-export type ToWorker = { speech: string; closest: string } | { pcm: ArrayBuffer };
-/** `ready` once they can be used, or not on this phone. Then, for each frame, how sure they are that somebody speaks close by. */
-export type FromWorker = { ready: boolean } | { sure: number };
+/** Where the weights are. Then each frame of the microphone, 16 kHz and 16 bits, and how loud the clerk was meanwhile. */
+export type ToWorker = { speech: string; closest: string } | { pcm: ArrayBuffer; his: number };
+/** `ready` once they can be used, or not on this phone. Then, for each frame, how sure they are that somebody speaks close by, and that
+ * anybody does at all. */
+export type FromWorker = { ready: boolean } | { sure: number; anybody: number };
 
 type Scope = { onmessage: ((event: { data: ToWorker }) => void) | null; postMessage: (message: FromWorker) => void };
 
@@ -27,7 +28,7 @@ function fast(anybody: Speech, caller: Closest): boolean {
   for (let i = 0; i < TRIES; i++) {
     const from = performance.now();
     anybody.hear(noise);
-    caller.hear(anybody.about);
+    caller.hear(anybody.about, 0);
     best = Math.min(best, performance.now() - from);
   }
   return best <= MOST_MS;
@@ -39,6 +40,7 @@ export function work(scope: Scope) {
   const chunk = new Float32Array(CHUNK);
   let filled = 0;
   let sure = 0;
+  let any = 0;
   let quiet = 0;
   let since = 0;
 
@@ -58,14 +60,15 @@ export function work(scope: Scope) {
       chunk[filled++] = sample / 32768;
       if (filled < CHUNK) continue;
       filled = 0;
-      quiet = anybody.hear(chunk) < NOBODY ? quiet + 1 : 0;
-      sure = caller.hear(anybody.about);
+      any = anybody.hear(chunk);
+      quiet = any < NOBODY ? quiet + 1 : 0;
+      sure = caller.hear(anybody.about, data.his);
       if (++since > DULL_CHUNKS && quiet > 5) {
         anybody.forget();
         since = 0;
       }
     }
-    scope.postMessage({ sure });
+    scope.postMessage({ sure, anybody: any });
   };
 }
 
