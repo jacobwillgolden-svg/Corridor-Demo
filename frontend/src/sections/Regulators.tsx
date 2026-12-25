@@ -2,11 +2,15 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react
 import { ErrorBoundary } from "../ErrorBoundary";
 import type { RegionId } from "../regulation/data/regulators";
 import { sharpen } from "../regulation/lib/sharpen";
-import { CHECKED, firstIn, GROUPS, PLACES, destinationFromName, type Place } from "../regulators";
+import { destinationFromName } from "../moneyglobe/destinations";
+import { CHECKED, firstIn, GROUPS, PLACES, type Place } from "../regulators";
+import { GLOBE } from "../stills";
 import { useNear, usePhone, useReveal } from "../ui/motion";
+import { fetched, line } from "../ui/room";
+import { Still, useScene } from "../ui/Scene";
 
 const RegulatoryGlobe = lazy(() =>
-  import("../regulation/components/RegulatoryGlobe").then((module) => ({ default: module.RegulatoryGlobe })),
+  fetched(() => import("../regulation/components/RegulatoryGlobe")).then((module) => ({ default: module.RegulatoryGlobe })),
 );
 
 const ISRAEL = PLACES.find((place) => place.iso === "ISR") ?? PLACES[0];
@@ -47,9 +51,8 @@ function Details({ place }: { place: Place }) {
   );
 }
 
-/** Whether the globe has loaded and come up. It can't turn to a country before that. */
-function useGlobeUp() {
-  const on = useSyncExternalStore(sharpen.subscribe, sharpen.get);
+/** Whether the globe has come up. It can't turn to a country before that. */
+function useGlobeUp(on: boolean) {
   const [up, setUp] = useState(false);
   useEffect(() => {
     const wait = window.setTimeout(() => setUp(on), on ? 2200 : 0);
@@ -64,7 +67,10 @@ export function Regulators() {
   const [over, setOver] = useState<RegionId | null>(null);
   const { ref, near } = useNear<HTMLDivElement>("300px");
   const head = useReveal<HTMLDivElement>();
-  const up = useGlobeUp();
+  const on = useSyncExternalStore(sharpen.subscribe, sharpen.get); // The globe has loaded.
+  const up = useGlobeUp(on);
+  const { draw, still } = useScene(near, on);
+  const [flat] = useState(() => line() === "poor"); // Then the globe stays a picture.
 
   return (
     <section className="band regulators" id="regulators" aria-labelledby="regulators-heading">
@@ -72,7 +78,7 @@ export function Regulators() {
         <div className={`section-head reveal${head.seen ? " in" : ""}`} ref={head.ref}>
           <p className="section-tag">Who makes the rules</p>
           <h2 id="regulators-heading">Every country has its own regulator</h2>
-          <p className="lede">Pick a country, or a part of the globe, to see who regulates payments there.</p>
+          <p className="lede">Pick a country{flat ? "" : ", or a part of the globe,"} to see who regulates payments there.</p>
         </div>
         <label className="country-select">
           Country
@@ -109,11 +115,12 @@ export function Regulators() {
           ))}
         </div>
         <div className="regulator-slot" aria-live="polite">
-          {place ? <Details place={place} /> : <p className="muted">Drag the globe to turn it, or pick a country.</p>}
+          {place ? <Details place={place} /> : <p className="muted">{flat ? "Pick a country." : "Drag the globe to turn it, or pick a country."}</p>}
         </div>
       </div>
-      <div className="regulators-globe" ref={ref}>
-        {near ? (
+      <div className="regulators-globe scene" ref={ref}>
+        {still ? <Still files={GLOBE} className="globe-still" away={on} /> : null}
+        {draw ? (
           <ErrorBoundary instead={<p className="muted">The globe can't be drawn in this browser. The list works without it.</p>}>
             <Suspense fallback={null}>
               <RegulatoryGlobe

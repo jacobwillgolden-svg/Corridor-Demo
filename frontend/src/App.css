@@ -1,216 +1,11 @@
-* {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  margin: 0;
-  min-height: 100%;
-  background: var(--ground);
-  color: var(--text);
-  font-family: var(--font);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.45;
-}
-
-html {
-  color-scheme: dark;
-  scroll-behavior: smooth;
-}
-
-/* A thin signal-rail scrollbar: a hairline down the middle and a pill in the call's blue. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--button) transparent;
-}
-
-@supports selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-width: auto;
-    scrollbar-color: auto;
-  }
-
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-    background: var(--ground);
-  }
-
-  ::-webkit-scrollbar-track {
-    background: linear-gradient(90deg, transparent calc(50% - 1px), var(--line) calc(50% - 1px), var(--line) calc(50% + 1px), transparent calc(50% + 1px));
-  }
-
-  ::-webkit-scrollbar-track:horizontal {
-    background: linear-gradient(180deg, transparent calc(50% - 1px), var(--line) calc(50% - 1px), var(--line) calc(50% + 1px), transparent calc(50% + 1px));
-  }
-
-  ::-webkit-scrollbar-thumb {
-    border: 3px solid transparent;
-    border-radius: 999px;
-    background: linear-gradient(180deg, var(--live), var(--button)) padding-box;
-  }
-
-  ::-webkit-scrollbar-thumb:hover,
-  ::-webkit-scrollbar-thumb:active {
-    background: var(--live) padding-box;
-  }
-
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-}
-
-@media (forced-colors: active) {
-  ::-webkit-scrollbar-thumb {
-    background: CanvasText padding-box;
-  }
-}
-
-button,
-input {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  cursor: pointer;
-  min-height: 44px;
-  /* The edge is what shows a button on a panel of the same colour: 0.55 gives 3.4:1, the 0.3 line only 1.9:1. */
-  border: 1px solid rgba(0, 196, 255, 0.55);
-  background: var(--panel-raised);
-  color: var(--text);
-  border-radius: 8px;
-  padding: 10px 14px;
-  transition: background var(--press) var(--ease), border-color var(--press) var(--ease), color var(--press) var(--ease);
-}
-
-button:hover,
-button:focus-visible {
-  border-color: var(--live);
-}
-
-button:focus-visible,
-input:focus-visible,
-.captions:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--live);
-  outline-offset: 2px;
-}
-
-.primary {
-  background: var(--button);
-  color: var(--ground);
-  border-color: var(--button);
-  font-weight: 600;
-}
-
-.primary:hover,
-.primary:focus-visible {
-  background: var(--button-hover);
-  border-color: var(--button-hover);
-}
-
 .quiet {
   background: transparent;
   color: var(--muted);
   border-color: transparent;
 }
 
-.skip {
-  position: absolute;
-  left: var(--space-4);
-  top: 0;
-  transform: translateY(-120%);
-  background: var(--panel);
-  color: var(--text);
-  padding: var(--space-2) var(--space-3);
-  z-index: 5;
-}
-
-.skip:focus {
-  transform: translateY(var(--space-2));
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  border: 0;
-}
-
-.top {
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-5) 6%;
-  pointer-events: none;
-}
-
-.brand,
-.top-note {
-  font-family: var(--mono);
-  letter-spacing: 0.04em;
-}
-
-.brand {
-  margin: 0;
-  font-size: 0.85rem;
-}
-
-.top-note,
-.muted,
-.sim-note,
-.hero-line,
-.lede {
-  color: var(--muted);
-}
-
-.top-note {
-  margin: 0;
-  font-size: 0.75rem;
-}
-
-.hero {
-  position: relative;
-  min-height: 100svh;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.hero:focus {
-  outline: none;
-}
-
-.hero-sky {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse 92% 88% at 36% 78%, #1c3350 0%, #0a192d 48%, transparent 100%), #040915;
-  transition: opacity 1.2s var(--ease);
-}
-
 .in-call .hero-sky {
   opacity: 0.35;
-}
-
-.hero-canvas,
-.hero .fallback {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100svh;
-  margin: 0;
-  display: block;
-  object-fit: cover;
 }
 
 /* In a call the planet rises behind the paper. */
@@ -236,145 +31,45 @@ a:focus-visible {
   }
 }
 
-.in-call .hero-canvas {
-  pointer-events: none;
+/* ui/Scene.tsx: a scene fades in over its still picture, and the picture out under it. */
+picture {
+  display: contents;
 }
 
-.hero-shade {
+.scene > canvas,
+.scene .still {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(5, 11, 22, 0.88) 0%, rgba(5, 11, 22, 0.6) 26%, rgba(5, 11, 22, 0.14) 40%, transparent 52%);
-  pointer-events: none;
-}
-
-.hero::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 9rem;
-  background: linear-gradient(transparent, var(--ground));
-  pointer-events: none;
-}
-
-.hero-copy {
-  position: relative;
-  z-index: 2;
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: var(--space-3);
-  padding: 13vh 6% 5%;
-  max-width: min(36rem + 12vw, 50vw); /* The padding grows with the window, and the headline needs its 36rem. */
-  pointer-events: none;
-}
-
-.hero-copy > * {
-  margin: 0;
-  animation: rise 0.8s var(--out) both;
-}
-
-.hero-copy > :nth-child(2) { animation-delay: 0.28s; }
-.hero-copy > :nth-child(3) { animation-delay: 0.4s; }
-.hero-copy > :nth-child(n + 4) { animation-delay: 0.5s; }
-
-.hero-copy button,
-.hero-copy label,
-.hero-copy a {
-  pointer-events: auto;
-}
-
-.hero h1:not(.sr-only) {
-  font-size: clamp(3rem, 6vw, 6.4rem);
-  line-height: 0.95;
-  font-weight: 500;
-  letter-spacing: -0.06em;
-  text-shadow: 0 2px 20px var(--ground), 0 0 12px var(--ground);
-  animation: none;
-}
-
-.hero h1 span {
   display: block;
-  animation: line-up 1s var(--out) both;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.hero h1 span + span {
-  animation-delay: 0.12s;
+.scene .globe-still {
+  object-fit: contain;
 }
 
-@keyframes rise {
+canvas.drawn {
+  animation: drawn 0.7s var(--ease);
+}
+
+@keyframes drawn {
   from {
     opacity: 0;
-    transform: translateY(18px);
   }
 }
 
-@keyframes line-up {
-  from {
-    opacity: 0;
-    transform: translateY(0.5em);
-    clip-path: inset(0 0 100% 0);
-  }
-  to {
-    clip-path: inset(-0.2em -0.2em -0.3em);
-  }
+.in-call .hero-soft {
+  display: none;
 }
 
-.hero-line,
-.recorded-line,
-.sim-note {
-  text-shadow: 0 2px 16px var(--ground), 0 0 10px var(--ground);
+.in-call .fallback {
+  object-position: 50% 28%; /* His face, however low the strip is. */
 }
 
-.hero-line {
-  font-size: 1.1rem;
-  max-width: 32rem;
-}
-
-.hero-line strong {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.start-row,
-.suggest {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.start-row .primary {
-  position: relative;
-  padding-inline: 22px;
-}
-
-/* A slow ring, as from a phone that could be picked up. */
-.start-row .primary::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  border: 1px solid var(--button);
-  animation: ring 2.8s ease-out 1.6s infinite;
+.in-call .hero-canvas {
   pointer-events: none;
-}
-
-@keyframes ring {
-  0% {
-    opacity: 0.8;
-    transform: none;
-  }
-  45%,
-  100% {
-    opacity: 0;
-    transform: scale(1.14, 1.5);
-  }
-}
-
-.to-record {
-  padding: 10px 6px;
-  color: var(--button);
 }
 
 input {
@@ -391,15 +86,6 @@ input {
 input::placeholder {
   color: var(--muted);
   opacity: 1;
-}
-
-/* These lines can reach the lit paper, where the shade is thin: they need a backing to be read. */
-.recorded-line,
-.sim-note {
-  width: fit-content;
-  max-width: 26rem;
-  background: rgba(5, 11, 22, 0.72);
-  box-shadow: 0 0 14px 12px rgba(5, 11, 22, 0.72);
 }
 
 .notice {
@@ -421,6 +107,13 @@ input::placeholder {
 
 .notice button {
   margin-top: var(--space-2);
+}
+
+/* Where the rest of the page goes once it is here (sections/Below.tsx). */
+.below {
+  min-height: 100svh;
+  padding: var(--space-7) 6%;
+  color: var(--muted);
 }
 
 /* ---------- The call ---------- */
@@ -1249,11 +942,11 @@ input::placeholder {
     overflow: clip;
   }
 
-  .in-call > :is(.money-globe, .hero-canvas, .fallback, .call-panel) {
+  .in-call :is(.money-globe, .hero-canvas, .fallback, .call-panel) {
     grid-area: 1 / 1;
   }
 
-  .in-call > :is(.money-globe, .hero-canvas, .fallback) {
+  .in-call :is(.money-globe, .hero-canvas, .fallback) {
     position: sticky;
     inset: 0 auto auto;
   }
@@ -1486,9 +1179,9 @@ select {
 .rule-canvas {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+}
+
+.rule-canvas .still {
   object-position: 70% 50%;
 }
 
@@ -1983,35 +1676,10 @@ select {
 }
 
 @media (max-width: 899px) {
-  .top,
   .band,
   .foot {
     padding-left: var(--phone-pad);
     padding-right: var(--phone-pad);
-  }
-
-  .hero-canvas,
-  .hero .fallback {
-    top: auto;
-    bottom: 0;
-    height: 62svh;
-  }
-
-  .hero-shade {
-    background: linear-gradient(var(--ground) 30%, transparent 62%);
-  }
-
-  .hero-copy {
-    max-width: none;
-    padding: 72px var(--phone-pad) 48svh;
-  }
-
-  .hero h1:not(.sr-only) {
-    font-size: clamp(2.8rem, 14vw, 4.6rem);
-  }
-
-  .hero-line {
-    font-size: 1rem;
   }
 
   .call-panel {
@@ -2295,7 +1963,7 @@ select {
     margin-bottom: -32px; /* Its lower edge fades out behind the first words. */
   }
 
-  img.rule-canvas {
+  .rule-canvas .still {
     mask-image: linear-gradient(#000 60%, transparent 92%);
   }
 
@@ -2533,29 +2201,6 @@ select {
   .end {
     padding-inline: 18px;
     font-size: 0.95rem;
-  }
-
-  .hero-copy {
-    max-width: 62%;
-    padding-bottom: var(--space-5);
-  }
-
-  .hero:not(.in-call) .hero-canvas,
-  .hero:not(.in-call) .fallback {
-    left: auto;
-    right: 0;
-    width: 60%;
-    height: 100svh;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
   }
 }
 

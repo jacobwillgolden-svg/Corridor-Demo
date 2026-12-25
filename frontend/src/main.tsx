@@ -1,24 +1,10 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import App from "./App";
-import { ErrorBoundary } from "./ErrorBoundary";
-import "./tokens.css";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { Page } from "./Page";
 import "./App.css";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <ErrorBoundary
-      instead={
-        <main className="page-broken">
-          <h1>The payments desk closed for a moment</h1>
-          <p>Reload the page to open it again. No money moves here, real or simulated, without a clear yes.</p>
-          <button type="button" className="primary" onClick={() => window.location.reload()}>
-            Reload
-          </button>
-        </main>
-      }
-    >
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-);
+/** Takes over the first screen, which the build has written into the page already. */
+export function start() {
+  const root = document.getElementById("root")!;
+  if (root.firstElementChild) hydrateRoot(root, <Page />);
+  else createRoot(root).render(<Page />); // npm run dev
+}

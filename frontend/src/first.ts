@@ -1,0 +1,88 @@
+import "./first.css";
+import accents from "./fonts/accents.woff2?url";
+import medium from "./fonts/mono-medium.woff2?url";
+import mono from "./fonts/mono-regular.woff2?url";
+import text from "./fonts/text.woff2?url";
+
+/** The page's first lines of script. The build puts them into index.html (plugins/first-screen.ts), so they run before any other
+ *  file is here: a tap on the button is answered at once, and what a call needs is fetched before the rest of the page.
+ *  Nothing may be imported here that another part uses too, or this would wait for a file as well. */
+
+/** The files' names, from the build. `call` is what a call needs, `page` all of the first screen, its own part last. */
+declare const FILES: { call: string[]; page: string[]; rules: string[] };
+const { call, page, rules } = import.meta.env.DEV ? { call: ["/src/early.ts"], page: ["/src/main.tsx"], rules: [] } : FILES;
+
+if (performance.now() > 900) document.documentElement.classList.add("late");
+
+/** On a weak connection now and then a file doesn't come through, so it's asked for again. */
+async function fetched(files: string[]): Promise<any> {
+  const all = () => Promise.all(files.map((file) => import(/* @vite-ignore */ file)));
+  for (const wait of [500, 2000]) {
+    try {
+      return (await all()).at(-1);
+    } catch {
+      await new Promise((done) => window.setTimeout(done, wait));
+    }
+  }
+  return (await all()).at(-1);
+}
+
+const styled = rules.map(
+  (href) =>
+    new Promise((done) => {
+      const sheet = document.createElement("link");
+      sheet.rel = "stylesheet";
+      sheet.href = href;
+      sheet.onload = sheet.onerror = done;
+      document.head.append(sheet);
+    }),
+);
+const early: Promise<typeof import("./early")> = fetched(call);
+const app: Promise<typeof import("./main")> = fetched(page);
+const drawn = app.then(async ({ start }) => {
+  await Promise.all(styled);
+  start();
+});
+
+const card = document.getElementById("calling")!;
+const [words, end] = [card.querySelector("p")!, card.querySelector("button")!];
+let tapped = false;
+
+/** Until the page is up (`data-up`), the button is ours. */
+document.addEventListener(
+  "click",
+  (event) => {
+    if ("up" in document.documentElement.dataset || !(event.target as Element).closest(".start-row .primary")) return;
+    event.stopPropagation();
+    if (tapped) return;
+    tapped = true;
+    const sound = new AudioContext(); // In the tap itself: a phone gives no sound to one that is made later.
+    void sound.resume().catch(() => undefined);
+    words.textContent = "Calling the desk…";
+    card.hidden = false;
+    early.then(({ begin }) => begin(sound, words, end)).catch(broken);
+  },
+  true,
+);
+
+function broken() {
+  words.textContent = "Not all of the page came through. Check your connection, then load it again.";
+  end.textContent = "Load it again";
+  end.onclick = () => window.location.reload();
+}
+drawn.catch(() => tapped && broken());
+
+/** The words are there in the phone's own letters. On a slow line ours come after what a call needs. */
+function letters() {
+  const add = (family: string, file: string, more: FontFaceDescriptors) =>
+    document.fonts.add(new FontFace(family, `url(${file})`, { display: "swap", ...more }));
+  add("Inter", text, { weight: "400 700", unicodeRange: "U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+2190-2193,U+21C5" });
+  add("Inter", accents, { weight: "400 700", unicodeRange: "U+00A1-00B6,U+00B8-00D6,U+00D8-00FF,U+0131,U+0152-0153,U+0160-0161,U+0178,U+017D-017E,U+20AC,U+2122" });
+  add("Corridor Mono", mono, { weight: "400" });
+  add("Corridor Mono", medium, { weight: "500" });
+}
+const [visit] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+const told = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+const slow = !visit || visit.responseStart - visit.requestStart > 150 || told?.saveData || /[23]g/.test(told?.effectiveType ?? "");
+if (slow) drawn.then(letters, letters);
+else letters();

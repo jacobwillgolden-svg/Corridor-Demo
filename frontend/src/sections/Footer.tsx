@@ -1,7 +1,9 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import bridge from "../../../design/break/bridge.webp?url";
 import { NAME } from "../brand";
+import small from "../stills/bridge.webp";
 import { isStill, useNear } from "../ui/motion";
+import { line } from "../ui/room";
 
 /** Where the blocks of the bridge meet, and how wide the light there is, in percent of the picture. */
 const JOINTS = [
@@ -15,7 +17,7 @@ export function Footer() {
 
   // The picture is flat. Its depth map lets the near things in it shift more than the far ones.
   useEffect(() => {
-    if (!near || isStill()) return;
+    if (!near || isStill() || line() !== "good") return;
     let stop: (() => void) | undefined;
     let gone = false;
     import("./deepPicture")
@@ -50,7 +52,7 @@ export function Footer() {
       </p>
       {/* The chain that left the dunes at the top of the page lands on the other side, and something crosses it. */}
       <div className={`foot-scene${near ? " crossing" : ""}`} ref={ref} aria-hidden="true">
-        <img src={bridge} alt="" width={1792} height={1008} loading="lazy" decoding="async" />
+        <img src={bridge} srcSet={`${small} 1200w, ${bridge} 1792w`} sizes="100vw" alt="" width={1792} height={1008} loading="lazy" decoding="async" />
         {near ? <canvas ref={canvas} /> : null}
         {JOINTS.map(([x, y, size], i) => (
           <i key={x} style={{ left: `${x}%`, top: `${y}%`, width: `${size}%`, "--i": i } as CSSProperties} />

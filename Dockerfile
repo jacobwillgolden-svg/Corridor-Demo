@@ -5,7 +5,6 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./frontend/
 RUN cd frontend && npm ci
 COPY frontend ./frontend
-COPY design/hero/k1.jpg ./design/hero/k1.jpg
 COPY design/break/*.webp ./design/break/
 RUN cd frontend && npm run build
 

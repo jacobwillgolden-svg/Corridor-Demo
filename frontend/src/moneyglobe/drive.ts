@@ -1,4 +1,4 @@
-import { destinationFromName, type DestinationId } from "../regulators.ts";
+import { destinationFromName, type DestinationId } from "./destinations.ts";
 
 /** quoted: a price was given. ready: he waits for a yes. sent: the money went. held: a person has to look. */
 export type Trip = {

@@ -1,0 +1,21 @@
+import { StrictMode } from "react";
+import App from "./App";
+import { ErrorBoundary } from "./ErrorBoundary";
+
+export const Page = () => (
+  <StrictMode>
+    <ErrorBoundary
+      instead={
+        <main className="page-broken">
+          <h1>The payments desk closed for a moment</h1>
+          <p>Reload the page to open it again. No money moves here, real or simulated, without a clear yes.</p>
+          <button type="button" className="primary" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </main>
+      }
+    >
+      <App />
+    </ErrorBoundary>
+  </StrictMode>
+);

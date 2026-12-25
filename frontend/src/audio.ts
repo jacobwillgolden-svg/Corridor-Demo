@@ -13,8 +13,17 @@ export type PcmPlayer = {
   onIdle: (handler: (() => void) | null) => void;
 };
 
+let brought: AudioContext | null = null;
+
+/** For the next call: one that was made in a tap before this code was here. */
+export function bringSound(context: AudioContext) {
+  brought = context;
+}
+
 export function audioContext(): AudioContext {
-  return new AudioContext();
+  const context = brought ?? new AudioContext();
+  brought = null;
+  return context;
 }
 
 const BACK_SECONDS = 1; // How far back he may go to find the start of his phrase.

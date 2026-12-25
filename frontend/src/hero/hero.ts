@@ -1,5 +1,4 @@
 import * as T from 'three';
-import reference from '../../../design/hero/k1.jpg?url';
 import { Stage, initialCount, side } from './stage';
 import { createPaper } from '../cube/block';
 import { rng } from './paper';
@@ -25,24 +24,13 @@ export interface Hero {
 const night = '#0a1a30';
 const clamp = T.MathUtils.clamp;
 
-/** A still picture in the scene's place. Returns what takes it away again. */
-function showPicture(canvas: HTMLCanvasElement) {
-  canvas.style.display = 'none';
-  const img = document.createElement('img');
-  img.className = 'fallback';
-  img.src = reference;
-  img.alt = 'Printed white paper blocks floating above shredded paper dunes';
-  canvas.before(img);
-  return () => { img.remove(); canvas.style.display = ''; };
-}
-
-export function createHero(canvas: HTMLCanvasElement): Hero {
+/** `shown` hears when there is something to see, and when a phone has taken the graphics away. With `standing` the chain is up already,
+ *  as on the still picture that was there before. */
+export function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => void = () => {}, standing = false): Hero {
   const mobile = matchMedia('(pointer: coarse)').matches;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let quality: Quality = mobile ? 'phone' : 'high';
-  let renderer: T.WebGLRenderer;
-  try { renderer = new T.WebGLRenderer({ canvas, antialias: !mobile, alpha: true, powerPreference: 'high-performance' }); }
-  catch { return { quality, say() {}, lock() {}, shred() {}, mood() {}, voice() {}, refuse() {}, call() {}, dispose: showPicture(canvas) }; }
+  const renderer = new T.WebGLRenderer({ canvas, antialias: !mobile, alpha: true, powerPreference: 'high-performance' });
   renderer.setClearColor(night, 0);
   renderer.outputColorSpace = T.SRGBColorSpace;
   const scene = new T.Scene();
@@ -163,7 +151,7 @@ export function createHero(canvas: HTMLCanvasElement): Hero {
   scene.add(callLight);
   const toward = new T.Vector3(), inverse = new T.Quaternion();
   let speech = 0, speechStart = 0, releaseStart = -100, releaseCount = 0, pulseStart = -100;
-  let calling = false, reveal = 0, opening = true, callLevel = 0;
+  let calling = false, reveal = standing ? 1 : 0, opening = !standing, callLevel = 0;
   const pendingLocks: number[] = [];
   let growth = 0, lockStart = -100, forming = 0, gatherAge = 1;
   const piece = new T.Vector3(), next = new T.Vector3();
@@ -369,9 +357,8 @@ export function createHero(canvas: HTMLCanvasElement): Hero {
   const leave = () => pointer.set(10, 10);
   const onScroll = () => { if (mobile) scrollTarget = clamp(Math.abs(window.scrollY - lastScroll) / 85, 0, 1); lastScroll = window.scrollY; };
   // A phone takes the graphics away from a page in the background. three.js sets itself up again when they're back.
-  let hidePicture = () => {};
-  const onLost = () => { pause(); lost = true; hidePicture(); hidePicture = showPicture(canvas); };
-  const onRestored = () => { lost = false; hidePicture(); hidePicture = () => {}; resize(); wake(); };
+  const onLost = () => { pause(); lost = true; shown(false); };
+  const onRestored = () => { lost = false; resize(); wake(); shown(true); };
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
   document.addEventListener('visibilitychange', visibility);
@@ -380,6 +367,7 @@ export function createHero(canvas: HTMLCanvasElement): Hero {
   canvas.addEventListener('pointerleave', leave);
   window.addEventListener('scroll', onScroll, { passive: true });
   resize(); wake();
+  shown(true);
   return {
     get quality() { return quality; },
     set quality(value) { quality = value; resize(); wake(); },
@@ -409,7 +397,7 @@ export function createHero(canvas: HTMLCanvasElement): Hero {
     dispose() {
       if (disposed) return;
       disposed = true; pause(); resizeObserver.disconnect(); intersection.disconnect();
-      canvas.removeEventListener('webglcontextlost', onLost); canvas.removeEventListener('webglcontextrestored', onRestored); hidePicture();
+      canvas.removeEventListener('webglcontextlost', onLost); canvas.removeEventListener('webglcontextrestored', onRestored);
       document.removeEventListener('visibilitychange', visibility); motion.removeEventListener('change', onMotion);
       canvas.removeEventListener('pointermove', onPointer); canvas.removeEventListener('pointerleave', leave); window.removeEventListener('scroll', onScroll);
       for (const block of blocks) removeBlock(block);

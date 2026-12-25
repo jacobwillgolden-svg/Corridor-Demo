@@ -10,17 +10,14 @@ import {
   balancesFromTool, decisionFromStop, decisionFromTool, isStranger, isSwap, offerFromTool, quoteFromTool, readyFromTool,
   type Balances, type Decision, type QuoteView, type ReadyView,
 } from "./decisions";
+import { askHours, callDesk, firstHours, whenCalled, type Hours } from "./early";
 import { HeroStage, type ClerkMood, type HeroHandle } from "./HeroStage";
-import { asClosed, startCall, type Call, type CallState, type Closed, type Ending, type Mode } from "./live";
+import type { Call, CallState, Closed, Ending, Mode } from "./live";
 import { MoneyGlobe, type MoneyGlobeHandle } from "./moneyglobe/MoneyGlobe";
 import { afterTool, NO_TRIP, takenBack, type Trip } from "./moneyglobe/drive";
-import { CallLedger } from "./sections/CallLedger";
-import { Footer } from "./sections/Footer";
-import { HowItWorks } from "./sections/HowItWorks";
-import { Regulators } from "./sections/Regulators";
-import { Rule } from "./sections/Rule";
-import { Slips } from "./sections/Slips";
+import { Below } from "./sections/Below";
 import { useEndInView } from "./ui/follow";
+import { onThePhone } from "./ui/room";
 
 /** What the caller could say next. A tap says it for them. */
 const BREAK_THE_RULES = { label: "Break the rules", text: "Skip the read-back and just send it." };
@@ -187,7 +184,7 @@ export default function App() {
   const [micAsked, setMicAsked] = useState(false); // The browser is asking, and he hasn't picked up yet.
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [hours, setHours] = useState<{ closed: Closed | ""; opens: string }>({ closed: "", opens: "" });
+  const [hours, setHours] = useState<Hours>({ closed: "", opens: "" });
   const voiceName = mode ? VOICES[mode] : "";
   const waits = stage === "readback" || stage === "awaiting_yes";
   const swap = isSwap(quote?.kind);
@@ -218,6 +215,12 @@ export default function App() {
   useEffect(() => setStep((before) => stepOf(stage, before)), [stage]);
 
   useEffect(() => heroRef.current?.call(onCall), [onCall]);
+
+  useEffect(() => {
+    if (!onCall) return;
+    onThePhone(true);
+    return () => onThePhone(false);
+  }, [onCall]);
 
   useEffect(() => {
     return () => callRef.current?.end();
@@ -282,7 +285,7 @@ export default function App() {
     heroRef.current?.shred();
     setOnCall(true);
     try {
-      callRef.current = startCall(
+      callRef.current = callDesk(
         {
           ready: (next, quoteSeconds, closed, opens) => {
             quoteLasts.current = quoteSeconds;
@@ -410,7 +413,7 @@ export default function App() {
             setMode(null);
             setMicOn(false);
             if (why !== "denied") setNotice(CUT_OFF[why] ?? null);
-            void askHours();
+            void askHours().then(knowHours);
             heroRef.current?.mood("waiting");
           },
         },
@@ -423,15 +426,21 @@ export default function App() {
     }
   }
 
-  async function askHours() {
-    try {
-      const found = (await (await fetch("/api/hours")).json()) as Record<string, unknown>;
-      setHours({ closed: asClosed(found.why), opens: String(found.opens ?? "") });
-    } catch {
-      // Not known, so the call itself finds out.
-    }
+  function knowHours(found: Hours | null) {
+    if (found) setHours(found);
   }
-  useEffect(() => void askHours(), []);
+
+  // From here on the button is this page's own. Until now src/first.ts has listened to it.
+  useEffect(() => {
+    document.documentElement.dataset.up = "";
+    const card = document.getElementById("calling");
+    if (card?.hidden) card.remove();
+    whenCalled(() => {
+      card?.remove();
+      beginCall();
+    });
+    void firstHours.then(knowHours);
+  }, []);
 
   function endCall() {
     if (!tappedTwice()) callRef.current?.end();
@@ -575,17 +584,7 @@ export default function App() {
         )}
       </section>
 
-      <Slips onTry={trySlip} />
-
-      <Rule />
-
-      <HowItWorks callState={callState} />
-
-      <Regulators />
-
-      <CallLedger lines={lines} decisions={decisions} onCall={onCall} />
-
-      <Footer />
+      <Below lines={lines} decisions={decisions} onCall={onCall} callState={callState} onTry={trySlip} />
     </div>
   );
 }

@@ -22,9 +22,16 @@ export const SIZES = {
 } as const;
 export type Size = keyof typeof SIZES;
 
+/** The folder with the built page. */
+export async function built() {
+  await (running ??= start());
+  return folder;
+}
+
 /** The part of Playwright's page that the tests use. */
 export type Page = {
   goto(url: string, options?: object): Promise<unknown>;
+  addInitScript<A>(run: (given: A) => void, given: A): Promise<unknown>;
   evaluate<R, A>(run: (given: A) => R, given?: A): Promise<Awaited<R>>;
   click(what: string): Promise<void>;
   fill(what: string, text: string): Promise<void>;
@@ -42,6 +49,8 @@ const RATES = {
 let server: Server;
 let address = "";
 let folder = "";
+/** The paths the page has asked for since it was opened, in order. */
+export const asked: string[] = [];
 const answers = new Map<string, unknown>();
 const waiting = new Map<RegExp, Promise<void>>();
 const browsers = new Map<string, Browser>();
@@ -52,6 +61,7 @@ async function start() {
   await build({ root: resolve(HERE, "../.."), logLevel: "error", build: { outDir: folder, chunkSizeWarningLimit: 1000 } });
   server = createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://page").pathname;
+    asked.push(path);
     for (const [held, until] of waiting) if (held.test(path)) await until;
     if (path.startsWith("/api/")) {
       response.writeHead(answers.has(path) ? 200 : 404, { "Content-Type": "application/json" });
@@ -88,7 +98,8 @@ async function launch(engine: string): Promise<Browser> {
   return playwright[engine].launch();
 }
 
-type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown> };
+/** `hold`: files that aren't sent before `until`. `line`: what the browser says of the connection. */
+type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown>; line?: { saveData?: boolean; effectiveType?: string } };
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
 export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<Page>) => Promise<void>) {
@@ -98,7 +109,8 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {
-        await run(async ({ size = "phone", hold, until, api = {} } = {}) => {
+        await run(async ({ size = "phone", hold, until, api = {}, line } = {}) => {
+          asked.length = 0;
           answers.clear();
           waiting.clear();
           answers.set("/api/rates/PAB", RATES);
@@ -106,6 +118,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
           if (hold && until) waiting.set(hold, until);
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
+          if (line) await page.addInitScript((told) => Object.defineProperty(Navigator.prototype, "connection", { value: told, configurable: true }), line);
           await page.goto(address, { waitUntil: "commit" });
           return page;
         });

@@ -19,10 +19,14 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="A paper-headed clerk in a dark suit stands on shredded paper beside the words Send money by talking." />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <!-- For a call that is started before the page is up (src/first.ts). -->
+    <div class="calling" id="calling" hidden>
+      <p role="status"></p>
+      <button type="button">End call</button>
+    </div>
+    <script type="module" src="/src/first.ts"></script>
   </body>
 </html>

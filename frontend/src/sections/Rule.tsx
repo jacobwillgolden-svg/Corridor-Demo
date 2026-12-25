@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import still from "../../../design/break/cubes.webp?url";
-import { isStill, useNear, usePhoneSideways, useWide } from "../ui/motion";
+import type { Cube } from "../cube/scene";
+import { CUBE } from "../stills";
+import { useNear, usePhoneSideways, useWide } from "../ui/motion";
+import { Scene } from "../ui/Scene";
 import { Acted } from "./Acted";
 import { Constellation } from "./Constellation";
 
@@ -44,11 +46,9 @@ function PlainRule() {
 function CubeRule() {
   const wide = useWide(); // Narrower, the constellation would run across the cube and the words.
   const { ref, near } = useNear<HTMLElement>("500px");
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const cube = useRef<{ progress: (value: number) => void; dispose: () => void } | null>(null);
+  const cube = useRef<Cube | null>(null);
   const [done, setDone] = useState(0);
   const [part, setPart] = useState(0); // The check that is being acted out.
-  const [drawn, setDrawn] = useState(() => !isStill());
 
   useEffect(() => {
     const section = ref.current;
@@ -70,31 +70,19 @@ function CubeRule() {
     };
   }, [ref, near]);
 
-  useEffect(() => {
-    if (!near || isStill()) return;
-    let gone = false;
-    import("../cube/scene")
-      .then(({ createCube }) => {
-        if (gone || !canvasRef.current) return;
-        cube.current = createCube(canvasRef.current);
-        window.dispatchEvent(new Event("scroll"));
-      })
-      .catch((cause) => {
-        console.warn("The cube can't be drawn here.", cause);
-        if (!gone) setDrawn(false);
-      });
-    return () => {
-      gone = true;
-      cube.current?.dispose();
-      cube.current = null;
-    };
-  }, [near]);
-
   return (
     <section className="rule-band" ref={ref} aria-labelledby="rule-heading">
       <div className="rule-stage">
-        {near && drawn ? <canvas className="rule-canvas" ref={canvasRef} aria-hidden="true" /> : null}
-        {drawn ? null : <img className="rule-canvas" src={still} alt="" />}
+        <Scene
+          still={CUBE}
+          scene={() => import("../cube/scene").then((found) => found.createCube)}
+          near={near}
+          className="rule-canvas"
+          onScene={(scene) => {
+            cube.current = scene;
+            if (scene) window.dispatchEvent(new Event("scroll")); // It turns to where the page stands.
+          }}
+        />
         {near && wide ? <Constellation lit={done} /> : null}
         <div className="rule-text">
           <p className="section-tag">The one rule</p>

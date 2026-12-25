@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { destinationFromName } from "../src/regulators.ts";
+import { destinationFromName } from "../src/moneyglobe/destinations.ts";
 import destinations from "../src/moneyglobe/destinations.json" with { type: "json" };
 
 test("each payout destination has a distinct globe endpoint", () => {

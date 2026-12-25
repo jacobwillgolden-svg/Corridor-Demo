@@ -11,10 +11,12 @@ running it does not transfer any ownership or license rights.
 
 The parts below are not the Owner's and keep their own terms:
 
-  frontend/public/fonts/IBMPlexMono-*.woff2   SIL Open Font License 1.1, see
-                                              frontend/public/fonts/IBMPlex-OFL.txt
-  frontend/public/fonts/InterVariable.woff2   SIL Open Font License 1.1, see
-                                              frontend/public/fonts/Inter-OFL.txt
+  design/fonts/IBMPlexMono-*.woff2, and       SIL Open Font License 1.1, see
+  frontend/src/fonts/mono-*.woff2, cut from   frontend/public/fonts/IBMPlex-OFL.txt
+  them
+  design/fonts/InterVariable.woff2, and       SIL Open Font License 1.1, see
+  the other files in frontend/src/fonts/,     frontend/public/fonts/Inter-OFL.txt
+  cut from it
   Country outlines in the globes              Natural Earth (naturalearthdata.com),
                                               public domain; no claim is made to them
   Packages installed by npm or pip            each under its own license

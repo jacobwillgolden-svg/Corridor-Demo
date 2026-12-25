@@ -1,5 +1,6 @@
 // From frontend/: npm run test:page
-import { inBrowser, part, says, settles, SIZES, startCall, type Size } from "./page.ts";
+import assert from "node:assert/strict";
+import { inBrowser, part, rings, says, settles, SIZES, startCall, type Size } from "./page.ts";
 
 inBrowser("on a slow line the words and the button don't wait for the 3D library", async (open) => {
   let arrives = () => {};
@@ -38,3 +39,57 @@ for (const size of (Object.keys(SIZES) as Size[]).filter((size) => size !== "pho
     });
   });
 }
+
+inBrowser("a call can be started before the page around it is here, and goes on in it", async (open) => {
+  let arrives = () => {};
+  const page = await open({ hold: /assets\/(react|page)-/, until: new Promise((done) => (arrives = done)) });
+  try {
+    await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+    await page.click(".start-row .primary");
+    await rings(page);
+    await says(page, [{ type: "ready", seconds: 300, quote_seconds: 90, mode: "live", mic: true, closed: "", opens: "2026-12-26T00:00:00Z" }, ...part(0)]);
+    await settles(page, () => (/Who's calling\?/.test(document.querySelector("#calling")?.textContent ?? "") ? "" : "his greeting isn't there"));
+  } finally {
+    arrives();
+  }
+  await settles(page, () => {
+    const now = [".live", ".state", ".caption-text"].map((what) => document.querySelector(what)?.textContent).join(" / ");
+    return document.querySelector("#calling") || !/^Live \/ Your turn \/ Payments desk/.test(now) ? `the call isn't on the page: "${now}"` : "";
+  });
+  await page.fill("#caller-text", "What's my balance?");
+  await page.keyboard.press("Enter");
+  await settles(page, () => ((window as any).desk.sent.at(-1).text === "What's my balance?" ? "" : "the line wasn't sent"));
+  assert.equal(await page.evaluate(() => (window as any).desk.sent.filter((message: any) => message.type === "start").length), 1, "one call, not two");
+});
+
+inBrowser("a call that is started early can be ended before the page is here", async (open) => {
+  let arrives = () => {};
+  const page = await open({ hold: /assets\/(react|page)-/, until: new Promise((done) => (arrives = done)) });
+  try {
+    await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+    await page.click(".start-row .primary");
+    await rings(page);
+    await page.click("#calling button");
+    await settles(page, () => ((window as any).desk.sent.at(-1).type === "hangup" ? "" : "he wasn't told that the call is over"));
+  } finally {
+    arrives();
+  }
+  await settles(page, () => (document.documentElement.dataset.up === "" && !document.querySelector("#calling, .call-panel") ? "" : "the start page isn't back"));
+});
+
+inBrowser("the first screen doesn't change when the rest of the page comes to it", async (open) => {
+  for (const size of ["phone", "laptop"] as Size[]) {
+    let arrives = () => {};
+    const page = await open({ size, hold: /assets\//, until: new Promise((done) => (arrives = done)) });
+    const places = () => page.evaluate(() => [".brand", ".hero h1", ".hero-line", ".recorded-line", ".start-row .primary", ".to-record", ".sim-note"].map((what) => {
+      const element = document.querySelector<HTMLElement>(what)!, { color, fontSize, fontWeight, backgroundColor } = getComputedStyle(element);
+      return [what, element.offsetTop, element.offsetHeight, color, fontSize, fontWeight, backgroundColor].join(" ");
+    }));
+    await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no first screen"));
+    const before = await places();
+    arrives();
+    await settles(page, () => (document.documentElement.dataset.up === "" ? "" : "the page doesn't come up"));
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    assert.deepEqual(await places(), before);
+  }
+});

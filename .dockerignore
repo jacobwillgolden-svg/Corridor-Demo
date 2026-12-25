@@ -13,7 +13,6 @@ said
 daily_caps.json
 .env.*
 design
-!design/hero/k1.jpg
 !design/break/*.webp
 frontend/node_modules
 frontend/dist
