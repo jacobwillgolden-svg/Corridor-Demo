@@ -1,5 +1,6 @@
 """A call goes on when its connection breaks: everything arrives once and in its order, and nobody else can pick it up."""
 
+import asyncio
 import base64
 import contextlib
 import gc
@@ -292,6 +293,27 @@ def test_a_lost_connection_is_waited_for_and_a_goodbye_isn_t(client, code, goes_
         else:
             assert _wait(lambda: page.key not in browser._CALLS)
             assert page.back() == {"type": "gone"}
+
+
+def test_a_line_that_takes_nothing_for_too_long_is_let_go_and_the_page_comes_back(client, monkeypatch):
+    """The server closes such a connection, and a browser answers with the number that it was closed with. The server took that for the page
+    hanging up, and the call was over on just the lines that coming back is made for."""
+    monkeypatch.setattr(browser, "SEND_SECONDS", 0.2)
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+
+        async def stuck(_):
+            await asyncio.sleep(60)
+
+        line = _call(page).socket
+        monkeypatch.setattr(line, "send_json", stuck)
+        monkeypatch.setattr(line, "send_bytes", stuck)
+        page.types(WHO)
+        page.breaks(page.until("closed")["code"])
+        assert page.back()["type"] == "line"
+        page.until("tool", name="verify_caller")
+        assert page.steps() == [("verify_caller", True)]
 
 
 def test_a_page_without_a_key_has_no_way_back(client):

@@ -21,6 +21,7 @@ AHEAD_PIECES = 40  # Eight seconds of his voice that the page hasn't confirmed. 
 AFTER_SECONDS = 120.0  # A page that comes back after the call has ended still learns how it ended.
 KEPT = 1000  # Messages that the page hasn't confirmed. One that says nothing of so many can't come back.
 _HUNG_UP = {1000, 1001}  # Our page says goodbye with 1000, and a tab that is closed with 1001. A connection that is just gone comes as 1005.
+NOT_NEEDED = 4000  # This connection, and the call goes on. Whoever is closed with a number answers with the same.
 _A_KEY = re.compile(r"[\w-]{22,64}", re.ASCII)  # 128 bits at least.
 _VOICE = ("pcm", "sound")  # Not sent yet, and as it was sent.
 
@@ -237,7 +238,7 @@ class BrowserAudioTransport:
                     await (socket.send_bytes(what) if kind == "sound" else socket.send_json(what))
             except Exception:  # A call goes on only while its page takes what it is sent, or comes back for it.
                 self._lost(socket)
-                return await _shut(socket)
+                return await _shut(socket, NOT_NEEDED)
 
     def _enough_ahead(self) -> bool:
         """His voice waits while that much of it is on its way. What a page can come back for stays small by this too."""
@@ -270,11 +271,11 @@ class BrowserAudioTransport:
         self._writer.cancel()
 
 
-async def _shut(socket: WebSocket) -> None:
+async def _shut(socket: WebSocket, code: int = 1000) -> None:
     """A connection that takes nothing more may not take this either."""
     with contextlib.suppress(Exception):
         async with asyncio.timeout(SEND_SECONDS):
-            await socket.close()
+            await socket.close(code)
 
 
 _SHUTTING: set[asyncio.Task] = set()  # Kept here, or they could be cleared away halfway.
