@@ -205,11 +205,17 @@ export default function App() {
   }, [heard, micAsked, onCall, said]);
 
   useEffect(() => {
-    // On a phone a long answer scrolls in its box, so what he says now is always in view.
+    // On a phone a long answer scrolls in its box, so what he says now is always in view, also when a keyboard leaves the box less room.
     const box = captionsRef.current;
     if (!box) return;
-    box.scrollTo({ top: box.scrollHeight });
-    box.classList.toggle("clipped", box.scrollTop > 0);
+    const toItsEnd = () => {
+      box.scrollTo({ top: box.scrollHeight });
+      box.classList.toggle("clipped", box.scrollTop > 0);
+    };
+    toItsEnd();
+    const room = new ResizeObserver(toItsEnd);
+    room.observe(box);
+    return () => room.disconnect();
   }, [caption]);
 
   useEffect(() => {
@@ -439,13 +445,14 @@ export default function App() {
   }
 
   function sendLine(text: string) {
-    const line = text.trim();
+    const figureKeys = inputRef.current?.inputMode === "decimal";
+    const line = (figureKeys ? text.replace(/(\d),(\d\d?)(?!\d)/, "$1.$2") : text).trim(); // On many phones their key for the cents is a comma.
     if (!line || !callRef.current) return;
     callRef.current.sendText(line);
     setDraft("");
     // The suggestion that was pressed is about to go. On a phone, focus would open the keyboard.
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
-    else if (inputRef.current?.inputMode === "decimal") inputRef.current.blur(); // A figure is all those keys are for.
+    else if (figureKeys) inputRef.current?.blur(); // A figure is all those keys are for.
   }
 
   /** A tap on the amount in the card. What the caller could say stands in the text box, with the figure ready to be typed over. It
