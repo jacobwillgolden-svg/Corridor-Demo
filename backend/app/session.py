@@ -173,6 +173,7 @@ class CallSession:
         self.hears = False  # Whether what the microphone takes is written down: on live calls, and on free ones while there is some left today.
         self.unpaid = 0  # Bytes of a free caller's talking that aren't counted yet.
         self.sound = True  # Until the page says that its line is too weak for it.
+        self.played_at = self.read_back_at = 0.0  # When the page said last that he was heard to the end, and when it was the read-back.
         self.google_voice = False
         self._may_ask = False  # Google for a new line. Without it, only lines that were made before are heard.
         self._no_voice: str | None = None  # What the page was told: when the voice is back, or "" if it's only for a moment.
@@ -303,6 +304,8 @@ class CallSession:
 
     async def _go_on_in_writing(self) -> None:
         """The page's line is too weak for sound. He writes, the caller types, and all else stays as it is."""
+        if not self.sound:
+            return
         self.sound = False
         self.trace.note("no_sound")
         self.log.add(self.call_id, "no_sound", {"turn": self.turn_index})
@@ -383,14 +386,17 @@ class CallSession:
                 self.played.set()
                 return "over"
             if kind == "played":
-                self.played.set()
+                if message.get("n", self.turn_index) == self.turn_index:  # After a gap it can be about the line before.
+                    self.played_at = self.clock()
+                    self.played.set()
                 continue
             if kind in {"text", "speech_end"} and not self._room_for_a_turn():
                 self.pcm_buf.clear()
                 self.ears.forget()
                 continue
+            late = self.clock() if message.get("late") else None
             if kind == "text":
-                self._start(self._caller_text(str(message.get("text") or "")))
+                self._start(self._caller_text(str(message.get("text") or ""), late=late))
             elif kind == "audio":
                 pcm = message.get("pcm") or b""
                 if not self.hears:
@@ -408,7 +414,7 @@ class CallSession:
                 self.ears.hear(pcm)
                 await self._state("hearing")
             elif kind == "speech_end":
-                self._start(self._speech_ended_audio(message.get("left")))
+                self._start(self._speech_ended_audio(message.get("left"), late))
             elif kind == "barge_in":
                 await self._barge_in()
             elif kind == "no_sound":
@@ -428,7 +434,7 @@ class CallSession:
         self.asked += 1
         return True
 
-    async def _caller_text(self, text: str, stopped_at: float | None = None, transcription_ms: float = 0.0) -> None:
+    async def _caller_text(self, text: str, stopped_at: float | None = None, transcription_ms: float = 0.0, late: float | None = None) -> None:
         text = " ".join(text.split())
         if not text:
             return
@@ -438,9 +444,9 @@ class CallSession:
         self.said_misheard = False
         if self.speaking:
             await self._barge_in()
-        await self._agent_turn(text, record=True, stopped_at=stopped_at, transcription_ms=transcription_ms)
+        await self._agent_turn(text, record=True, stopped_at=stopped_at, transcription_ms=transcription_ms, late=late)
 
-    async def _speech_ended_audio(self, left: Any = None) -> None:
+    async def _speech_ended_audio(self, left: Any = None, late: float | None = None) -> None:
         """The caller stopped speaking. `left`: they spoke over him, and he has this many seconds to go. The page holds his
         voice, or he had just finished (0)."""
         over = isinstance(left, (int, float)) and not isinstance(left, bool)
@@ -481,7 +487,7 @@ class CallSession:
         if not text:
             await self._no_words()
             return
-        await self._caller_text(text, stopped_at, transcription_ms)
+        await self._caller_text(text, stopped_at, transcription_ms, late)
         if not self.live and self.hears and not self.pcm_buf and (closed := talk_refused(self.address)):
             await self._stop_listening(closed)
 
@@ -567,11 +573,15 @@ class CallSession:
             await self._finish_turn()
 
     async def _agent_turn(self, caller_text: str, record: bool, stopped_at: float | None = None,
-                          transcription_ms: float = 0.0) -> None:
+                          transcription_ms: float = 0.0, late: float | None = None) -> None:
+        """`late`: it was said while the connection was gone, and came at this time."""
         async with self.turn_lock:
             if self.closing:
                 return
             self.muted, stranger = False, False
+            if late is not None and self.policy.readback_played and late < self.read_back_at:
+                self.policy.readback_played = False  # He has read it back only since. So it's no answer to that, and he asks again.
+                self.policy.mark_readback_played(cut=True)
             if record:
                 known = self.policy.verified
                 dropped = self.state.record_caller(caller_text)
@@ -922,7 +932,7 @@ class CallSession:
         finally:
             with contextlib.suppress(ValueError, AttributeError):  # Still making a piece after a timeout.
                 pieces.close()  # Cut off: the next line doesn't wait for the rest of this one.
-        return sounded or self.muted
+        return (sounded and self.sound) or self.muted
 
     async def _report_latency(self) -> None:
         if self.latency_armed and self.speech_ended_at is not None:
@@ -945,14 +955,17 @@ class CallSession:
         self.trace.note("turn_end")
         self.awaiting_played = True
         self.played.clear()  # Before the browser is told, or a quick "played" would be lost.
-        await self.transport.send_event({"type": "turn"})
+        await self.transport.send_event({"type": "turn", "n": self.turn_index})
         await self.transport.send_event({"type": "stage", "stage": self.policy.stage})
         if not self.muted and not await self._until_played():  # Cut off already: the browser has nothing left to play, and won't say it played it.
             self.muted = True
         heard = not self.muted
         self.awaiting_played = False
         if self.policy.prepared:
+            before = self.policy.readback_played
             self.policy.mark_readback_played(cut=not heard)
+            if self.policy.readback_played and not before:
+                self.read_back_at = self.played_at
         self.speaking = False
         self.muted = False
         await self._state("listening")

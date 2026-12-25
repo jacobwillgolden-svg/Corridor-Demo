@@ -19,6 +19,7 @@ SEND_SECONDS = 10.0  # For one message to leave. A slow line needs a second or t
 PIECE = 24_000 * 2 // 5  # Bytes: a fifth of a second of his voice. The page plays it as it comes, and used to wait for the whole greeting.
 AHEAD_PIECES = 40  # Eight seconds of his voice that the page hasn't confirmed. More would only be in the way when somebody cuts in.
 AFTER_SECONDS = 120.0  # A page that comes back after the call has ended still learns how it ended.
+KEPT = 1000  # Messages that the page hasn't confirmed. One that says nothing of so many can't come back.
 _HUNG_UP = {1000, 1001}  # Our page says goodbye with 1000, and a tab that is closed with 1001. A connection that is just gone comes as 1005.
 _A_KEY = re.compile(r"[\w-]{22,64}", re.ASCII)  # 128 bits at least.
 _VOICE = ("pcm", "sound")  # Not sent yet, and as it was sent.
@@ -45,7 +46,7 @@ class BrowserAudioTransport:
     the messages they take. When the connection breaks, the call waits here, and the page comes on a new one with its key and its
     count: {"type": "again", "line": key, "got": 41}. It hears the count of this end ({"type": "line", "got": 12}), and each sends what
     the other hasn't had. So everything arrives once and in its order, a yes too, and who is calling doesn't have to be checked again.
-    Not counted: start, again, line, ping and pong.
+    Not counted: start, again, line, ping and pong. What was said while the page was away is marked as `late`.
 
     From a {"type": "small"} on, the sound of whoever sent it is a quarter of the size (small_sound.py). After a {"type": "no_sound"} the
     page wants none.
@@ -63,9 +64,10 @@ class BrowserAudioTransport:
         self._taking = asyncio.Lock()  # One message after the other, also while two connections change places.
         self._taken = 0  # Messages from the page.
         self._small_in = False
+        self._late = False  # What comes now has waited on the phone while the connection was gone.
 
         self._waiting: deque[tuple[str, Any]] = deque()  # Not sent yet.
-        self._unsure: deque[tuple[str, Any]] = deque()  # Sent, and not confirmed.
+        self._unsure: deque[tuple[str, Any]] = deque(maxlen=KEPT)  # Sent, and not confirmed.
         self._sent = 0  # Together with those that are confirmed.
         self._small_out = self._no_sound = False
         self._step = 0
@@ -87,7 +89,7 @@ class BrowserAudioTransport:
         if self.gone and self._inbox.empty():
             return None
         said = await self._inbox.get()
-        if said and said.pop("small", False):  # Here and not before, so that it counts against what a page may send.
+        if said and isinstance(said.get("pcm"), bytes) and said.pop("small"):  # Here and not before, so that it counts against what a page may send.
             said["pcm"] = unfold(said["pcm"])
         return said
 
@@ -141,7 +143,7 @@ class BrowserAudioTransport:
         self._sent -= len(self._unsure)
         self._waiting.extendleft(reversed(self._unsure))
         self._unsure.clear()
-        self.socket, self.away_since = socket, 0.0
+        self.socket, self.away_since, self._late = socket, 0.0, True
         self._writer = asyncio.create_task(self._write(socket))
         if not self._closing:
             await self._inbox.put({"type": "came_back", "seconds": gone_for})
@@ -170,12 +172,13 @@ class BrowserAudioTransport:
                 said = self._understood(message)
                 if said.get("type") == "ping":
                     self._confirm(said.get("got"))
+                    self._late = False
                 else:
                     self._taken += 1
-                if said.get("type") == "small":
+                    said["late"] = self._late
+                if said.get("type") == "small" and not self._small_in:
                     self._small_in = True
                     self._send("small", {"type": "small"})
-                    continue
                 if said.get("type") == "no_sound":
                     self._no_sound = True
                     self._drop_sound()
@@ -192,7 +195,7 @@ class BrowserAudioTransport:
             payload = json.loads(text)
         except (ValueError, RecursionError):
             return {"type": "noop"}
-        if not isinstance(payload, dict):
+        if not isinstance(payload, dict) or payload.get("type") == "came_back":  # That's for us to say.
             return {"type": "noop"}
         return {key: _readable(value) for key, value in payload.items()}
 

@@ -26,6 +26,7 @@ const HIS_RATE = 24; // Samples a millisecond.
 const DRY_WITHIN_MS = 20_000;
 const DRY_MS = 4_000; // Within that time his voice was waited for so long, and nobody can follow it any more.
 const GAP_COUNTS_MS = 1_500; // For this much of it, when the connection was gone.
+const LATE_MS = 600; // Over what an answer takes at best. Quicker than that, and it isn't the line that keeps him.
 const STUCK_MS = 7_000; // So long after they were sent, the caller's words haven't arrived.
 
 const SMALL = '{"type":"small"}';
@@ -83,6 +84,8 @@ export class Line {
   private awakeAt = performance.now(); // Since when it can be said that nothing was heard.
   private pingedAt = 0; // A ping without its pong.
   private lastPing = 0;
+  private took = 0; // The last answer.
+  private atBest = Infinity;
   private doubted = false; // Nothing has come for too long.
   private awaySince = 0;
   private told = false;
@@ -95,7 +98,9 @@ export class Line {
   private step = 0;
   private silent = false; // No sound any more on this call.
 
+  private turn: unknown; // The number of his last turn, so that he knows which one was played to its end.
   private saying = ""; // What he is saying just now, or said last.
+  private toRead = ""; // Of that, what was put up to be read when the sound was given up.
   private talking = false; // There is more of it to come.
   private until = 0; // By then, all of his voice that is here has been played. 0: nothing of this line is here yet.
   private cushion: ArrayBuffer[] = [];
@@ -106,6 +111,7 @@ export class Line {
   constructor(tell: (state: LineState) => void, trip = 0, weak = false) {
     this.tell = tell;
     this.trip = trip;
+    this.atBest = trip || Infinity;
     this.weak = weak;
     this.timer = window.setInterval(() => this.tick(), TICK_MS);
     window.addEventListener("online", this.changed);
@@ -125,7 +131,7 @@ export class Line {
       const { type } = JSON.parse(data) as Message;
       if (type === "start") return this.start();
       if (type === "ping") return this.onmessage?.({ data: '{"type":"pong"}' }); // This line has pings of its own, and says itself when it's lost.
-      this.waiting.push({ text: data });
+      this.waiting.push({ text: type === "played" ? JSON.stringify({ type, n: this.turn }) : data });
     }
     this.flush();
   }
@@ -200,7 +206,8 @@ export class Line {
 
     const patience = Math.max(PATIENCE_MS, 4 * this.trip);
     if (this.socket && this.settled) {
-      if (!this.pingedAt && now - this.lastPing >= PING_MS) this.ping(); // It also says what we have had, so he goes on sending.
+      const quiet = this.talking && this.until > 0 && now > this.until; // In the middle of a line.
+      if (!this.pingedAt && now - this.lastPing >= (quiet ? TICK_MS : PING_MS)) this.ping(); // It also says what we have had, so he goes on sending.
       else if (this.pingedAt && now - Math.max(this.pingedAt, this.heardAt) > patience) this.doubt(); // Not a word, and an answer is due.
     } else if (this.socket && now - this.openedAt > patience) this.doubt(); // No answer to "again".
     if (this.awaySince && now - this.awaySince > TELL_MS) this.say("away");
@@ -370,7 +377,12 @@ export class Line {
         break;
       case "turn":
         this.talking = false;
+        this.turn = said.n;
         break;
+      case "voice":
+        if (said.text !== this.toRead) break;
+        this.toRead = "";
+        return; // It's being read already.
       case "flush":
         this.talking = false;
         this.until = this.cushion.length = 0;
@@ -389,7 +401,8 @@ export class Line {
     this.known = true;
     this.confirm(said.got);
     if (said.type === "pong" && this.pingedAt) {
-      const took = this.heardAt - this.pingedAt;
+      const took = (this.took = this.heardAt - this.pingedAt);
+      this.atBest = Math.min(this.atBest, took);
       this.trip = this.trip ? 0.7 * this.trip + 0.3 * took : took;
       this.pingedAt = 0;
       if (this.trip > FAR_MS) this.askSmall();
@@ -419,13 +432,19 @@ export class Line {
   private play() {
     window.clearTimeout(this.cushionTimer);
     this.cushionTimer = 0;
-    if (this.cushion.length && this.talking && this.until) this.ranDry(performance.now() - this.until);
+    if (this.cushion.length && this.talking && this.until && this.isLate()) this.ranDry(performance.now() - this.until);
     this.cushion.splice(0).forEach((part) => this.hand(part));
   }
 
   private hand(pcm: ArrayBuffer) {
     this.until = Math.max(performance.now(), this.until) + lasts(pcm);
     this.onmessage?.({ data: pcm });
+  }
+
+  /** Whether the line keeps his voice, or it isn't made yet: then a ping is answered as quickly as ever. */
+  private isLate() {
+    const now = performance.now();
+    return Math.max(this.took, this.pingedAt ? now - this.pingedAt : 0) > this.atBest + LATE_MS;
   }
 
   /** In the middle of a line he was silent for so long. */
@@ -449,7 +468,7 @@ export class Line {
     this.waiting = this.waiting.filter((item) => "text" in item);
     this.waiting.unshift({ text: NO_SOUND }); // First, or half of what the caller was saying would be taken for all of it.
     this.cushion.length = 0;
-    if (this.talking) this.onmessage?.({ data: JSON.stringify({ type: "voice", text: this.saying }) });
+    if (this.talking) this.onmessage?.({ data: JSON.stringify({ type: "voice", text: (this.toRead = this.saying) }) });
     this.flush();
   }
 }

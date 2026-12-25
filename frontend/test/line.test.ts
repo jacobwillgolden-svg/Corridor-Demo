@@ -310,15 +310,29 @@ test("on a weak line the sound is small both ways", () => {
   assert.equal((heard.at(-1) as ArrayBuffer).byteLength, voice(200).byteLength, "live.ts hears what it always did");
 });
 
-test("a good line keeps the whole sound until it breaks or he runs dry", () => {
+test("a good line keeps the whole sound until it breaks or keeps his voice", () => {
   const { line } = call({ trip: 60 });
   const socket = last().opens();
   socket.hears({ type: "ready" }, { type: "agent", text: "A line." }, { type: "state", state: "speaking" }, voice(200));
   line.send(new Int16Array(640).buffer);
   assert.equal((socket.said.at(-1) as ArrayBuffer).byteLength, 1280);
-  pass(900);
+  pass(1_600);
   socket.hears(voice(200));
   assert.equal(kinds(socket).at(-1), "small");
+});
+
+test("what he is told was played to the end has the number of his turn", () => {
+  const { line } = call();
+  const socket = last().opens();
+  socket.hears({ type: "ready" }, { type: "agent", text: "One." }, { type: "turn", n: 1 });
+  line.send('{"type":"played"}');
+  assert.deepEqual(socket.said.at(-1), { type: "played", n: 1 });
+  socket.breaks();
+  line.send('{"type":"played"}'); // Played in the gap. By now he is at the next one.
+  last().opens().hears({ type: "line", got: 1 }, { type: "agent", text: "Two." }, { type: "turn", n: 2 });
+  assert.deepEqual(last().said.filter((one) => !(one instanceof ArrayBuffer) && one.type === "played"), [{ type: "played", n: 1 }]);
+  line.send('{"type":"played"}');
+  assert.deepEqual(last().said.at(-1), { type: "played", n: 2 });
 });
 
 test("what waited together leaves together, and in its order", () => {
@@ -353,8 +367,9 @@ test("a line too weak for sound goes on in writing, and the sentence he was in s
   socket.hears({ type: "small" }, { type: "ready" }, { type: "agent", text: "A long read-back." }, { type: "state", state: "speaking" });
   let seconds = 0;
   for (; !kinds(socket).includes("no_sound") && seconds < 30; seconds += 0.5) {
-    pass(500, socket);
+    pass(500);
     socket.hears(small(200));
+    if (seconds % 3 === 2) socket.hears({ type: "pong" }); // The answers to its pings are as late as his voice.
   }
   assert.ok(seconds > 3 && seconds < 14, `after ${seconds} s`);
   assert.deepEqual(heard.at(-1), { type: "voice", text: "A long read-back." });
@@ -364,6 +379,18 @@ test("a line too weak for sound goes on in writing, and the sentence he was in s
   assert.equal(heard.length, before, "nothing more of his voice");
   says("Yes.");
   assert.equal(kinds(socket).at(-1), "Yes.", "nor of the microphone");
+});
+
+test("while his voice is still being made, the line isn't blamed for it", () => {
+  const { heard } = call({ trip: 60 });
+  const socket = last().opens();
+  socket.hears({ type: "ready" }, { type: "agent", text: "A long read-back." }, { type: "state", state: "speaking" });
+  for (const wait of [100, 2_000, 1_500, 2_500, 3_000]) {
+    pass(wait, socket);
+    socket.hears(voice(200));
+    assert.equal(heard.at(-1) instanceof ArrayBuffer, true, "what is there is heard at once");
+  }
+  assert.deepEqual(kinds(socket), ["start"], "neither small sound nor none");
 });
 
 test("one gap in his voice doesn't end the sound", () => {

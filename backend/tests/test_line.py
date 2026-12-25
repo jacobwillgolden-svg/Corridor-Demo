@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import gc
 import json
 import math
 import secrets
@@ -49,6 +50,7 @@ class Page:
         self.got = 0
         self.seen: list[dict] = []  # Every message once, in the order it came. A sound is {"sound": bytes}.
         self.ours: list = []  # All we have sent, to send again what he hasn't had.
+        self.plays = True
         self.open = contextlib.ExitStack()  # The first connection of a call has to stay, or the test client ends the call with it.
         self.socket = None
 
@@ -113,8 +115,8 @@ class Page:
                 continue
             self.got += 1
             self.seen.append(said)
-            if said["type"] == "turn":
-                self.says({"type": "played"})
+            if said["type"] == "turn" and self.plays:
+                self.says({"type": "played", "n": said["n"]})
             if said["type"] in kinds and name in str(said.get("name", "")):
                 return said
         raise AssertionError(f"no {kinds} in {self.seen[-20:]}")
@@ -148,6 +150,10 @@ def _wait(true, seconds: float = 5):
 
 def _call(page: Page) -> browser.BrowserAudioTransport:
     return browser._CALLS[page.key]
+
+
+def _sessions(page: Page) -> list[sessions.CallSession]:
+    return [one for one in gc.get_objects() if isinstance(one, sessions.CallSession) and one.transport is _call(page)]
 
 
 def test_the_call_goes_on_where_it_was_and_nobody_is_checked_twice(client):
@@ -435,6 +441,115 @@ def test_he_waits_for_the_read_back_to_be_heard_while_it_is_still_on_its_way(liv
         page.types("Yes, send it.")
         page.until("tool", name="confirm_transfer")
         assert page.steps()[-1] == ("confirm_transfer", True)
+
+
+def test_a_yes_from_the_gap_counts_if_the_read_back_was_heard_before_it(client):
+    """He had said it all, and the page played its end and took the yes while the connection was gone."""
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+        page.types(WHO)
+        page.until("tool", name="verify_caller")
+        page.his_turn_ends()
+        page.plays = False
+        page.types(SEND)
+        page.until("tool", name="prepare_transfer")
+        turn = page.until("turn")
+        page.breaks()
+        page.ours += [{"type": "played", "n": turn["n"]}, {"type": "text", "text": "Yes, send it."}]
+        page.plays = True
+        page.back()
+        page.until("tool", name="confirm_transfer")
+        assert page.steps()[-1] == ("confirm_transfer", True)
+
+
+def test_a_yes_from_the_gap_is_no_answer_to_a_read_back_that_came_after_it(client):
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+        page.types(WHO)
+        page.until("tool", name="verify_caller")
+        page.his_turn_ends()
+        page.breaks()
+        page.ours += [{"type": "text", "text": SEND}, {"type": "text", "text": "Yes, send it."}]
+        page.back()
+        page.until("tool", name="prepare_transfer")
+        page.his_turn_ends()
+        page.his_turn_ends()
+        assert ("confirm_transfer", True) not in page.steps()
+        page.types("Yes, send it.")
+        page.until("tool", name="confirm_transfer")
+        assert page.steps()[-1] == ("confirm_transfer", True), "he has asked again, and this one counts"
+
+
+def test_the_end_of_another_line_isn_t_the_end_of_the_read_back(client):
+    """After a gap the page can still say that it has played what he said before it."""
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+        page.types(WHO)
+        page.until("tool", name="verify_caller")
+        page.his_turn_ends()
+        page.plays = False
+        page.types(SEND)
+        page.until("tool", name="prepare_transfer")
+        turn = page.until("turn")
+        page.says({"type": "played", "n": turn["n"] - 1})
+        page.confirms()
+        page.until("pong")
+        time.sleep(0.2)
+        assert not any(call.policy.readback_played for call in _sessions(page))
+        page.says({"type": "played", "n": turn["n"]})
+        page.until("state")
+        page.types("Yes, send it.")
+        page.until("tool", name="confirm_transfer")
+        assert page.steps()[-1] == ("confirm_transfer", True)
+
+
+def test_what_a_page_asks_of_the_line_counts_like_everything_else_it_sends(client):
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+        for _ in range(sessions.MESSAGES_AT_ONCE + 200):
+            page.socket.send_json({"type": "small"})
+        assert page.until("ended", "closed")
+
+
+def test_only_our_own_end_says_that_a_page_came_back(client):
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+        noted = []
+        call = next(iter(_sessions(page)))
+        add = call.log.add
+        call.log.add = lambda call_id, kind, payload: (noted.append(kind), add(call_id, kind, payload))
+        page.says({"type": "came_back", "seconds": "a long time"}, {"type": "no_sound"}, {"type": "no_sound"})
+        page.breaks()
+        page.back()
+        page.types(WHO)
+        page.until("tool")
+        assert noted.count("came_back") == 1 and noted.count("no_sound") == 1
+
+
+def test_a_read_back_whose_sound_is_given_up_is_there_to_be_read(live, monkeypatch):
+    real = sessions.speak_stream
+
+    def slowly(*given, **more):
+        time.sleep(0.4)
+        yield from real(*given, **more)
+
+    with Page(live) as page:
+        page.start()
+        page.his_turn_ends()
+        page.types(WHO)
+        page.until("tool", name="verify_caller")
+        page.his_turn_ends()
+        monkeypatch.setattr(sessions, "speak_stream", slowly)
+        page.types(SEND)
+        page.until("tool", name="prepare_transfer")
+        said = page.until("agent")
+        page.says({"type": "no_sound"})
+        assert page.until("voice", "turn").get("text") == said["text"]
 
 
 def test_a_page_that_takes_nothing_doesn_t_pile_up_his_voice(live):
