@@ -433,6 +433,29 @@ def test_history_that_didnt_come_is_asked_for_again_soon(missed, tries, after):
     assert asked == tries + 1
 
 
+def test_a_renewal_that_fails_leaves_the_real_days():
+    clock = FakeClock(_ts(2026, 12, 21))
+    down = False
+    asked = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        if not _asks_history(request):
+            return httpx.Response(200, json=_coin_payload(clock.now()))
+        asked += 1
+        return httpx.Response(503) if down else httpx.Response(200, json=_history_rows(request))
+
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    real = ticker.rate_detail("BTC", year=True)["series"]
+    down = True
+    clock.advance(HISTORY_REFRESH_SECONDS)
+    later = ticker.rate_detail("BTC", year=True)
+    assert (later["series"], later["series_source"], asked) == (real, "live", 2)
+    clock.advance(RETRY_SECONDS)
+    ticker.rate_detail("BTC")
+    assert asked == 3
+
+
 def test_the_second_to_ask_hears_that_the_real_history_is_coming():
     clock = FakeClock(_ts(2026, 12, 21))
     began, go = threading.Event(), threading.Event()

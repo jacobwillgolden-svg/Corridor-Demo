@@ -128,7 +128,6 @@ class MarketRates:
         self._lock = threading.Lock()
         self._rates: dict[str, RateRecord] = {}
         self._series: dict[str, dict[date, float]] = {}
-        self._missed_history: set[str] = set()
         self._due: dict[str, float] = {}
         self._busy: set[str] = set()
         self._backoff: dict[str, float] = {}
@@ -262,11 +261,8 @@ class MarketRates:
             if start <= day <= today:
                 points[day] = rate
         with self._lock:
-            if len(points) >= 2:
+            if len(points) >= 2:  # One that is missed leaves what there was.
                 self._series[key] = points
-                self._missed_history.discard(key)
-            else:
-                self._missed_history.add(key)
 
     def _ask_history(self, key: str, today: date, days: int, interval: int) -> int:
         start = today - timedelta(days=days)
@@ -294,15 +290,13 @@ class MarketRates:
                         self._due[f"{key} {YEAR_DAYS}"] = self._clock.now() + 2 * RETRY_SECONDS
             with self._lock:
                 points = self._series.get(key, {})
-                missed = key in self._missed_history
                 coming = any(f"{key} {days}" in self._busy for days in (YEAR_DAYS, MONTH_DAYS))
             real = sorted(day for day in points if today - timedelta(days=YEAR_DAYS) <= day <= today)
             days = real if year else [day for day in real if day >= today - timedelta(days=MONTH_DAYS)]
             if len(days) >= 2:
-                stale = missed or days[-1] < today - timedelta(days=1) or (key in FIAT_CODES and today.weekday() >= 5)
                 return {
                     "series": [{"date": day.isoformat(), "rate": points[day]} for day in days],
-                    "series_source": "last" if stale else "live",
+                    "series_source": "live",
                     "series_provider": "coinpaprika" if key in COIN_IDS else "frankfurter",
                     "series_as_of": days[-1].isoformat(), "history_days": (today - real[0]).days,
                 }
