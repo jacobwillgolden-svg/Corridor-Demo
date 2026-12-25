@@ -213,9 +213,17 @@ export default function App() {
       box.classList.toggle("clipped", box.scrollTop > 0);
     };
     toItsEnd();
-    const room = new ResizeObserver(toItsEnd);
+    let atItsEnd = true; // Somebody who has scrolled back to its start stays there.
+    const look = () => {
+      atItsEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 2;
+    };
+    const room = new ResizeObserver(() => atItsEnd && toItsEnd());
+    box.addEventListener("scroll", look, { passive: true });
     room.observe(box);
-    return () => room.disconnect();
+    return () => {
+      box.removeEventListener("scroll", look);
+      room.disconnect();
+    };
   }, [caption]);
 
   useEffect(() => {

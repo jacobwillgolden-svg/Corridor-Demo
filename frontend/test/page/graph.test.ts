@@ -317,6 +317,11 @@ inBrowser("on a small phone his last sentence stays in sight while the card is s
     const { scrollHeight, scrollTop, clientHeight } = document.querySelector(".captions")!;
     return clientHeight <= 30 && scrollHeight - scrollTop - clientHeight < 1 ? "" : "the end of his sentence is out of sight";
   });
+  await page.evaluate(() => document.querySelector(".captions")!.scrollTo({ top: 0, behavior: "instant" }));
+  await pause(100);
+  await page.evaluate(() => void (document.querySelector<HTMLElement>(".captions")!.style.height = "40px"));
+  await pause(200);
+  assert.equal(await page.evaluate(() => document.querySelector(".captions")!.scrollTop), 0, "somebody was reading its start");
 });
 
 /** Texts of the card that lie over each other, over the lock or the arrow, or outside the card, and how much of the card is out of sight. */
