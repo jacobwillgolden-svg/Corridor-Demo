@@ -17,7 +17,6 @@ body,
 html {
   color-scheme: dark;
   scroll-behavior: smooth;
-  -webkit-text-size-adjust: 100%; /* Or an iPhone on its side enlarges some lines and not others. */
 }
 
 /* A thin signal-rail scrollbar: a hairline down the middle and a pill in the call's blue. */
@@ -440,6 +439,7 @@ input::placeholder {
   border: 1px solid rgba(77, 159, 255, 0.24);
   border-radius: 22px;
   box-shadow: 0 30px 80px rgba(0, 4, 14, 0.55), inset 0 1px 0 rgba(160, 210, 255, 0.07);
+  -webkit-text-size-adjust: 100%; /* Or an iPhone on its side enlarges some lines and not others. */
   animation: panel-in 0.7s var(--out) both;
 }
 
@@ -1677,7 +1677,7 @@ select {
     bottom: 0;
     z-index: 2;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
+    gap: 8px 16px; /* A thumb that means Send mustn't end the call. */
     margin: 0 calc(-1 * var(--phone-pad));
     padding: 0 var(--phone-pad) max(12px, env(safe-area-inset-bottom));
     background: #071426;
@@ -1946,6 +1946,22 @@ select {
   }
 }
 
+@media (max-width: 359px) {
+  .call-dock,
+  .quote ~ .call-dock {
+    column-gap: 12px;
+  }
+
+  .text-form :is(input, button) {
+    padding-inline: 9px;
+  }
+
+  .end {
+    padding-inline: 12px;
+    font-size: 0.95rem;
+  }
+}
+
 /* A phone's page, enlarged to one and a half or twice the size. What stays in sight would leave no room for the rest. */
 @media (max-width: 300px) {
   .call-dock,
@@ -2039,7 +2055,7 @@ select {
   .call-dock,
   .quote ~ .call-dock {
     --words: 2.9rem;
-    gap: 6px;
+    row-gap: 6px;
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
