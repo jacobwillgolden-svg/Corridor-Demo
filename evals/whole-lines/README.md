@@ -1,0 +1,102 @@
+# He didn't finish his lines
+
+On a real phone the clerk stopped in the middle of his sentences, in a quiet room too. This bench provokes every way we could find in
+which one of his lines ends early, and says how often it happens. Nobody speaks on these calls, so whatever stops him is a fault.
+
+`lines.ts` runs the page's own call code in the made-up browser of [evals/loud-room](../loud-room/README.md). `phones.py` makes what a
+phone's echo canceller leaves of his voice, with a real canceller (WebRTC's). `phone_line.py` is a weak connection between two network
+rooms of one Linux machine, with the kernel's own TCP at both ends.
+
+## Before and after, on 25 December 2026
+
+30 lines of each kind. "Broken off": how often in a minute of his voice he fell silent for more than a tenth of a second, and for how long.
+
+| What is going on | Said without a break | Broken off, times a minute |
+| --- | --- | --- |
+| Nothing, a quiet room | 100 % | none |
+| Breathing into a headset, volume turned up | 43 % → 100 % | 9.5 for 1.3 s → none |
+| A cable on a shirt | 43 % → 100 % | 10.0 for 1.1 s → none |
+| A chair | 67 % → 100 % | 6.2 for 2.7 s → none |
+| A door | 90 % → 100 % | 1.2 for 1.8 s → none |
+| Somebody eats | 83 % → 90 % | 2.1 for 3.0 s → 1.2 for 2.8 s |
+| His own echo, steady, without a canceller | 100 % | none |
+| His own echo, let through now and then | 60 % → 100 % | 6.2 for 0.8 s → none |
+| Loudspeaker, driven hard | 80 % → 100 % | 2.5 for 0.8 s → none |
+| Loudspeaker, the phone is moved about | 70 % → 100 % | 3.7 for 0.8 s → none |
+| His own echo, and a page that is busy at times | 87 % → 100 % | 1.7 for 0.9 s → none |
+| Music, 10 dB under a caller's voice | 80 % → 100 % | 2.5 for 16.7 s → none |
+| A song | 80 % → 97 % | 2.5 for 2.9 s → 0.8 for 1.0 s |
+| Somebody else talks | 73 % → 100 % | 4.6 for 5.4 s → none |
+
+"Loudspeaker" is a phone on its loudspeaker with an echo canceller. "Volume turned up": the phone raises a quiet microphone by itself, and
+the breath of whoever holds it with it.
+
+And whole calls in a real browser, with our real server and real TCP between them, on a line that is late, loses packets or is thin:
+
+| The line | Before: holes in his voice | He says hello after | Now | He says hello after |
+| --- | --- | --- | --- | --- |
+| 50 ms there and back, 4 Mbit/s | none | 0.9 s | none | 0.4 s |
+| 300 ms, 2 % of the packets are lost | 58, 45, 34 (11.0, 7.8, 4.9 s in all) | 3.4, 9.5, 4.8 s | none, three times | 1.9, 1.2, 1.1 s |
+| The same, and nothing at all for up to 2.5 s at times | 46, 10, 5 (18.5, 4.2, 1.0 s) | 3.1, 4.8, 3.2 s | none, three times | 2.0, 1.2, 2.0 s |
+| 120 ms, 330 kbit/s | 29, 33 (3.7, 3.4 s), and once the page hung up | 14.6, 15.7 s | none, three times | 2.2, 2.3, 2.3 s |
+| 120 ms, 180 kbit/s | 50 (23.1 s), and once the page hung up | 14.7 s | 4, 5, 4 (9.4, 9.4, 6.8 s), in his hello | 2.5, 2.8, 2.5 s |
+
+Each is one call with four lines, 28 seconds of his voice. "Now" is together with the work on slow connections, which has a branch of its own until
+the two are joined: a smaller sound, and a connection that comes back.
+
+## Proven
+
+1. **His own voice.** Now and then a phone's echo canceller lets a scrap of it through, as loud as a caller. Four frames of that, a sixth of a
+   second, stopped him. The scrap was then written down as some word or other ("Hello.", "$100.", "Wonderful."), and because that wasn't one
+   of his, the server took it for the caller's and threw the rest of his line away: 16 of 21 times, with a free recogniser in Google's place.
+2. **Small sounds.** A breath into a headset, a cable on a shirt, a chair: each stopped him for a second or more. With breathing he was
+   broken off 8 to 10 times in a minute of his voice.
+3. **"Hello?"** Whoever hears him fall silent says something, and that ended the line for good.
+4. **A voice cut short at its source.** A stream that ended early and said it was finished was kept, and every later caller heard half the line.
+   One that failed or stalled for four seconds left the rest unsaid.
+5. **A weak connection.** His voice came as plain sound, 384 kbit/s, and nothing was put by, so on a line that carries less there was a hole
+   after every quarter of a second. A line made before came as one message of 300 KB: silence until all of it was there, and at times the page
+   took the line for dead meanwhile and hung up.
+6. **Smaller ones.** "Yeah" or "thank you" from somebody who listens; a word said while he was still thinking; "mhm" in his last two seconds; a
+   page that was busy and compared his voice with the wrong moment; a microphone closed by the server while he was held, which left him held
+   for good; a "played" that came late and counted for his next line.
+
+## What mends it
+
+- Something heard over him only makes him quieter (`frontend/src/listen/over.ts`). What fades with him was himself. What goes on is the
+  caller, and stops him half a second after they began, instead of a sixth. A short word is written down while he goes on, and "stop",
+  "no" or "wait" still stop him.
+- The networks of the loud room know a voice from a breath. Until they are there, a sound over him needs a pitch.
+- A line made before goes out in pieces of a fifth of a second. He begins when a third of a second of him is there, and after a hole he waits for a
+  little more, so there is one pause instead of a stutter.
+- A voice that breaks off takes the line up again from the sentence it was in, and a sound too short for its line is never kept
+  (`backend/app/whole_voice.py`).
+- The microphone has a sound context of its own. In WebKit, a worklet beside his voice moves it to a thread that isn't a real-time one.
+- A smaller sound for a weak line, and a connection that comes back, are the line's own part and not in this folder.
+
+## Ruled out
+
+The room's own hiss, however far the phone turns it up. A steady echo, even with no canceller at all. The server being too busy. A line that is
+stopped and goes on again losing words: he only says up to a second of it twice. The silent switch.
+
+## What only a real iPhone can show
+
+How often its own canceller lets him through. Whether his voice crackles or gets quieter while the microphone is open (open reports for
+some versions of iOS). What a call, an alarm or a Bluetooth headset does to a line.
+
+So the page keeps a record of each line: how much came, how much was heard, what stopped it, how loud the microphone was and how loud it had to
+be, what the phone said of its sound, and where the connection was too slow. After a call it stands under "How his voice came through" on the
+start page, with a button to copy it. The server keeps the same numbers with the call (`heard` in the event log) and writes one line for each into
+its own log. There's no word of the call in it.
+
+## Run it
+
+```sh
+python evals/loud-room/make_calls.py sounds.json calls        # For the clerk's lines: copy calls/clerk to sounds/clerk.
+python evals/whole-lines/phones.py sounds                      # And 48 kHz floats of a chair, a door ... in sounds/rooms.
+for part in 1 2 3 4; do PART=$part/4 node evals/whole-lines/lines.ts sounds after & done; wait
+for part in 1 2 3 4; do PART=$part/4 DESK=before node evals/whole-lines/lines.ts sounds before <main>/frontend & done; wait
+python evals/whole-lines/table.py before after
+```
+
+The clerk is a free speech program here, and the chair, the door and the rest are from MS-SNSD (CC0).

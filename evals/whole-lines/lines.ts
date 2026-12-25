@@ -3,6 +3,7 @@
  *     node evals/whole-lines/lines.ts <folder of sounds> <folder for the results> [<the page's folder>]
  *
  * The page's own call code plays him, in the made-up browser of evals/loud-room. README.md says what is in the folder of sounds.
+ * DESK=before sends a line that was made before in one piece, as our server did until 25 December 2026.
  * For each line: how much of it was heard, how often and how long he was quiet in the middle of it, and why. */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -272,7 +273,7 @@ async function run(kind: Case, number: number) {
     sends({ type: "agent", text: name });
     sends({ type: "state", state: "speaking" });
     // A line that is being made comes about four times as fast as he says it.
-    const size = kind.kept ? half.length : STREAMED;
+    const size = kind.kept && process.env.DESK === "before" ? half.length : STREAMED;
     const every = kind.kept ? 0 : 60;
     for (let at = 0, piece = 0; at < half.length; at += size, piece++) world.clock.set(() => sends(half.slice(at, at + size).buffer), every * piece);
     world.clock.set(() => (sends({ type: "turn", n: k + 1 }), sends({ type: "stage", stage: "" })), every * Math.ceil(half.length / size) + 1);
