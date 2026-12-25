@@ -1,31 +1,7 @@
 import * as T from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { addKiln, type Kiln } from '../hero/kiln';
-import blockUrl from './block.glb?url';
 import { ACROSS, DOWN, PAGES, drawPages } from './pages';
-
-/** Which page each face shows: +x, -x, +y, -y, +z, -z. As in design/cube/block.py. */
-const FACES = [1, 3, 2, 4, 0, 5];
-
-let loading: Promise<T.BufferGeometry> | undefined;
-/** The paper block made in Blender by design/cube/block.py. */
-export function loadBlock() {
-  loading ??= new GLTFLoader().loadAsync(blockUrl).then(
-    ({ scene }) => (scene.getObjectByProperty('isMesh', true) as T.Mesh).geometry,
-    (cause) => { loading = undefined; throw cause; },
-  );
-  return loading;
-}
-
-/** A plain box with the same pages on it, for until the block is here, or if it never comes. */
-function plainBlock() {
-  const box = new T.BoxGeometry(1, 1, 1), uv = box.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, FACES[Math.floor(i / 4)] + .003 + uv.getX(i) * .994, .003 + (1 - uv.getY(i)) * .994);
-  }
-  box.clearGroups();
-  return box;
-}
+import { paperBlock } from './shape';
 
 export function pagesTexture() {
   const map = new T.CanvasTexture(drawPages());
@@ -50,17 +26,10 @@ export function addPages(material: T.MeshLambertMaterial | T.MeshStandardMateria
   material.customProgramCacheKey = () => 'pages-' + key;
 }
 
-/** Single blocks, for the chain at the top of the page and the clerk's head. `changed` is called when they need drawing again. */
-export function createPaper(changed?: () => void) {
-  const map = pagesTexture(), plain = plainBlock();
+/** Single blocks, for the chain at the top of the page and the clerk's head. */
+export function createPaper() {
+  const map = pagesTexture(), shape = paperBlock().clone();
   const meshes = new Set<T.Mesh>();
-  let shape: T.BufferGeometry = plain, disposed = false;
-  loadBlock().then((loaded) => {
-    if (disposed) return;
-    shape = loaded.clone();
-    for (const mesh of meshes) mesh.geometry = shape;
-    changed?.();
-  }, (cause) => console.warn("The paper block didn't load, so the blocks stay plain.", cause));
   function remove(mesh: T.Mesh) {
     meshes.delete(mesh);
     (mesh.material as T.Material).dispose();
@@ -76,9 +45,7 @@ export function createPaper(changed?: () => void) {
     },
     remove,
     dispose() {
-      disposed = true;
       for (const mesh of [...meshes]) remove(mesh);
-      plain.dispose();
       shape.dispose();
       map.dispose();
     },

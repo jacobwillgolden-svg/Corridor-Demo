@@ -54,7 +54,7 @@ export function createHero(canvas: HTMLCanvasElement, shown: (on: boolean) => vo
   key.shadow.normalBias = .024;
   key.shadow.radius = 3;
   scene.add(key, key.target);
-  const paper = createPaper(() => wake());
+  const paper = createPaper();
   let serial = 0;
   const random = rng(86);
   type Block = { mesh: T.Mesh; phase: number; base: T.Vector3; tilt: T.Euler; lift: number; velocity: number; size: number; glow: Kiln; reveal: number };

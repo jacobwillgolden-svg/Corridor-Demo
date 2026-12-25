@@ -1,32 +1,21 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { approach } from "../lib/pointerDent";
 import { MeshSurfaceSampler } from "three/examples/jsm/math/MeshSurfaceSampler.js";
 import { regionFromMesh, type RegionId } from "../data/regulators";
 import { crater } from "../lib/crater";
-/* IMPORTED RATHER THAN NAMED BY PATH, so the build puts a content hash in its
-   URL. It used to sit in public/ and ship as a literal "/models/globe.glb",
-   which meant the name never changed when the mesh did - and the server gives
-   unhashed assets a day of max-age and a week of stale-while-revalidate, on the
-   reasoning that models change about never. The first time one did, the new
-   code went live against the old planet for everyone holding a cached copy.
-   Under here the URL changes whenever the bytes do. */
-import globeUrl from "../models/globe.glb?url";
-// Built by tools/blender/holo_globe.py, the same way.
-import holoUrl from "../models/holo_globe.glb?url";
 import { hologram } from "../lib/hologram";
 import { setQuietZone } from "../lib/latticeQuiet";
-/* The third look (lib/sharpen): built by tools/blender/holo_sharp_globe.py,
-   both files - rerun it, never hand-edit. The GLB is meshopt-compressed. */
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { sharpen } from "../lib/sharpen";
 /* The hex planet, an egg itself since the third look became the default. */
 import { hexGlobe } from "../lib/hexGlobe";
 import { hexPlate } from "../lib/holoCells";
 import { holoTear } from "../lib/holoTear";
-import hexGlobeUrl from "../models/holo_hexglobe.json?url";
-import sharpUrl from "../models/holo_sharp_globe.glb?url";
+/* The planet of plates and the hex cells are worked out on the spot, and so
+   can't fail to load; the sharp planet's lines are fetched (tools/models.ts
+   makes their files). */
+import { crust, hexCells } from "../lib/cells";
+import { sharpGlobe } from "../lib/sharpGlobe";
 
 /**
  * The globe: a hex-tiled Earth you can throw, that coasts to a stop upright,
@@ -34,11 +23,12 @@ import sharpUrl from "../models/holo_sharp_globe.glb?url";
  *
  * ---- Where the mesh comes from ----
  *
- * Modelled in Blender (`tools/blender/globe.blend`) and exported to
- * `public/models/globe.glb`. It is the dual of a subdivided icosphere - a
+ * Modelled in Blender. It is the dual of a subdivided icosphere - a
  * Goldberg polyhedron - so the sphere is genuinely tiled in hexagons, with the
  * twelve pentagons a sphere can never avoid. Each cell is inset, which is what
  * leaves the dark line between plates; land cells are raised and thickened.
+ * All of that is a rule, so the export itself isn't loaded: `crust` (lib/cells)
+ * follows the rule, and only which plate belongs to what is stored.
  *
  * ---- THE OCEAN IS PLATED AGAIN, AND IT IS A MERGE OF TWO EXPORTS ----
  *
@@ -48,11 +38,10 @@ import sharpUrl from "../models/holo_sharp_globe.glb?url";
  * a smooth shell dents as a smooth dish, and it sat next to land denting as
  * facets, which read as a fault rather than as a material.
  *
- * So the current GLB is the finer land, Israel and the Middle East from the
+ * So the planet is the finer land, Israel and the Middle East from the
  * second export, with `Globe_Ocean` and `Globe_Core` carried back across from
  * the first (c8e57a5). Both oceans happened to sit at exactly radius 1 with no
- * node transforms, so nothing needed scaling or re-origining. It costs about
- * 138KB over the smooth version.
+ * node transforms, so nothing needed scaling or re-origining.
  *
  * `Globe_Core` came with it because it is not optional: see the note where its
  * material is built.
@@ -143,39 +132,35 @@ const SIDE_REACH = 1.4;
 
 /* ---- THE HOLOGRAM (lib/hologram, the second egg) ----
    At rest the globe is the pure hex planet. Switched on, a scan line climbs up
-   through the planet: below the line the planet is light (holo_globe.glb), above it the hex plates
+   through the planet: below the line the planet is light, above it the hex plates
    still stand, until the whole globe has been rebuilt. Off, it runs back down.
+
+   NOTHING ON THIS PAGE CAN SWITCH IT ON - its cell of the lattice is not here -
+   so its model (holo_globe.glb, 459KB) is neither loaded nor kept, and the look
+   is never allowed. What is left of it is the scan line, which the sharpening
+   hologram shares.
 
    SWEEP_LO/HI are where the line starts and stops in world y: just outside the
    planet, so the first and last frames show nothing half-cut. */
 const HOLO_MS = 1800;
 const SWEEP_LO = -1.12;
 const SWEEP_HI = 1.12;
-/** The hologram's land at rest. Chosen, hovered and dimmed regions scale off
- *  it by the hex plates' own EMIT ratios, taken to HOLO_RESPONSE: additive
- *  light saturates, and the plates' full 4x for a chosen region burned a
- *  continent to flat white. */
-const HOLO_LAND = 1.15;
+/** Chosen, hovered and dimmed regions scale off a hologram's strength at rest
+ *  by the hex plates' own EMIT ratios, taken to this power: additive light
+ *  saturates, and the plates' full 4x for a chosen region burned a continent to
+ *  flat white. */
 const HOLO_RESPONSE = 0.6;
-/** THE HOLOGRAM'S PULSE, as GLSL: one wave every lit part of it breathes by.
- *  `seed` staggers the land pixels against each other; the grid's
- *  lines all pass the same constant (HOLO_SYNC), which is what makes them
- *  brighten and fade TOGETHER. */
-const holoPulse = (seed: string) =>
-  `(0.78 + 0.22 * sin(uTime * (1.3 + 2.4 * ${seed}) + ${seed} * 43.0))`;
-const HOLO_SYNC = "0.5";
 
 /* ---- THE SHARPENING HOLOGRAM (lib/sharpen, the third egg) ----
    The planet loaded the way the landing's "How it works" objects load
    (JourneyHologram). The same scan line as the hologram's climbs through the
    planet - but what it leaves below it is the planet in tiny glowing HEX
-   CELLS (holo_hexglobe.json: a Goldberg sphere finer than the crust, land
-   cells bright and sea cells faint, each lit at its rim and breathing on its
-   own clock). It stands so for SHARP_HOLD; then a second line climbs through
-   it, and below that line it has SHARPENED into smooth light
-   (holo_sharp_globe.glb): a skin lit at its silhouette and crossed by scan
-   lines, crisp coastlines, the borders fainter, the graticule, the land a
-   faint surface. Off, the scan line runs back down, as the hologram's does.
+   CELLS (`hexCells`: a Goldberg sphere finer than the crust, land cells
+   bright and sea cells faint, each lit at its rim and breathing on its own
+   clock). It stands so for SHARP_HOLD; then a second line climbs through it,
+   and below that line it has SHARPENED into smooth light (`sharpGlobe`): a skin
+   lit at its silhouette and crossed by scan lines, crisp coastlines, the
+   borders fainter, the graticule, the land a faint surface. Off, the scan line runs back down, as the hologram's does.
 
    Only one hologram at a time: they rebuild the same planet, so switching one
    on puts the other out (lib/sharpen), and each waits for the other to have
@@ -211,12 +196,12 @@ const SHARP_TEAR_MIN = 44;
    spinning the globe.
 
    THE DISPLACEMENT IS ALONG `normalize(position)`, NOT ALONG `normal`, and that
-   is not a preference. This GLB carries POSITION and nothing else - which is
-   what let its vertices merge, and why the land is flat-shaded (see the note in
-   the loader). GLSL declares `attribute vec3 normal` whether or not the
-   geometry supplies one, so `transformed -= normal * ...` would COMPILE
-   CLEANLY AND MOVE NOTHING: no error, no crater, no clue. The globe is centred
-   on the origin, so the normalized position is the outward normal anyway.
+   is not a preference. The crust carries POSITION and nothing else, and is
+   flat-shaded (see the note where its materials are built). GLSL declares
+   `attribute vec3 normal` whether or not the geometry supplies one, so
+   `transformed -= normal * ...` would COMPILE CLEANLY AND MOVE NOTHING: no
+   error, no crater, no clue. The globe is centred on the origin, so the
+   normalized position is the outward normal anyway.
 
    It is also the better vector even where a real normal exists. The land plates
    are extruded prisms; a face normal would shear their side walls sideways,
@@ -283,7 +268,7 @@ const CRATER_TURN = 0.3;
    withdraws the egg and the globe goes back to being a globe.
 
    IT ONLY COUNTS WHILE THE CRATER IS OPEN, and that is the whole of getting it
-   right. The globe decodes a 774KB mesh, compiles its shaders and lays out the
+   right. The globe builds its meshes, compiles its shaders and lays out the
    page on the way in, and every one of those frames is far over budget. A
    counter running from mount would retire the egg before anyone could find it,
    for reasons that have nothing to do with the egg.
@@ -707,67 +692,9 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
        above the line anyway, so they are as they were. */
     const bodyClip = new THREE.Plane(new THREE.Vector3(0, -1, 0), SWEEP_HI + 1);
     const holoUniforms = {
-      uSweep: { value: SWEEP_LO },
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(HOLO) },
     };
-    /** `back` is how much of this layer shows on the far side of the planet. */
-    const holoMat = (strength: number, flicker: boolean, back: number) =>
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        vertexColors: flicker,
-        uniforms: {
-          ...holoUniforms,
-          uStrength: { value: strength },
-          uBack: { value: back },
-        },
-        vertexShader: [
-          "varying vec3 vW; varying float vFacing; varying float vSeed;",
-          "void main() {",
-          "  vW = (modelMatrix * vec4(position, 1.0)).xyz;",
-          "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
-          /* Front or back, decided in WORLD space from first principles: the
-             way out of the sphere at this point against the way to the eye.
-             The planet's centre is the model's origin, wherever the group has
-             been turned. (The first version went through normalMatrix and
-             came out with the sign reversed - it culled the near side and
-             kept the far one, which read as the continents being mirrored.) */
-          "  vec3 centre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;",
-          "  vFacing = dot(normalize(vW - centre), normalize(cameraPosition - vW));",
-          flicker ? "  vSeed = color.r;" : "  vSeed = " + HOLO_SYNC + ";",
-          "  gl_Position = projectionMatrix * mv;",
-          "}",
-        ].join("\n"),
-        fragmentShader: [
-          "uniform vec3 uColor; uniform float uSweep; uniform float uTime;",
-          "uniform float uStrength; uniform float uBack;",
-          "varying vec3 vW; varying float vFacing; varying float vSeed;",
-          "void main() {",
-          "  if (vW.y > uSweep) discard;",
-          /* THE FAR SIDE, PER LAYER. The land's back wall showing through
-             read as a second map printed backwards over the first, even at a
-             sixth - so land and sea dots stop at the limb (uBack 0) and only
-             the grid carries on round the back, faintly, which is what keeps
-             it reading as a sphere rather than a disc. Softened across the
-             limb so a pixel fades out at the edge instead of blinking off. */
-          "  float front = smoothstep(-0.02, 0.22, vFacing);",
-          "  if (front <= 0.0 && uBack <= 0.0) discard;",
-          "  float a = uStrength * mix(uBack, 1.0, front);",
-          // Each pixel on its own clock, so a continent shimmers rather than
-          // pulsing as one block.
-          "  a *= " + holoPulse("vSeed") + ";",
-          // The freshly drawn band just under the scan line burns brighter.
-          "  a *= 1.0 + 2.2 * (1.0 - smoothstep(0.0, 0.07, uSweep - vW.y));",
-          "  gl_FragColor = vec4(uColor * a, a);",
-          "}",
-        ].join("\n"),
-      });
-    const holoGroup = new THREE.Group();
-    holoGroup.visible = false;
-    globe.add(holoGroup);
     /* THE HOLOGRAM'S BODY. The canvas is transparent and the hologram is only
        light, so the page's own hex lattice showed straight through the planet
        - and lit under the cursor, since the lattice follows the pointer
@@ -790,44 +717,6 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
     holoBody.renderOrder = -2; // before the hologram
     holoBody.visible = false;
     globe.add(holoBody);
-    /* The hologram's land, one material per region mesh, so `paint` can light
-       and dim continents here exactly as it does the hex plates. The meshes
-       are named after globe.glb's (holo_land_Africa ... holo_land_MiddleEast)
-       and resolve through the same `regionFromMesh`, alias and all: the
-       Middle East answers to Asia, and like its plate it is a SECONDARY. */
-    const holoLands: {
-      region: RegionId;
-      secondary: boolean;
-      mat: THREE.ShaderMaterial;
-    }[] = [];
-    new GLTFLoader().load(holoUrl, (gltf) => {
-      if (disposed) return;
-      gltf.scene.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        if (o.name.startsWith("holo_land_")) {
-          const key = o.name.slice("holo_land_".length);
-          const region = regionFromMesh("Globe_" + key);
-          const mat = holoMat(HOLO_LAND, true, 0);
-          o.material = mat;
-          if (region) holoLands.push({ region, secondary: key !== region, mat });
-          return;
-        }
-        /* The grid is the hologram's structure, and it is the one layer that
-           runs round the back. At full strength in front it stood between the
-           reader and the continents; at a third behind, the far side all but
-           vanished. So: half in front (0.5), and 0.8 of that behind (0.4) -
-           a little brighter than it was there, and still a step below the
-           near side, which is the depth cue. It pulses with the rest. */
-        o.material =
-          o.name === "holo_grid"
-            ? holoMat(0.5, false, 0.8)
-            : holoMat(0.55, false, 0);
-      });
-      holoGroup.add(gltf.scene);
-      // Only now is there a hologram to switch to.
-      hologram.allow(true);
-    });
-
     /* The scan line itself: a thin ring round the planet at the sweep's
        height, sized to the sphere's cross-section there. World space, like the
        plane it marks. Seen only while the sweep is under way. */
@@ -860,10 +749,10 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
     const sharpGroup = new THREE.Group();
     sharpGroup.visible = false;
     globe.add(sharpGroup);
-    /* The sharp layers' one shader, in the hologram's terms (holoMat): the far
-       side decided in world space from the planet's centre, `uBack` of each
-       layer showing round the back, the pulse, and the freshly sharpened band
-       burning brighter. `kind` is how the light lies on it:
+    /* The sharp layers' one shader: the far side decided in world space from
+       the planet's centre, `uBack` of each layer showing round the back, the
+       pulse, and the freshly sharpened band burning brighter. `kind` is how the
+       light lies on it:
          line    steady, breathing with the rest on SHARP_PULSE (the coast,
                  the graticule);
          reveal  a line the pulse reveals: faint at the trough, lit at the
@@ -928,8 +817,8 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
       mat: THREE.ShaderMaterial;
       base: number;
     }[] = [];
-    /* The hex cells' region lights, by holo_hexglobe.json's region index, for
-       the same easing (uRegion in the cell shader). */
+    /* The hex cells' region lights, by the index of their region, for the same
+       easing (uRegion in the cell shader). */
     const cellRegions: { region: RegionId | null; secondary: boolean }[] = [];
     const cellLights = { value: Array.from({ length: 8 }, () => 1) };
     /** The cells: rim-lit plates (lib/holoCells), popping in just under the
@@ -1061,7 +950,7 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
     const lensRim = new THREE.Mesh(new THREE.RingGeometry(LENS_R * 0.972, LENS_R, 96), lensMat("rim", 1.1));
     lensGlass.renderOrder = lensRim.renderOrder = 11; // on the backing
     lens.add(lensGlass, lensRim);
-    /** Israel in the lens: the GLB's shape is a unit tall, centred. */
+    /** Israel in the lens: its shape is a unit tall, centred. */
     const lensIsrael = new THREE.Group();
     lensIsrael.scale.setScalar(LENS_ISR);
     lens.add(lensIsrael);
@@ -1171,7 +1060,7 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
       lensBeamGeo.attributes.position.needsUpdate = true;
     }
 
-    /* Both files have to be in before there is anything to switch to. */
+    /* Both parts have to be in before there is anything to switch to. */
     let sharpParts = 0;
     const sharpLoaded = () => {
       sharpParts++;
@@ -1186,8 +1075,7 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
       bootVeil = false;
       ringHeld = false;
     };
-    fetch(hexGlobeUrl)
-      .then((r) => r.json() as Promise<{ regions: string[]; radius: number; stride: number; count: number; data: number[] }>)
+    hexCells()
       .then((doc) => {
         if (disposed) return;
         doc.regions.forEach((name) => {
@@ -1226,14 +1114,12 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
         /* No cells, no third egg: its glyph never appears. */
         sharpFailed();
       });
-    const sharpLoader = new GLTFLoader();
-    sharpLoader.setMeshoptDecoder(MeshoptDecoder);
-    sharpLoader.load(sharpUrl, (gltf) => {
+    sharpGlobe(true).then((model) => {
       if (disposed) return;
       /* Israel magnified is the lens's, not the planet's: taken out first,
          so the traverse below never sees it. */
       for (const name of ["sharp_isr_fill", "sharp_isr_outline"]) {
-        const o = gltf.scene.getObjectByName(name);
+        const o = model.getObjectByName(name);
         if (!(o instanceof THREE.Mesh)) continue;
         o.removeFromParent();
         o.position.set(0, 0, 0);
@@ -1241,7 +1127,7 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
         o.renderOrder = 12; // on the lens's glass
         lensIsrael.add(o);
       }
-      gltf.scene.traverse((o) => {
+      model.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         const land = (prefix: string, base: number, mat: THREE.ShaderMaterial) => {
           const key = o.name.slice(prefix.length);
@@ -1263,9 +1149,9 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
            hologram's grid does, and for the same reason. */
         else o.material = sharpMat("line", 0.42, 0.8);
       });
-      sharpGroup.add(gltf.scene);
+      sharpGroup.add(model);
       sharpLoaded();
-    }, undefined, sharpFailed);
+    }).catch(sharpFailed);
 
     /* ---- The pointer's interference, while the sharpening hologram is up ----
        The landing hologram's (lib/holoTear), torn on the finished frame. */
@@ -1397,7 +1283,7 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
              fragment stage from the derivatives of the displaced view position
              - so moving the vertices relights every facet exactly, for free,
              and any normal code here would be dead. The sea is smooth and
-             carries real normals from computeVertexNormals, so without this its
+             carries real normals, a sphere's own, so without this its
              crater floor would go on being lit as though it were still a
              sphere.
 
@@ -1441,9 +1327,9 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
       mat.customProgramCacheKey = () => "crater-" + kind;
     }
 
-    new GLTFLoader().load(globeUrl, (gltf) => {
+    void crust().then((model) => {
       if (disposed) return;
-      gltf.scene.traverse((o) => {
+      model.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         /* The baked sea mask arrives as TEXCOORD_0, which three names `uv`, and
            only the core carries one. Copied to a private name rather than read
@@ -1459,8 +1345,8 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
             emissiveIntensity: EMIT.REST,
             roughness: 0.42,
             metalness: 0.1,
-            // The plates are faceted, and the GLB ships without normals - which
-            // is what let its vertices merge. Flat shading is what that means.
+            // The plates are faceted, and the crust comes without normals.
+            // Flat shading is what that means.
             flatShading: true,
           });
           craterize(mat, "crust");
@@ -1485,7 +1371,6 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
              behind it were being painted the same colour, so there was nothing
              to see through to. The contrast between these two materials IS the
              plating. */
-          o.geometry.computeVertexNormals(); // closed and shared: genuinely smooth
           const mat = new THREE.MeshStandardMaterial({
             color: 0x02060d,
             emissive: 0x04121f,
@@ -1529,16 +1414,14 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
           sea = o;
         }
       });
-      globe.add(gltf.scene);
+      globe.add(model);
 
       /* Where each continent sits, as a direction in the GLOBE's own space.
-         This export carries no node transforms - the exporter baked the Y-up
-         conversion into the vertex data - so today local and globe space are
-         the same and the round trip through world is an identity. It is kept
-         because that is a property of how the .blend happens to be exported
-         rather than something this file can rely on: re-export with the
-         hierarchy intact and the naive version would silently point at the
-         wrong part of a differently-oriented planet.
+         The meshes carry no transforms, so today local and globe space are the
+         same and the round trip through world is an identity. It is kept because
+         that is a property of how they happen to be made rather than something
+         this file can rely on: turn one, and the naive version would silently
+         point at the wrong part of the planet.
 
          The bounding sphere is the right centre to use - it is the middle of
          the plates that actually exist, not of the polygon that cut them. */
@@ -1901,19 +1784,9 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
 
     function paint(ease: number) {
       const sel = selectedRef.current;
-      /* The hologram's continents, by the plates' own rule (HOLO_LAND). Only
-         while it is up; hidden, there is nothing to ease. */
-      if (holoT > 0) {
-        for (const h of holoLands) {
-          const ratio = wantFor(h.region, sel) / EMIT.REST;
-          const k = h.secondary ? ratio * SECONDARY : ratio;
-          const target = HOLO_LAND * Math.pow(k, HOLO_RESPONSE);
-          const u = h.mat.uniforms.uStrength;
-          u.value += (target - u.value) * ease;
-        }
-      }
       /* The sharpening hologram's continents - coast and land surface, and
-         the hex cells' region lights - by the same rule. Only while it is up. */
+         the hex cells' region lights - by the plates' own rule. Only while it is
+         up; hidden, there is nothing to ease. */
       if (sharpT > 0) {
         for (const h of sharpLands) {
           const ratio = wantFor(h.region, sel) / EMIT.REST;
@@ -2317,9 +2190,7 @@ export function RegulatoryGlobe({ selected, onSelect, onHover, onReady }: Props)
       const holoEase = THREE.MathUtils.smoothstep(holoT, 0, 1);
       const sweep = SWEEP_LO + (SWEEP_HI - SWEEP_LO) * holoEase;
       hexClip.constant = -sweep;
-      holoUniforms.uSweep.value = sweep;
       holoUniforms.uTime.value = now / 1000;
-      holoGroup.visible = holoT > 0;
       holoBody.visible = holoT > 0;
       (holoBody.material as THREE.MeshBasicMaterial).opacity = 0.94 * holoEase;
       const midSweep = holoT > 0 && holoT < 1;
