@@ -52,3 +52,22 @@ inBrowser("somebody who reads further down during a call isn't pulled back to it
   await settles(page, () => (document.querySelector(".quote-chart") ? "" : "no rate chart"));
   assert.ok(await page.evaluate(() => document.querySelector(".call-panel")!.getBoundingClientRect().bottom < 0));
 });
+
+// A scripted call has no voice: his answers are only written. The page told these visitors that he answers out loud.
+for (const [why, ready] of Object.entries({
+  "nobody can be heard here": { mode: "demo", mic: false, closed: "off" },
+  "the day's free talking is used up": { mode: "backup", mic: false, closed: "site" },
+  "this visitor's free talking is used up": { mode: "backup", mic: false, closed: "visitor" },
+  "a script answers, and listens": { mode: "backup", mic: true },
+})) {
+  inBrowser(`a caller who will hear nothing is told to read his answers: ${why}`, async (open) => {
+    const closed = "closed" in ready && ready.closed !== "off" ? ready.closed : "";
+    const page = await open({ api: { "/api/hours": { mic: !closed, why: closed, opens: "2026-12-26T00:00:00Z" } } });
+    const told = () => document.querySelector(".notice")?.textContent ?? "";
+    if (closed) await settles(page, () => (/read/.test(document.querySelector(".hero-copy .notice")?.textContent ?? "") ? "" : "the start page doesn't say so"));
+    await startCall(page, ready);
+    await says(page, part(0));
+    assert.match(await page.evaluate(told), /read/);
+    assert.doesNotMatch(await page.evaluate(told), /out loud/);
+  });
+}

@@ -124,11 +124,11 @@ function clock(opens: string): string {
   return Number.isNaN(at.getTime()) ? "midnight UTC" : at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** Speech to text costs money, so each day has only so much of it. Typing is always open. */
+/** Speech to text costs money, so each day has only so much of it. Typing is always open, and a script answers in writing. */
 function closedNotice(why: Closed, opens: string): Notice {
-  if (why === "site") return { text: "The call center is closed for today.", next: `It opens again at ${clock(opens)}. You can still type to him, and he answers out loud.` };
-  if (why === "visitor") return { text: "You've used today's free talking time.", next: `You get more at ${clock(opens)}. Until then, type to him, and he answers out loud.` };
-  return { text: "He can't listen just now.", next: "Type your lines, or tap one. He answers out loud." };
+  if (why === "site") return { text: "The call center is closed for today.", next: `It opens again at ${clock(opens)}. You can still type to him and read his answers.` };
+  if (why === "visitor") return { text: "You've used today's free talking time.", next: `You get more at ${clock(opens)}. Until then, type to him and read his answers.` };
+  return { text: "He can't listen just now.", next: "Type your lines, or tap one, and read his answers here." };
 }
 
 /** Google's voice has only so many lines a day. The call itself goes on. */
@@ -284,7 +284,7 @@ export default function App() {
             setCallState("listening");
             if (closed === "site" || closed === "visitor") setNotice(closedNotice(closed, opens));
             else if (next === "backup") {
-              setNotice({ text: "Live AI is unavailable. A script will answer.", next: closed ? "Type your lines, or tap one. The rules are the same." : "Talk or type. The rules are the same." });
+              setNotice({ text: "Live AI is unavailable. A script will answer.", next: `${closed ? "Type your lines, or tap one" : "Talk or type"}, and read his answers here. The rules are the same.` });
             } else if (closed) setNotice(closedNotice(closed, opens));
           },
           closed: (why, opens) => setNotice(closedNotice(why, opens)),
