@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_mod
@@ -358,7 +360,7 @@ def test_one_request_brings_a_year_of_days_and_the_month_is_its_end():
     ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
     for code, provider in (("ILS", "frankfurter"), ("BTC", "coinpaprika")):
         month, year = ticker.rate_detail(code), ticker.rate_detail(code, year=True)
-        assert asked == [_day(YEAR_DAYS)], "CoinPaprika refuses a start more than a year ago"
+        assert asked == ["2025-12-22"], "CoinPaprika refuses a start that is a year ago"
         assert (month["series_source"], month["series_provider"]) == ("live", provider)
         assert month["series"][0]["date"] == _day(MONTH_DAYS) and month["series"][-1]["date"] == _day(0)
         assert year["series"][0]["date"] == _day(YEAR_DAYS) and year["series"][-len(month["series"]):] == month["series"]
@@ -396,7 +398,13 @@ def test_a_plan_without_the_year_still_gives_the_month():
     assert len(asked) == 2, "a refusal isn't asked about again so soon"
 
 
-def test_history_that_didnt_come_is_asked_for_again_soon():
+@pytest.mark.parametrize("missed, tries, after", [
+    (["slow"], 1, RETRY_SECONDS),
+    (["half"], 1, RETRY_SECONDS),
+    ([503], 1, RETRY_SECONDS),
+    ([402, "slow"], 2, 2 * RETRY_SECONDS),  # The year is refused, and the month didn't come.
+])
+def test_history_that_didnt_come_is_asked_for_again_soon(missed, tries, after):
     clock = FakeClock(_ts(2026, 12, 21))
     down = True
     asked = 0
@@ -406,18 +414,46 @@ def test_history_that_didnt_come_is_asked_for_again_soon():
         if not _asks_history(request):
             return httpx.Response(200, json=_fx_payload())
         asked += 1
-        if down:
+        answer = missed[(asked - 1) % len(missed)] if down else 200
+        if answer == "slow":
             raise httpx.ReadTimeout("slow", request=request)
-        return httpx.Response(200, json=_history_rows(request))
+        if answer == "half":
+            return httpx.Response(200, content=b'[{"date": "2026-12-')
+        return httpx.Response(answer, json=_history_rows(request))
 
     ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
     for _ in range(2):
         assert ticker.rate_detail("ILS")["series_source"] == "simulated"
-    assert asked == 1, "nobody waits twice for it"
+    assert asked == tries, "nobody waits twice for it"
     down = False
-    clock.advance(RETRY_SECONDS)
+    clock.advance(after - 1)
+    assert ticker.rate_detail("ILS")["series_source"] == "simulated"
+    clock.advance(1)
     assert ticker.rate_detail("ILS")["series_source"] == "live"
-    assert asked == 2
+    assert asked == tries + 1
+
+
+def test_the_second_to_ask_hears_that_the_real_history_is_coming():
+    clock = FakeClock(_ts(2026, 12, 21))
+    began, go = threading.Event(), threading.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not _asks_history(request):
+            return httpx.Response(200, json=_coin_payload(clock.now()))
+        began.set()
+        assert go.wait(5)
+        return httpx.Response(200, json=_history_rows(request))
+
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(handler), enabled=True))
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(ticker.rate_detail, "BTC")
+        assert began.wait(5)
+        second = ticker.rate_detail("BTC")  # Without waiting: it would take a place on the server for as long.
+        go.set()
+        assert first.result(5)["series_source"] == "live"
+    assert second["series_source"] == "simulated" and second["history_coming"]
+    assert ticker.rate_detail("BTC")["series_source"] == "live"
+    assert not Ticker(clock=clock, market=MarketRates(clock=clock, enabled=False)).rate_detail("BTC")["history_coming"]
 
 
 def test_made_up_history_is_a_month_the_same_all_day_and_never_a_year():

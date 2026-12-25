@@ -77,6 +77,11 @@ def _series_decimals(value: float) -> int:
     return 2 if value >= 1000.0 else 4
 
 
+def _didnt_come(status: int) -> bool:
+    """No answer, so it's worth asking again soon. A refusal is an answer."""
+    return status in (0, 429) or status >= 500
+
+
 def simulated_history(code: str, anchor: float, today: date) -> dict[str, Any]:
     """A made-up month that ends on the current anchor rate, the same all day. There is no made-up year."""
     key = code.upper()
@@ -161,11 +166,12 @@ class MarketRates:
         except Exception:
             # Client, decoding and schema errors all count as a missed update.
             # Never log exceptions, headers or provider payloads.
+            status = 0
             consume([])
         finally:
             with self._lock:
                 self._busy.remove(key)
-                if status in (0, 429) or status >= 500:
+                if _didnt_come(status):
                     self._due[key] = now + min(interval, RETRY_SECONDS)
         return status
 
@@ -274,17 +280,22 @@ class MarketRates:
                            lambda rows: self._history(key, start, today, rows))
 
     def get_history(self, key: str, anchor: float, year: bool = False) -> dict[str, Any]:
-        """The daily values of the last month, or year. `history_days`: how far back the real ones go."""
+        """The daily values of the last month, or year. `history_days`: how far back the real ones go. `history_coming`: this one is made
+        up, and the real one is on its way to somebody who asked first."""
         if key not in ALL_CODES:
             raise KeyError(key)
         today = datetime.fromtimestamp(self._clock.now(), timezone.utc).date()
+        coming = False
         if self._is_enabled():
             status = self._ask_history(key, today, YEAR_DAYS, HISTORY_REFRESH_SECONDS)
-            if 400 <= status < 500 and status != 429:  # Refused, so not that far back.
-                self._ask_history(key, today, MONTH_DAYS, 0)
+            if status != 200 and not _didnt_come(status):  # Refused, so not that far back.
+                if _didnt_come(self._ask_history(key, today, MONTH_DAYS, 0)):
+                    with self._lock:  # Both again soon. Two calls a time, so half as often: a month of that stays in the free plan.
+                        self._due[f"{key} {YEAR_DAYS}"] = self._clock.now() + 2 * RETRY_SECONDS
             with self._lock:
                 points = self._series.get(key, {})
                 missed = key in self._missed_history
+                coming = any(f"{key} {days}" in self._busy for days in (YEAR_DAYS, MONTH_DAYS))
             real = sorted(day for day in points if today - timedelta(days=YEAR_DAYS) <= day <= today)
             days = real if year else [day for day in real if day >= today - timedelta(days=MONTH_DAYS)]
             if len(days) >= 2:
@@ -295,4 +306,4 @@ class MarketRates:
                     "series_provider": "coinpaprika" if key in COIN_IDS else "frankfurter",
                     "series_as_of": days[-1].isoformat(), "history_days": (today - real[0]).days,
                 }
-        return simulated_history(key, anchor, today)
+        return {**simulated_history(key, anchor, today), "history_coming": coming}
