@@ -59,7 +59,7 @@ async function call({ lines, says, hello = 1, far = 0, late = 0, answer = { type
     world.clock.set(next, 1800);
   };
   world.desk.hears = (message) => {
-    if (message instanceof ArrayBuffer) return void (heard += message.byteLength / 32000);
+    if (message instanceof ArrayBuffer) return void (heard += 0.04); // One frame, however it's packed.
     sent.push({ ...(message as Sent), time: world.seconds, heard });
     if (message.type === "start") {
       tell({ type: "state", state: "listening" });
