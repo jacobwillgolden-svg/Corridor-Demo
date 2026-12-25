@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { NAME, RECORDED } from "./brand";
 import { CallerCard } from "./call/CallerCard";
+import { HisVoice } from "./call/HisVoice";
 import { LastDecision } from "./call/LastDecision";
 import { QuoteCard, type QuoteState } from "./call/QuoteCard";
 import { Wallet } from "./call/Wallet";
 import { Steps, stepOf } from "./call/Steps";
 import { Waveform, type WaveHandle } from "./call/Waveform";
+import type { CallRecord } from "./call-record";
 import {
   balancesFromTool, decisionFromStop, decisionFromTool, isStranger, isSwap, offerFromTool, quoteFromTool, readyFromTool,
   type Balances, type Decision, type QuoteView, type ReadyView,
@@ -139,7 +141,13 @@ function noVoiceNotice(back: string): Notice {
   return { text: "His voice dropped out for a moment.", next: "If you can't hear him, read his answers here. The call goes on." };
 }
 
-type Notice = { text: string; next: string; micAgain?: boolean };
+/** It stays until he understands something again. */
+function lostNotice(noisy: boolean): Notice {
+  if (noisy) return { text: "It's loud where you are, and he can't make you out.", next: "Speak right into the microphone, or type to him.", typeInstead: true };
+  return { text: "He can't make out your words.", next: "Say it once more, or type to him.", typeInstead: true };
+}
+
+type Notice = { text: string; next: string; micAgain?: boolean; typeInstead?: boolean };
 type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
@@ -185,6 +193,7 @@ export default function App() {
   const panelRef = useRef<HTMLDivElement>(null);
   const [micOn, setMicOn] = useState(false);
   const [micAsked, setMicAsked] = useState(false); // The browser is asking, and he hasn't picked up yet.
+  const [hisVoice, setHisVoice] = useState<CallRecord | null>(null); // Of the last call: how his lines came through.
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const [hours, setHours] = useState<{ closed: Closed | ""; opens: string }>({ closed: "", opens: "" });
@@ -301,9 +310,12 @@ export default function App() {
           },
           noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
           heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
+          lost: (noisy) => setNotice(lostNotice(noisy)),
+          record: setHisVoice,
           kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
           you: (text) => {
             setOffered(false);
+            setNotice((now) => (now?.typeInstead ? null : now));
             lastCaller.current = text;
             freshTurn.current = true;
             setHeard(text);
@@ -468,6 +480,11 @@ export default function App() {
           Turn on the microphone
         </button>
       ) : null}
+      {shown.typeInstead && onCall ? (
+        <button type="button" onClick={() => inputRef.current?.focus()}>
+          Type instead
+        </button>
+      ) : null}
     </div>
   ) : null;
 
@@ -515,6 +532,7 @@ export default function App() {
               </a>
             </div>
             {noticeBox}
+            {hisVoice ? <HisVoice record={hisVoice} /> : null}
             <p className="sim-note">{SIMULATED}</p>
           </div>
         ) : (

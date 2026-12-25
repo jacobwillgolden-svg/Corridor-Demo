@@ -2,7 +2,7 @@ import { pcmPlayer } from "./audio";
 
 /** Everything the clerk says, in order: his sound from the server, and lines without sound, up for as long as they take to read. */
 export type VoiceOut = {
-  pcm: (bytes: Uint8Array) => void;
+  pcm: (samples: Int16Array) => void;
   line: (text: string) => void;
   /** Run this once everything before it has been heard, such as showing the next caption. */
   then: (act: () => void) => void;
@@ -10,11 +10,19 @@ export type VoiceOut = {
   /** Quiet at once, with his place kept, until he carries on or is flushed. */
   hold: () => void;
   carryOn: () => void;
+  /** Quieter, while it's found out who spoke over him. */
+  duck: (on: boolean) => void;
   /** Seconds he still had to say when he was held. */
   left: () => number;
   busy: () => boolean;
   /** How loud he is now, 0 to 1. */
   level: () => number;
+  /** And how loud he was at a moment of the sound's own clock. */
+  levelAt: (time: number) => number;
+  /** Seconds of him that are here and weren't heard yet. */
+  rest: () => number;
+  /** The holes in lines that came too slowly, so far. */
+  holes: () => { count: number; seconds: number };
   onIdle: (handler: () => void) => void;
 };
 
@@ -28,20 +36,22 @@ function readLine(text: string, done: () => void): () => void {
 
 export function voiceOut(context: AudioContext, rate: number): VoiceOut {
   const player = pcmPlayer(context, rate);
-  const queue: (Uint8Array | string | (() => void))[] = [];
+  const queue: (Int16Array | string | (() => void))[] = [];
   let stopLine: (() => void) | null = null;
   let idle: () => void = () => undefined;
 
+  const queued = () => queue.reduce((sum, item) => sum + (item instanceof Int16Array ? item.length / rate : 0), 0);
   const busy = () => queue.length > 0 || stopLine !== null || player.playing();
 
   function next() {
     while (!stopLine && queue.length > 0) {
       const item = queue[0];
-      if (item instanceof Uint8Array) {
+      if (item instanceof Int16Array) {
         queue.shift();
         player.push(item);
         continue;
       }
+      player.all();
       if (player.playing()) return;
       queue.shift();
       if (typeof item === "function") {
@@ -58,8 +68,8 @@ export function voiceOut(context: AudioContext, rate: number): VoiceOut {
   player.onIdle(next);
 
   return {
-    pcm: (bytes) => {
-      queue.push(bytes);
+    pcm: (samples) => {
+      queue.push(samples);
       next();
     },
     line: (text) => {
@@ -81,9 +91,13 @@ export function voiceOut(context: AudioContext, rate: number): VoiceOut {
       player.carryOn();
       next();
     },
-    left: () => player.left() + queue.reduce((sum, item) => sum + (item instanceof Uint8Array ? item.length / 2 / rate : 0), 0),
+    duck: (on) => player.duck(on),
+    left: () => player.left() + queued(),
+    rest: () => player.rest() + queued(),
+    holes: () => player.holes(),
     busy,
     level: () => player.level(),
+    levelAt: (time) => player.levelAt(time),
     onIdle: (handler) => {
       idle = handler;
     },

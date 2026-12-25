@@ -4,6 +4,7 @@ import App from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
 import "./tokens.css";
 import "./App.css";
+import "./call/his-voice.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

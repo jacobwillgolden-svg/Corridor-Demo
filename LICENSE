@@ -17,6 +17,8 @@ The parts below are not the Owner's and keep their own terms:
                                               frontend/public/fonts/Inter-OFL.txt
   Country outlines in the globes              Natural Earth (naturalearthdata.com),
                                               public domain; no claim is made to them
+  frontend/src/listen/speech.bin              MIT License, see
+                                              frontend/public/listen/speech-LICENSE.txt
   Packages installed by npm or pip            each under its own license
 
 The Work is a demonstration. Everything in it is simulated: no real money,

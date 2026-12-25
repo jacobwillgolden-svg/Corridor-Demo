@@ -23,6 +23,8 @@ class BrowserAudioTransport:
 
     Binary frames are 16 kHz PCM in and 24 kHz PCM out. JSON carries start,
     text, speech_end, barge_in, and hangup, plus transcript, stage, and tools.
+    `noisy` in speech_end says that it was loud around the caller, and `lost` tells the page that he couldn't make it out.
+    `aside` in speech_end: a sound of half a second or less, and he went on over it. `record` says how a line of his came through.
     Spoken over him, the page holds his voice and says in speech_end how many seconds he has left (`left`), or 60 if
     the rest of his line isn't there yet. The answer is flush (they have the floor) or carry_on (he goes on).
     """

@@ -37,6 +37,12 @@ def _fake_gemini():
 
 
 @pytest.fixture(autouse=True)
+def _a_beep_is_a_voice(monkeypatch):
+    """The stand-in for Google's voice beeps, however long the line is. test_whole_lines.py has a voice that breaks off."""
+    monkeypatch.setattr("app.whole_voice.whole", lambda read, sound: True)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_ticker(monkeypatch):
     # A longer suite must not advance the shared walk in unrelated quote tests.
     from app import ticker
