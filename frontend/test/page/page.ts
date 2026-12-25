@@ -52,10 +52,10 @@ async function start() {
   folder = await mkdtemp(join(tmpdir(), "corridor-page-"));
   await build({ root: resolve(HERE, "../.."), logLevel: "error", build: { outDir: folder, chunkSizeWarningLimit: 1000 } });
   server = createServer(async (request, response) => {
-    const { pathname: path, search } = new URL(request.url ?? "/", "http://page");
+    const path = new URL(request.url ?? "/", "http://page").pathname;
     for (const [held, until] of waiting) if (held.test(path)) await until;
     if (path.startsWith("/api/")) {
-      const answer = answers.get(path + search) ?? answers.get(path);
+      const answer = answers.get(request.url ?? "") ?? answers.get(path); // With what is asked for, or for all that is.
       response.writeHead(answer ? 200 : 404, { "Content-Type": "application/json" });
       return response.end(JSON.stringify(answer ?? {}));
     }
@@ -90,7 +90,7 @@ async function launch(engine: string): Promise<Browser> {
   return playwright[engine].launch();
 }
 
-export type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown> };
+type Visit = { size?: Size; hold?: RegExp; until?: Promise<void>; api?: Record<string, unknown> };
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
 export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<Page>) => Promise<void>) {

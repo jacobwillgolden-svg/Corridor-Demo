@@ -3,7 +3,6 @@ import { coins, isSwap, money, type QuoteView, type ReadyView } from "../decisio
 import { formatArrival, formatRateLine, rateNote } from "../rates";
 import { useCount } from "../ui/motion";
 import { RateGraph, useRates } from "./RateGraph";
-import "./quote.css";
 
 export type QuoteState = "open" | "ready" | "sent" | "expired" | "held";
 

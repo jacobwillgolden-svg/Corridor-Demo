@@ -1,8 +1,9 @@
 // From frontend/: npm run test:page
 import assert from "node:assert/strict";
-import { inBrowser, part, pause, RATES, says, settles, startCall, type Page, type Visit } from "./page.ts";
+import { inBrowser, part, pause, RATES, says, settles, startCall, type Page } from "./page.ts";
 
-type Open = (visit?: Visit) => Promise<Page>;
+type Open = Parameters<Parameters<typeof inBrowser>[1]>[0];
+type Visit = NonNullable<Parameters<Open>[0]>;
 
 const COIN = { ...RATES, code: "USDT", kind: "coin", provider: "coinpaprika", series_provider: "coinpaprika", mid: 0.9998 };
 const COIN_QUOTE = {
