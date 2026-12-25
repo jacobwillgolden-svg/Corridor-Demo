@@ -17,9 +17,13 @@ const ENOUGH = 40; // Kilobytes, to tell how fast they come.
 let trip = Infinity;
 let speed = Infinity;
 
+/** Whether it came over the network. Of a file from its cache a browser says that 0 bytes came, and Safari that 300 did, in no time. */
+const came = ({ transferSize, encodedBodySize }: PerformanceResourceTiming) =>
+  transferSize > encodedBodySize && (encodedBodySize > 300 || transferSize >= encodedBodySize + 300);
+
 function look() {
   const files = [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")] as PerformanceResourceTiming[];
-  const sent = files.filter((file) => file.transferSize > 0 && file.responseEnd > 0).sort((a, b) => a.responseStart - b.responseStart);
+  const sent = files.filter((file) => came(file) && file.responseEnd > 0).sort((a, b) => a.responseStart - b.responseStart);
   let size = 0, took = 0, until = 0;
   for (const file of sent) {
     if (file.connectEnd > file.connectStart) trip = Math.min(trip, (file.secureConnectionStart || file.connectEnd) - file.connectStart);

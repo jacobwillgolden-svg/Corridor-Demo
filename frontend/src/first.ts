@@ -12,7 +12,7 @@ import text from "./fonts/text.woff2?url";
 declare const FILES: { call: string[]; page: string[]; rules: string[] };
 const { call, page, rules } = import.meta.env.DEV ? { call: ["/src/early.ts"], page: ["/src/main.tsx"], rules: [] } : FILES;
 
-if (performance.now() > 900) document.documentElement.classList.add("late");
+if (performance.now() > 600) document.documentElement.classList.add("late"); // No entrance then: the words have been waited for long enough.
 
 const coming: Record<string, Promise<unknown>> = {}; // By file. The page needs what a call needs as well.
 /** On a weak connection now and then a file doesn't come through, so it's asked for again. It is imported only once it is here: Safari never

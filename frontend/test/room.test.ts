@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-type File = { name?: string; at?: number; connect?: number; answer: number; kB: number; ms: number; cached?: boolean };
+type File = { name?: string; at?: number; connect?: number; answer: number; kB: number; ms: number; cached?: number };
 
 /** What the browser tells of the page's files: `connect` there and back on a new connection, `answer` until the first byte, `ms` from there to the last. */
 function files(list: File[]) {
   return list.map(({ name = "/assets/a.js", at = 0, connect = 0, answer, kB, ms, cached }) => ({
     name, entryType: name === "/" ? "navigation" : "resource", connectStart: at, secureConnectionStart: at + connect, connectEnd: at + 2 * connect,
     requestStart: at + 2 * connect, responseStart: at + 2 * connect + answer, responseEnd: at + 2 * connect + answer + ms,
-    transferSize: cached ? 0 : kB * 1000 + 300, encodedBodySize: kB * 1000,
+    transferSize: cached ?? kB * 1000 + 300, encodedBodySize: kB * 1000,
   }));
 }
 let cases = 0;
@@ -35,7 +35,16 @@ test("a server far away on a fast connection isn't a weak line", async () => {
 
 test("the time that a visitor reads isn't the connection's", async () => {
   const later = [4_400, 9_500, 11_300, 21_400].map((at) => ({ at, answer: 42, kB: 40, ms: 60 }));
-  assert.equal(await judged([{ ...PAGE, connect: 40, answer: 42, ms: 1 }, { at: 100, answer: 40, kB: 80, ms: 0, cached: true }, ...later]), "good");
+  assert.equal(await judged([{ ...PAGE, connect: 40, answer: 42, ms: 1 }, { at: 100, answer: 40, kB: 80, ms: 0, cached: 0 }, ...later]), "good");
+});
+
+test("a file from the browser's cache says nothing of the connection", async () => {
+  const weak = [{ ...PAGE, connect: 300, answer: 320, ms: 5 }, { at: 950, answer: 310, kB: 80, ms: 900 }];
+  for (const cached of [0, 300]) { // Safari counts 300 bytes for each.
+    const again = [0.09, 0.19, 0.6, 8, 58].map((kB) => ({ at: 2_500, answer: 1, kB, ms: 0, cached }));
+    assert.equal(await judged([...weak, ...again]), "weak");
+  }
+  assert.equal(await judged([{ ...PAGE, connect: 300, answer: 310, ms: 0 }, { name: "/api/hours", at: 950, answer: 305, kB: 0.052, ms: 0 }]), "weak", "a second visit");
 });
 
 test("a server that has to wake up isn't far away", async () => {
