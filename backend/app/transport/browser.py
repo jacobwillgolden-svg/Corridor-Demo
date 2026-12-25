@@ -21,6 +21,7 @@ AHEAD_PIECES = 40  # Eight seconds of his voice that the page hasn't confirmed. 
 AFTER_SECONDS = 120.0  # A page that comes back after the call has ended still learns how it ended.
 _HUNG_UP = {1000, 1001}  # Our page says goodbye with 1000, and a tab that is closed with 1001. A connection that is just gone comes as 1005.
 _A_KEY = re.compile(r"[\w-]{22,64}", re.ASCII)  # 128 bits at least.
+_VOICE = ("pcm", "sound")  # Not sent yet, and as it was sent.
 
 _CALLS: dict[str, "BrowserAudioTransport"] = {}  # By key: the calls a page can come back to.
 
@@ -76,8 +77,9 @@ class BrowserAudioTransport:
         self._writer = asyncio.create_task(self._write(socket))
 
     @property
-    def away(self) -> bool:
-        return self.socket is None and not self.gone
+    def behind(self) -> bool:
+        """The page is away, or some of his voice is still on its way to it."""
+        return not self.gone and (self.socket is None or any(kind in _VOICE for kind, _ in (*self._waiting, *self._unsure)))
 
     # ---- What the call uses ----
 
@@ -101,7 +103,7 @@ class BrowserAudioTransport:
         await self.send_event({"type": "flush"})
 
     def _drop_sound(self) -> None:
-        self._waiting = deque(one for one in self._waiting if one[0] not in ("pcm", "sound"))
+        self._waiting = deque(one for one in self._waiting if one[0] not in _VOICE)
 
     async def close(self) -> None:
         """The call is over. The page gets the rest of it first, now or when it comes back."""
@@ -234,7 +236,7 @@ class BrowserAudioTransport:
 
     def _enough_ahead(self) -> bool:
         """His voice waits while that much of it is on its way. What a page can come back for stays small by this too."""
-        return self._waiting[0][0] in ("pcm", "sound") and sum(one[0] == "sound" for one in self._unsure) >= AHEAD_PIECES
+        return self._waiting[0][0] in _VOICE and sum(kind == "sound" for kind, _ in self._unsure) >= AHEAD_PIECES
 
     # ---- How it ends ----
 

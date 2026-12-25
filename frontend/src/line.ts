@@ -15,10 +15,10 @@ const [CONNECTING, OPEN, CLOSING, CLOSED] = [0, 1, 2, 3];
 const TICK_MS = 500;
 const PING_MS = 2_000;
 const PATIENCE_MS = 2_500; // For a sign of life after a ping. Where the way is long, four times there and back.
-const WOKEN_MS = 1_500; // The same, when the phone was asleep or has changed its network.
+const SLEPT_MS = 3_000; // The page's clock stood still for so long. The phone was asleep, and the connection may not have lived through it.
 const TELL_MS = 1_000; // A shorter break isn't worth a word.
-const ANOTHER_TRY_MS = 3_500; // One lost packet can hold up a new connection for seconds. Another may be there first.
-const TRY_MS = 12_000;
+const ANOTHER_TRY_MS = 2_000; // One lost packet can hold up a new connection for seconds. Another may be there first.
+const TRY_MS = 8_000;
 const GIVE_UP_MS = 75_000; // He waits 45 seconds. For a while after that the page still learns how the call ended.
 
 const FAR_MS = 200; // There and back. From here on the sound is made small.
@@ -26,6 +26,7 @@ const TOGETHER = 12; // Pieces from the microphone in one message, when several 
 const HIS_RATE = 24; // Samples a millisecond.
 const DRY_WITHIN_MS = 20_000;
 const DRY_MS = 4_000; // Within that time his voice was waited for so long, and nobody can follow it any more.
+const GAP_COUNTS_MS = 1_500; // For this much of it, when the connection was gone.
 const STUCK_MS = 7_000; // So long after they were sent, the caller's words haven't arrived.
 
 const SMALL = '{"type":"small"}';
@@ -79,12 +80,13 @@ export class Line {
   private got = 0;
 
   private heardAt = performance.now();
+  private awakeAt = performance.now(); // Since when it can be said that nothing was heard.
   private pingedAt = 0; // A ping without its pong.
   private lastPing = 0;
   private doubted = false; // Nothing has come for too long.
   private awaySince = 0;
   private told = false;
-  private tickedAt = performance.now();
+  private tickedAt = Date.now(); // By the phone's clock: in Safari the other one stands still too while the phone sleeps.
   private timer: number;
 
   private asked = false; // For small sound, both ways.
@@ -106,7 +108,7 @@ export class Line {
     this.trip = trip;
     this.weak = weak;
     this.timer = window.setInterval(() => this.tick(), TICK_MS);
-    window.addEventListener("online", this.look);
+    window.addEventListener("online", this.changed);
     window.addEventListener("pageshow", this.look);
     window.addEventListener("pagehide", this.leave);
     document.addEventListener("visibilitychange", this.look);
@@ -191,21 +193,23 @@ export class Line {
 
   private tick(): void {
     if (this.readyState === CLOSED) return;
+    this.look();
     const now = performance.now();
-    const slept = now - this.tickedAt > 5_000; // The phone had stopped the page.
-    this.tickedAt = now;
-    if (slept && !document.hidden) this.look();
-    if (this.known && now - this.heardAt > GIVE_UP_MS) return this.lost();
+    if (this.known && now - Math.max(this.heardAt, this.awakeAt) > GIVE_UP_MS) return this.lost();
 
     const patience = Math.max(PATIENCE_MS, 4 * this.trip);
     if (this.socket && this.settled) {
       if (!this.pingedAt && now - this.lastPing >= PING_MS) this.ping(); // It also says what we have had, so he goes on sending.
-      else if (this.pingedAt && this.heardAt < this.pingedAt && now - this.pingedAt > patience) this.doubt();
+      else if (this.pingedAt && now - Math.max(this.pingedAt, this.heardAt) > patience) this.doubt(); // Not a word, and an answer is due.
     } else if (this.socket && now - this.openedAt > patience) this.doubt(); // No answer to "again".
     if (this.awaySince && now - this.awaySince > TELL_MS) this.say("away");
 
     for (const [socket, since] of [...this.tries]) if (now - since > TRY_MS) this.drop(socket);
-    if ((!this.socket || this.doubted) && now >= this.nextTry && this.tries.size < 2 && now - Math.max(0, ...this.tries.values()) > (this.tries.size ? ANOTHER_TRY_MS : 0)) this.dial();
+    const next = this.tries.size ? Math.max(...this.tries.values()) + Math.max(ANOTHER_TRY_MS, 5 * this.trip) : this.nextTry;
+    if ((!this.socket || this.doubted) && this.tries.size < 2 && now >= next) {
+      if (this.tries.size) this.letGo(); // Some iPhones give a page no second connection while its first is open.
+      this.dial();
+    }
 
     const oldest = this.unsure.find((item) => "sound" in item) as { at: number } | undefined;
     if (oldest && now - oldest.at > STUCK_MS && !this.awaySince) this.goSilent();
@@ -232,7 +236,9 @@ export class Line {
     this.dropTries();
     if (!this.awaySince) return;
     this.awaySince = 0;
-    this.until = 0; // It was the gap that kept his voice, not a slow line.
+    const silence = performance.now() - this.until;
+    if (this.talking && this.until && silence > 0) this.ranDry(Math.min(silence, GAP_COUNTS_MS)); // One gap isn't a slow line. Several are.
+    this.until = 0;
     this.say("back");
   }
 
@@ -242,19 +248,23 @@ export class Line {
     this.tell(state);
   }
 
-  /** The phone is awake again, or on another network. The connection may be gone and still look open. */
+  /** Whether the phone was asleep. The connection may be gone then and still look open, and it takes seconds to be sure of that. So a new
+   *  one is begun at once, and the call goes on with whichever answers first. */
   private look = () => {
-    if (document.hidden || this.readyState !== OPEN) return;
-    this.tickedAt = performance.now();
+    const slept = Date.now() - this.tickedAt > SLEPT_MS;
+    this.tickedAt = Date.now();
+    if (slept) this.changed();
+  };
+
+  /** The phone was asleep, or it is on another network. */
+  private changed = () => {
+    if (this.readyState !== OPEN || !this.known) return;
+    this.awakeAt = performance.now();
     this.nextTry = 0;
-    if (!this.socket || !this.settled) return this.tick();
-    const now = performance.now();
-    this.ping();
-    window.setTimeout(() => {
-      if (this.readyState !== OPEN || !this.settled || this.heardAt >= now) return;
-      this.doubt();
-      this.tick();
-    }, Math.max(WOKEN_MS, 2 * this.trip));
+    this.away();
+    this.doubted = !!this.socket;
+    if (this.settled) this.ping();
+    this.tick();
   };
 
   /** The page is closed or loaded again, and the call with it. */
@@ -272,13 +282,20 @@ export class Line {
     this.readyState = CLOSED;
     window.clearInterval(this.timer);
     window.clearTimeout(this.cushionTimer);
-    window.removeEventListener("online", this.look);
+    window.removeEventListener("online", this.changed);
     window.removeEventListener("pageshow", this.look);
     window.removeEventListener("pagehide", this.leave);
     document.removeEventListener("visibilitychange", this.look);
     this.dropTries();
     if (this.socket) shut(this.socket, 1000);
     this.socket = null;
+  }
+
+  /** Of a connection that hasn't answered for a while. What was on its way comes again on the next one. */
+  private letGo() {
+    if (this.socket) shut(this.socket);
+    this.socket = null;
+    this.settled = false;
   }
 
   private drop(socket: WebSocket) {
@@ -293,15 +310,18 @@ export class Line {
   // ---- What we say ----
 
   private flush() {
+    let words = false;
     while (this.socket?.readyState === OPEN && this.settled && this.waiting.length) {
       let item = this.waiting.shift()!;
       if ("pcm" in item) item = this.soundOf(item.pcm);
       if ("sound" in item) item.at = performance.now();
       if ("text" in item && item.text === SMALL) this.smallOut = true;
+      words ||= "text" in item;
       this.sent += 1;
       this.unsure.push(item);
       this.socket.send("text" in item ? item.text : (item as { sound: ArrayBuffer }).sound);
     }
+    if (words && !this.pingedAt) this.ping(); // Somebody waits for an answer now, so a dead connection has to show soon.
   }
 
   private soundOf(pcm: Int16Array): Item {
@@ -323,7 +343,7 @@ export class Line {
   }
 
   private askSmall() {
-    if (this.asked) return;
+    if (this.asked || this.silent) return;
     this.asked = true;
     this.waiting.unshift({ text: SMALL });
   }
@@ -385,15 +405,14 @@ export class Line {
     this.flush();
   }
 
-  /** Where the way is long, the beginning of a line waits for a little more of it, so that a lost packet isn't heard. */
+  /** Where the way is long, the beginning of a line waits for a little more of it, so that a lost packet isn't heard. After a silence it
+   *  waits for more: a few longer pieces of him are easier to follow than many short ones. */
   private hisVoice(data: ArrayBuffer) {
     if (this.silent) return;
     const pcm = this.smallIn ? unfold(data).buffer : data;
-    const now = this.heardAt;
-    if (!this.cushion.length && now < this.until) return this.hand(pcm);
-    if (!this.cushion.length && this.talking && this.until) this.ranDry(now - this.until);
+    if (!this.cushion.length && this.heardAt < this.until) return this.hand(pcm);
     this.cushion.push(pcm);
-    const enough = this.trip > FAR_MS / 2 ? Math.min(900, 1.2 * this.trip) : 0;
+    const enough = (this.trip > FAR_MS / 2 ? Math.min(900, 1.2 * this.trip) : 0) + this.silence();
     if (this.cushion.reduce((sum, part) => sum + lasts(part), 0) >= enough) this.play();
     else this.cushionTimer ||= window.setTimeout(() => this.play(), enough);
   }
@@ -401,6 +420,7 @@ export class Line {
   private play() {
     window.clearTimeout(this.cushionTimer);
     this.cushionTimer = 0;
+    if (this.cushion.length && this.talking && this.until) this.ranDry(performance.now() - this.until);
     this.cushion.splice(0).forEach((part) => this.hand(part));
   }
 
@@ -409,15 +429,17 @@ export class Line {
     this.onmessage?.({ data: pcm });
   }
 
-  /** In the middle of a line, for so long, there was nothing left to play. */
+  /** In the middle of a line he was silent for so long. */
   private ranDry(ms: number) {
-    const now = this.heardAt;
-    this.dry = [...this.dry.filter((one) => now - one.at < DRY_WITHIN_MS), { at: now, ms }];
-    if (this.dry.reduce((sum, one) => sum + one.ms, 0) < DRY_MS) return;
-    this.dry = [];
-    if (this.asked) this.goSilent();
-    else this.askSmall();
+    if (this.smallIn) this.dry.push({ at: performance.now(), ms });
+    if (this.silence() > DRY_MS) this.goSilent();
+    this.askSmall();
     this.flush();
+  }
+
+  private silence() {
+    this.dry = this.dry.filter((one) => performance.now() - one.at < DRY_WITHIN_MS);
+    return this.dry.reduce((sum, one) => sum + one.ms, 0);
   }
 
   /** The line is too weak even for small sound, so the call goes on in writing. What he was saying stays up for as long as it takes to

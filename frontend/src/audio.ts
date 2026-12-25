@@ -23,7 +23,22 @@ export function bringSound(context: AudioContext) {
 export function audioContext(): AudioContext {
   const context = brought ?? new AudioContext();
   brought = null;
+  const wake = () => void wakeUp(context);
+  document.addEventListener("visibilitychange", wake);
+  context.addEventListener("statechange", () => context.state === "closed" && document.removeEventListener("visibilitychange", wake));
   return context;
+}
+
+const STILL_MS = 400;
+const pause = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms));
+
+/** After the phone was locked, some iPhones say that the sound is running while its clock stands still, and nothing is heard. */
+async function wakeUp(context: AudioContext) {
+  const at = context.currentTime;
+  await pause(STILL_MS);
+  if (document.hidden || context.state !== "running" || context.currentTime !== at) return;
+  await Promise.race([context.suspend(), pause(STILL_MS)]).catch(() => undefined);
+  await context.resume().catch(() => undefined);
 }
 
 const BACK_SECONDS = 1; // How far back he may go to find the start of his phrase.

@@ -116,6 +116,8 @@ const CUT_OFF: Partial<Record<Ending, Notice>> = {
   line: { text: "The line dropped. Nothing was sent after that.", next: "Check your connection, then start a call again." },
   start: { text: "The desk didn't pick up.", next: "Check your connection, then start a call again." },
 };
+/** The line dropped while a yes would have sent it, so the page can't know whether he had one. */
+const NOT_ANSWERED: Notice = { text: "The line dropped before he could answer.", next: "If you had already said yes, it may have been sent. Call again and ask for your balance." };
 
 /** Midnight UTC, on the visitor's own clock. */
 function clock(opens: string): string {
@@ -169,6 +171,7 @@ export default function App() {
   const quoteLasts = useRef(90); // Seconds, as the server has it.
   const count = useRef(0); // The order things happened in, for the call record.
   const opened = useRef(false); // He knew whose account it is.
+  const aYesSends = useRef(false); // It is read back, and he hasn't sent it as far as the page knows.
   const [closedAt, setClosedAt] = useState(0); // When he stopped knowing. What was decided before stays in the record, and off the call screen.
   const [quote, setQuote] = useState<QuoteView | null>(null);
   const [ready, setReady] = useState<ReadyView | null>(null); // The quote as it was read back.
@@ -264,7 +267,7 @@ export default function App() {
     setStage("idle");
     setStep(0);
     setKnown(false);
-    opened.current = false;
+    opened.current = aYesSends.current = false;
     setClosedAt(0);
     setCallState("idle");
     setMode(null);
@@ -358,6 +361,7 @@ export default function App() {
             if (name === "verify_caller") setBank(Boolean(result.bank));
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
+            if (name === "prepare_transfer" || name === "confirm_transfer") aYesSends.current = name === "prepare_transfer" && Boolean(result.allowed);
             if (name === "get_quote" && result.allowed) {
               if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
               heroRef.current?.shred();
@@ -376,6 +380,7 @@ export default function App() {
             setTrip((before) => afterTool(before, event));
           },
           dropped: () => {
+            aYesSends.current = false;
             setQuote(null);
             setReady(null);
             setOffered(false);
@@ -415,7 +420,7 @@ export default function App() {
             setStage("idle");
             setMode(null);
             setMicOn(false);
-            if (why !== "denied") setNotice(CUT_OFF[why] ?? null);
+            if (why !== "denied") setNotice((why === "line" && aYesSends.current ? NOT_ANSWERED : CUT_OFF[why]) ?? null);
             void askHours().then(knowHours);
             heroRef.current?.mood("waiting");
           },

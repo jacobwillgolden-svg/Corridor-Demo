@@ -958,13 +958,13 @@ class CallSession:
         await self._state("listening")
 
     async def _until_played(self) -> bool:
-        """Whether the page has played it to the end. While its line is broken it can't say so, and that time isn't counted."""
+        """Whether the page has played it to the end. On a weak line it doesn't have all of it yet, and that time isn't counted."""
         waited = 0
         while waited < PLAYED_SECONDS:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.played.wait(), timeout=1.0)
                 return True
-            waited += not getattr(self.transport, "away", False)
+            waited += not getattr(self.transport, "behind", False)
         return False
 
     async def _barge_in(self) -> None:

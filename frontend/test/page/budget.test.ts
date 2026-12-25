@@ -14,7 +14,7 @@ const MOST = {
   "the page below the call": 25_000,
 };
 
-const SCENES = /three|\.glb|holo_|hero-[\w-]+\.js|scene-|Globe|countries/;
+const SCENES = /three|\.glb|block-|cells-|lines-|states-|hero-[\w-]+\.js|scene-|Globe|countries/;
 const EXTRAS = /\.(avif|webp|woff2|glb)$/;
 
 test("the page stays light", async () => {

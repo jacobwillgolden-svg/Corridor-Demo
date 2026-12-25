@@ -259,7 +259,7 @@ _HEADERS = {
     "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
     "Strict-Transport-Security": "max-age=31536000",
     "X-Robots-Tag": "noindex",
-    # WebAssembly is for the decoder of the globes' models.
+    # WebAssembly is for 3D models that are packed with meshopt. The page has none just now.
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
     "script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws: wss: data: blob:; font-src 'self' data:; "
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
