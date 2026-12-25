@@ -113,6 +113,14 @@ cd backend && FAKE_MODEL=1 LIVE_RATES=0 HERMES_SRC=../hermes/src python -m pytes
 cd frontend && npm test && npm run typecheck
 ```
 
+`npm run test:page` opens the built page in a real browser. It needs Playwright, which the page itself doesn't:
+
+```sh
+cd frontend
+npm install --no-save playwright && npx playwright install chromium webkit
+BROWSERS=chromium,webkit npm run test:page
+```
+
 The tests make no network requests. Gemini, speech and rates are all faked.
 
 ## Deploying

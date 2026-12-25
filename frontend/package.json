@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit --pretty false",
     "test": "node --test test/*.test.ts",
+    "test:page": "node --test test/page/*.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
