@@ -142,6 +142,7 @@ type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
 const KEPT: Notice = { text: "He'll take your yes when he has read it all out.", next: "" };
+const HELD_BACK: Notice = { text: "Your browser is holding his voice back.", next: "Tap anywhere to hear him." };
 
 export default function App() {
   const heroRef = useRef<HeroHandle>(null);
@@ -293,6 +294,7 @@ export default function App() {
             setNotice({ text: "A script is answering now. You can read the replies here.", next: "Type your lines, or tap one. The rules are the same." });
           },
           noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
+          heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
           kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
           you: (text) => {
             setOffered(false);

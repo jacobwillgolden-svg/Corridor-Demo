@@ -78,3 +78,31 @@ inBrowser("a call that ended while the phone was locked says so when the phone i
   await says(page, [...part(0), { type: "ended", why: "line" }]);
   await settles(page, () => (/line dropped/.test(document.querySelector(".hero-copy .notice")?.textContent ?? "") ? "" : "the start page says nothing about it"));
 });
+
+inBrowser("sound that the browser holds back until a touch is asked for, and the line goes when it is there", async (open) => {
+  const page = await open();
+  await page.evaluate(() => {
+    const Sound = window.AudioContext;
+    let touched = false;
+    window.AudioContext = class extends Sound {
+      constructor() {
+        super();
+        void super.suspend();
+      }
+      resume() {
+        return touched ? super.resume() : Promise.reject(new DOMException("It needs a touch.", "NotAllowedError"));
+      }
+    };
+    (window as any).touch = () => {
+      touched = true;
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    };
+  });
+  const asks = () => (/tap/i.test(document.querySelector(".call-panel .notice")?.textContent ?? "") ? "" : "nothing on the page says that a tap brings the sound");
+  await startCall(page);
+  await says(page, part(0).slice(0, 2));
+  await page.evaluate(() => (window as any).desk.speaks(3));
+  await settles(page, asks);
+  await page.evaluate(() => (window as any).touch());
+  await settles(page, () => (document.querySelector(".call-panel .notice") ? "the line is still there with the sound on" : ""));
+});
