@@ -49,11 +49,65 @@ uv pip install --no-deps --python hermes/src/.venv/bin/python -r backend/require
 
 cp .env.example .env                          # Leave GEMINI_API_KEY empty to run without Gemini.
 cd frontend && npm ci && npm run build && cd ..
-hermes/src/.venv/bin/python -m uvicorn app.main:app --app-dir backend --port 8000
+hermes/src/.venv/bin/python -m uvicorn app.door:app --app-dir backend --port 8000
 ```
 
 Then open http://127.0.0.1:8000. With no Gemini key the clerk runs on the script and a local fake of Gemini, so the
 whole call works offline. For frontend work, `npm run dev` in `frontend/` proxies `/ws` and `/api` to port 8000.
+
+## On a weak connection
+
+Many people open this page on a phone with two bars of signal, so it's built for that first.
+
+**The page comes in the order it's needed.** The server's first answer is 7 kB. It holds the words, the look and a button that
+works. Next comes what a call needs, 8 kB more, so a call can be started before the rest of the page is there, and it goes on
+in it. Then come the rest of the first screen, the fonts and a still picture of the clerk. The sections below and the 3D scenes
+wait until the first screen is done.
+
+**A weak connection gets less, and still sees everything.** The page judges the connection by how its own files came
+(`frontend/src/ui/room.ts`). On a weak one a still picture stands in each scene's place until there's room for the scene, and
+during a call nothing else is fetched. On a very weak one, or with the data saver on, the picture stays.
+
+**The call survives a gap.** When the connection breaks, on the way from Wi-Fi to 4G or while the phone sleeps, the page comes
+back to the same call on a new one, with a key that only the two of them know. Both ends count their messages and send again
+what the other hasn't had. So a yes arrives once, and nobody has to say again who they are. The page says in a few words that
+the clerk can't be reached just now, and he waits 45 seconds. The code is in `frontend/src/line.ts` and
+`backend/app/transport/browser.py`.
+
+**The sound gets smaller.** On a weak line it's a quarter of its size, both ways. When even that is too much, the call goes on
+in writing.
+
+**Nobody waits for the server to wake up.** Loading the desk takes seconds. A small front door (`backend/app/door.py`) sends the
+page at once, and only a call waits for the desk.
+
+Measured at 1.5 Mbit/s with 300 ms there and back and 2% of the packets lost, on a slowed processor, in Chromium and WebKit.
+Each number is the middle of five runs:
+
+| | Before | Now |
+| --- | --- | --- |
+| Words to read and a button that answers, first visit | 6 s, at worst 15 s | 1.5 s |
+| The same on a second visit | 2 to 4 s | 1 s |
+| Loaded by then, first visit | 420 to 510 kB | 12 to 17 kB |
+| Loaded in all, with the 3D scene | 740 kB | 330 kB |
+| From the tap to his first word | 5 s, at worst 11 s | 2 to 3 s, at worst 6 s |
+
+`npm run test:page` keeps it that way. It fails when a part of the page gets heavier than its budget, when a scene, a picture or
+a font is asked for before a call can be made, or when anything else is fetched during a call on a weak line
+(`frontend/test/page/budget.test.ts`).
+
+**To add a small 3D model**, give `<Scene>` (`frontend/src/ui/Scene.tsx`) a still picture and the function that draws the model.
+It shows the picture first, and fetches the model when there's room for it. The box around it needs a size:
+
+```tsx
+const { ref, near } = useNear<HTMLDivElement>();
+<div ref={ref} className="coin">
+  <Scene near={near} still={{ phone: [coinAvif, coinWebp] }} scene={() => import("./coin").then((found) => found.drawCoin)} />
+</div>
+```
+
+`drawCoin` gets a canvas and gives back an object with `dispose()`. Three tools make the files that go with the scenes:
+`tools/stills.mjs` photographs them, `tools/models.ts` works out the small files of the globes and the paper block, and
+`tools/fonts.py` cuts the fonts down to the letters that are used.
 
 ## How a call is traced
 
