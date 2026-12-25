@@ -488,8 +488,8 @@ export default function App() {
               <span>Send money</span> <span>by talking</span>
             </h1>
             <p className="hero-line">
-              Dollars abroad, or crypto to people you know. Tell the clerk what you want: he picks the most reliable way and
-              catches slips. Code lets nothing move without your clear yes.
+              <strong>Talk or type to an AI payments clerk. The money is made up.</strong> Ask him to send dollars abroad, or crypto
+              to people you know: he picks the most reliable way and catches slips. Code lets nothing move without your clear yes.
             </p>
             <p className="recorded-line" id="recorded">{RECORDED}</p>
             <div className="start-row">

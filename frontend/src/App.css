@@ -330,6 +330,11 @@ a:focus-visible {
   max-width: 32rem;
 }
 
+.hero-line strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .start-row,
 .suggest {
   display: flex;

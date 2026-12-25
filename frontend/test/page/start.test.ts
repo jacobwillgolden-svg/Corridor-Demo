@@ -1,6 +1,5 @@
 // From frontend/: npm run test:page
-import assert from "node:assert/strict";
-import { inBrowser, part, says, settles, startCall } from "./page.ts";
+import { inBrowser, part, says, settles, SIZES, startCall, type Size } from "./page.ts";
 
 inBrowser("on a slow line the words and the button don't wait for the 3D library", async (open) => {
   let arrives = () => {};
@@ -14,3 +13,20 @@ inBrowser("on a slow line the words and the button don't wait for the 3D library
   }
   await settles(page, () => (document.querySelector(".hero .fallback") ? "" : "the scene doesn't come once its library is there"));
 });
+
+for (const size of Object.keys(SIZES) as Size[]) {
+  inBrowser(`without scrolling it's clear what this is, what is made up and what to press, ${size}`, async (open) => {
+    const page = await open({ size });
+    await settles(page, () => {
+      const whole = (what: string) => {
+        const { top, bottom, height } = document.querySelector(what)!.getBoundingClientRect();
+        return height > 0 && top >= 0 && bottom <= innerHeight;
+      };
+      if (!document.querySelector(".start-row .primary")) return "the page isn't there";
+      const line = document.querySelector(".hero-line")!.textContent!;
+      const missing = Object.entries({ "that he is an AI": /\bAI\b/, "that the money is made up": /made up/, "that typing will do": /\btype\b/ }).filter(([, words]) => !words.test(line));
+      if (missing.length) return `the first lines don't say ${missing.map(([what]) => what).join(", or ")}`;
+      return [".hero h1", ".hero-line", ".start-row .primary"].filter((what) => !whole(what)).map((what) => `${what} isn't whole on the screen`).join(", ");
+    });
+  });
+}
