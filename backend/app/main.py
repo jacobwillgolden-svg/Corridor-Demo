@@ -1,26 +1,23 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 import ipaddress
 import json
 import logging
 import os
-import re
 import threading
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection
 
 from app import stock, tracing
 from app.config import CALL_SECONDS, FRONTEND_DIST, STILL_THERE_SECONDS, use_fake_model
 from app.backup import gemini_out
+from app.built_page import BuiltPage, plain
 from app.fake_gemini import start_fake
 from app.gemini import warm_up
 from app.daily import opens_at
@@ -88,7 +85,7 @@ def rate(code: str) -> Response:
     try:
         payload = get_ticker().rate_detail(code)
     except KeyError:
-        return _plain(404)
+        return plain(404)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -214,82 +211,27 @@ async def call_socket(socket: WebSocket) -> None:
     await _serve_call(socket)
 
 
-_KINDS = {
-    ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".txt": "text/plain",
-    ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif",
-    ".glb": "model/gltf-binary", ".woff2": "font/woff2",
-}
-_SMALLER = (("br", ".br"), ("gzip", ".gz"))  # The build writes these beside each file that gets smaller. The smallest first.
-
-
-def _mount_frontend(application: FastAPI) -> None:
-    dist = Path(FRONTEND_DIST).resolve()
-    # Only files that were in the built page when the server started. A path is looked up, never opened.
-    files = {item.relative_to(dist).as_posix(): item.read_bytes() for item in dist.rglob("*") if item.is_file()} if dist.exists() else {}
-    small = {path: files.pop(path) for path in [*files] if path.endswith((".br", ".gz"))}
-    marks = {path: f'W/"{hashlib.sha256(body).hexdigest()[:20]}"' for path, body in files.items()}
-
-    @application.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    async def page(path: str, request: Request):
-        if path not in files:
-            if "index.html" not in files or "." in path.rsplit("/", 1)[-1] or path.startswith(("api/", "assets/")):
-                return _plain(404)
-            path = "index.html"
-        # A name in assets/ has a hash of the file in it. Anything else is asked for again each time, and mostly hasn't changed.
-        kept = {"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache", "ETag": marks[path]}
-        if any(path + end in small for _, end in _SMALLER):
-            kept["Vary"] = "Accept-Encoding"
-        if marks[path] in request.headers.get("if-none-match", ""):
-            return Response(status_code=304, headers=kept)
-        takes = request.headers.get("accept-encoding", "")
-        way, end = next(((way, end) for way, end in _SMALLER if way in takes and path + end in small), ("", ""))
-        if way:
-            kept["Content-Encoding"] = way
-        return Response(small[path + end] if way else files[path], media_type=_KINDS.get(Path(path).suffix, "application/octet-stream"), headers=kept)
-
-
-def _plain(status: int) -> PlainTextResponse:
-    return PlainTextResponse("Nothing here.\n" if status < 500 else "Try again in a moment.\n", status_code=status)
-
-
-_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
-    "Strict-Transport-Security": "max-age=31536000",
-    "X-Robots-Tag": "noindex",
-    # WebAssembly is for 3D models that are packed with meshopt. The page has none just now.
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-    "script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws: wss: data: blob:; font-src 'self' data:; "
-    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-}
-
-
-def _policy() -> str:
-    """The page's first lines of script stand in the page itself, so that a tap is heard before the rest is here. They are let in by their hash."""
-    page = Path(FRONTEND_DIST) / "index.html"
-    own = re.findall(r"<script(?![^>]*\ssrc=)[^>]*>(.+?)</script>", page.read_text("utf-8"), re.DOTALL) if page.exists() else []
-    marks = "".join(f" 'sha256-{base64.b64encode(hashlib.sha256(code.encode()).digest()).decode()}'" for code in own)
-    return _HEADERS["Content-Security-Policy"].replace("script-src 'self'", f"script-src 'self'{marks}")
-
-
-def _harden(application: FastAPI) -> None:
-    sent = _HEADERS | {"Content-Security-Policy": _policy()}
+def _finish(application: FastAPI) -> None:
+    """What every server of ours has: the built page, the headers on each answer, and no word about what broke."""
+    built = BuiltPage(FRONTEND_DIST)
 
     @application.exception_handler(HTTPException)
     async def refused(_request, exc: HTTPException):
-        return _plain(exc.status_code)
+        return plain(exc.status_code)
 
     @application.exception_handler(Exception)
     async def broke(_request, _exc: Exception):
-        return _plain(500)
+        return plain(500)
 
     @application.middleware("http")
     async def headers(request, call_next):
         response = await call_next(request)
-        response.headers.update(sent)
+        response.headers.update(built.headers)
         return response
+
+    @application.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def page(path: str, request: Request):
+        return built.answer(path, request)
 
 
 def create_app(live_model=None) -> FastAPI:
@@ -314,10 +256,8 @@ def create_app(live_model=None) -> FastAPI:
     async def call_inner(socket: WebSocket) -> None:
         await _serve_call(socket)
 
-    _harden(application)
-    _mount_frontend(application)
+    _finish(application)
     return application
 
 
-_harden(app)
-_mount_frontend(app)
+_finish(app)
