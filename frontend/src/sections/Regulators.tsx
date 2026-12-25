@@ -61,6 +61,12 @@ function useGlobeUp(on: boolean) {
   return up;
 }
 
+/** In place of a globe that this browser can't draw. Its picture is there, and the list works without it. */
+function Flat({ tell }: { tell: () => void }) {
+  useEffect(tell, []);
+  return null;
+}
+
 /** Who regulates payments, on the regulators' globe. It turns to the part of the world a country is in. */
 export function Regulators() {
   const [place, setPlace] = useState<Place | null>(ISRAEL);
@@ -70,7 +76,7 @@ export function Regulators() {
   const on = useSyncExternalStore(sharpen.subscribe, sharpen.get); // The globe has loaded.
   const up = useGlobeUp(on);
   const { draw, still } = useScene(near, on);
-  const [flat] = useState(() => line() === "poor"); // Then the globe stays a picture.
+  const [flat, setFlat] = useState(() => line() === "poor"); // Then the globe stays a picture.
 
   return (
     <section className="band regulators" id="regulators" aria-labelledby="regulators-heading">
@@ -121,7 +127,7 @@ export function Regulators() {
       <div className="regulators-globe scene" ref={ref}>
         {still ? <Still files={GLOBE} className="globe-still" away={on} /> : null}
         {draw ? (
-          <ErrorBoundary instead={<p className="muted">The globe can't be drawn in this browser. The list works without it.</p>}>
+          <ErrorBoundary instead={<Flat tell={() => setFlat(true)} />}>
             <Suspense fallback={null}>
               <RegulatoryGlobe
                 selected={up ? place?.region ?? null : null}

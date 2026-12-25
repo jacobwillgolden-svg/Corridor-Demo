@@ -285,6 +285,7 @@ export default function App() {
   function beginCall(first = "") {
     if (callRef.current || tappedTwice()) return;
     turned.current = performance.now();
+    document.getElementById("calling")?.remove(); // The last word of a call that was over before the page was up.
     setNotice(null);
     resetCallView();
     heroRef.current?.shred();
@@ -361,7 +362,8 @@ export default function App() {
             if (name === "verify_caller") setBank(Boolean(result.bank));
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
-            if (name === "prepare_transfer" || name === "confirm_transfer") aYesSends.current = name === "prepare_transfer" && Boolean(result.allowed);
+            if (name === "prepare_transfer") aYesSends.current = Boolean(result.allowed);
+            if (name === "confirm_transfer" && result.allowed) aYesSends.current = false;
             if (name === "get_quote" && result.allowed) {
               if (!window.matchMedia("(pointer: fine)").matches) inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
               heroRef.current?.shred();
@@ -443,10 +445,7 @@ export default function App() {
     document.documentElement.dataset.up = "";
     const card = document.getElementById("calling");
     if (card?.hidden) card.remove();
-    whenCalled(() => {
-      card?.remove();
-      beginCall();
-    });
+    whenCalled(beginCall);
     void firstHours.then(knowHours);
   }, []);
 

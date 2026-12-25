@@ -101,8 +101,10 @@ inBrowser("on a weak line the scenes wait until nobody is on the phone", async (
   await startCall(page);
   await says(page, part(0));
   await settles(page, () => (document.querySelector(".hero .still.here") ? "" : "no picture beside the call"));
+  const before = asked.length;
   await pause(2500);
   assert.deepEqual(asked.filter((path) => SCENES.test(path)), [], "nothing takes the line from the call");
+  assert.deepEqual(asked.slice(before).filter((path) => !/^\/api\/|live-mic\.js|\.(avif|webp|woff2)$/.test(path)), [], "whatever it is");
   await page.click(".end");
   const end = Date.now() + 8000;
   while (!asked.some((path) => SCENES.test(path)) && Date.now() < end) await pause(100);

@@ -32,6 +32,8 @@ def test_files_go_out_as_small_as_the_browser_takes_them(page):
     assert small.content == MODEL and small.headers["content-type"] == "model/gltf-binary"
     with page.stream("GET", "/assets/globe-1a2b.glb", headers={"Accept-Encoding": "gzip, deflate, br"}) as smallest:
         assert smallest.headers["content-encoding"] == "br" and b"".join(smallest.iter_raw()) == b"smallest"
+    refused = page.get("/assets/globe-1a2b.glb", headers={"Accept-Encoding": "br;q=0, GZIP;q=0.5"})
+    assert refused.headers["content-encoding"] == "gzip"
     plain = page.get("/assets/globe-1a2b.glb", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in plain.headers and plain.content == MODEL
     assert {one.headers["vary"] for one in (small, smallest, plain)} == {"Accept-Encoding"}

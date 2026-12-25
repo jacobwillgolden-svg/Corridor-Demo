@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import linesUrl from "../models/lines.json?url";
 import statesUrl from "../models/states.json?url";
+import { fetched } from "../../ui/room.ts";
 import { graticule, landTiles } from "./cells.ts";
 import { breath, meshesOf, type Lines } from "./ribbons.ts";
 
 async function load(url: string) {
-  const lines = (await (await fetch(url)).json()) as Lines;
+  const lines: Lines = await fetched(async () => (await fetch(url)).json());
   await breath();
   return meshesOf(lines);
 }

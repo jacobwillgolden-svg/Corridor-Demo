@@ -1,0 +1,57 @@
+/** How the page judges a connection by its own files. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+type File = { name?: string; at?: number; connect?: number; answer: number; kB: number; ms: number; cached?: boolean };
+
+/** What the browser tells of the page's files: `connect` there and back on a new connection, `answer` until the first byte, `ms` from there to the last. */
+function files(list: File[]) {
+  return list.map(({ name = "/assets/a.js", at = 0, connect = 0, answer, kB, ms, cached }) => ({
+    name, entryType: name === "/" ? "navigation" : "resource", connectStart: at, secureConnectionStart: at + connect, connectEnd: at + 2 * connect,
+    requestStart: at + 2 * connect, responseStart: at + 2 * connect + answer, responseEnd: at + 2 * connect + answer + ms,
+    transferSize: cached ? 0 : kB * 1000 + 300, encodedBodySize: kB * 1000,
+  }));
+}
+let cases = 0;
+async function judged(list: File[], connection?: object) {
+  const told = files(list);
+  performance.getEntriesByType = ((type: string) => told.filter((file) => file.entryType === type)) as unknown as typeof performance.getEntriesByType;
+  Object.defineProperty(globalThis.navigator, "connection", { value: connection, configurable: true });
+  const { line } = (await import(`../src/ui/room.ts?${++cases}`)) as typeof import("../src/ui/room.ts");
+  return line();
+}
+const PAGE = { name: "/", kB: 7 };
+
+test("a good connection gets everything, a weak one the scenes later, and a very weak one pictures", async () => {
+  assert.equal(await judged([{ ...PAGE, connect: 60, answer: 70, ms: 5 }, { at: 200, answer: 65, kB: 80, ms: 110 }]), "good");
+  assert.equal(await judged([{ ...PAGE, connect: 300, answer: 320, ms: 5 }, { at: 950, answer: 310, kB: 80, ms: 900 }]), "weak");
+  assert.equal(await judged([{ ...PAGE, connect: 90, answer: 100, ms: 40 }, { at: 300, answer: 95, kB: 80, ms: 1000 }]), "weak", "near, and slow");
+  assert.equal(await judged([{ ...PAGE, connect: 600, answer: 620, ms: 90 }, { at: 1900, answer: 610, kB: 80, ms: 2600 }]), "poor");
+});
+
+test("a server far away on a fast connection isn't a weak line", async () => {
+  assert.equal(await judged([{ ...PAGE, connect: 220, answer: 230, ms: 2 }, { at: 700, answer: 225, kB: 85, ms: 230 }]), "good");
+});
+
+test("the time that a visitor reads isn't the connection's", async () => {
+  const later = [4_400, 9_500, 11_300, 21_400].map((at) => ({ at, answer: 42, kB: 40, ms: 60 }));
+  assert.equal(await judged([{ ...PAGE, connect: 40, answer: 42, ms: 1 }, { at: 100, answer: 40, kB: 80, ms: 0, cached: true }, ...later]), "good");
+});
+
+test("a server that has to wake up isn't far away", async () => {
+  assert.equal(await judged([{ ...PAGE, answer: 4_000, ms: 2 }]), "good", "an old connection, and nothing else is known yet");
+  assert.equal(await judged([{ ...PAGE, connect: 50, answer: 4_000, ms: 2 }]), "good");
+});
+
+test("files that came together are counted once", async () => {
+  const three = [0, 1, 2].map((n) => ({ name: `/assets/${n}.js`, at: 200, answer: 65, kB: 40, ms: 150 }));
+  assert.equal(await judged([{ ...PAGE, connect: 60, answer: 65, ms: 3 }, ...three]), "good");
+});
+
+test("what the browser knows itself comes first", async () => {
+  const fine = [{ ...PAGE, connect: 60, answer: 70, ms: 5 }, { at: 200, answer: 65, kB: 80, ms: 110 }];
+  assert.equal(await judged(fine, { saveData: true }), "poor");
+  assert.equal(await judged(fine, { effectiveType: "2g" }), "poor");
+  assert.equal(await judged(fine, { effectiveType: "3g" }), "weak");
+  assert.equal(await judged(fine, { effectiveType: "4g" }), "good");
+});

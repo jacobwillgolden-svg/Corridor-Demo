@@ -11,6 +11,12 @@ export function Below(props: RestProps) {
   const wanted = useRef("");
   const fetching = useRef(false);
 
+  /** Safari never asks again for a file that has failed, and after a new version of the page its old name leads nowhere. */
+  function again() {
+    if (props.onCall) fetchRest();
+    else window.location.reload();
+  }
+
   function fetchRest() {
     if (fetching.current) return;
     fetching.current = true;
@@ -31,7 +37,7 @@ export function Below(props: RestProps) {
     }
     const follow = (event: MouseEvent) => {
       const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
-      if (!link || document.querySelector(link.hash)) return;
+      if (!link || document.getElementById(link.hash.slice(1))) return;
       event.preventDefault();
       wanted.current = link.hash;
       place.current?.scrollIntoView();
@@ -49,7 +55,12 @@ export function Below(props: RestProps) {
   }, []);
 
   useEffect(() => {
-    if (Rest && wanted.current) document.querySelector(wanted.current)?.scrollIntoView();
+    const there = Rest && document.getElementById(wanted.current.slice(1));
+    if (!there) return;
+    // The browser's own jump takes the keyboard along. It needs an address that changes.
+    if (window.location.hash === wanted.current) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    window.location.hash = wanted.current;
+    there.scrollIntoView({ behavior: "instant" }); // It would glide, and lose its way while the page grows.
   }, [Rest]);
 
   if (Rest) return <Rest {...props} />;
@@ -58,7 +69,7 @@ export function Below(props: RestProps) {
       {lost ? (
         <p>
           The rest of the page didn't come through.{" "}
-          <button type="button" onClick={fetchRest}>
+          <button type="button" onClick={again}>
             Try again
           </button>
         </p>

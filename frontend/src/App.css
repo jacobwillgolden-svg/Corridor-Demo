@@ -36,6 +36,10 @@ picture {
   display: contents;
 }
 
+.scene {
+  position: relative;
+}
+
 .scene > canvas,
 .scene .still {
   position: absolute;

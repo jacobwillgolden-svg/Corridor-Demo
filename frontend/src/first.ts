@@ -14,33 +14,41 @@ const { call, page, rules } = import.meta.env.DEV ? { call: ["/src/early.ts"], p
 
 if (performance.now() > 900) document.documentElement.classList.add("late");
 
-/** On a weak connection now and then a file doesn't come through, so it's asked for again. */
+const coming: Record<string, Promise<unknown>> = {}; // By file. The page needs what a call needs as well.
+/** On a weak connection now and then a file doesn't come through, so it's asked for again. It is imported only once it is here: Safari never
+ *  asks again for a script that has failed once. */
 async function fetched(files: string[]): Promise<any> {
-  const all = () => Promise.all(files.map((file) => import(/* @vite-ignore */ file)));
-  for (const wait of [500, 2000]) {
+  await Promise.all(files.map((file) => (coming[file] ??= here(file))));
+  return import(/* @vite-ignore */ files.at(-1)!);
+}
+
+async function here(file: string) {
+  for (const wait of [500, 1000, 2000, 4000, 8000]) {
     try {
-      return (await all()).at(-1);
+      const found = await fetch(file, { signal: AbortSignal.timeout(20_000), priority: "high" } as RequestInit);
+      if (found.ok) return await found.arrayBuffer();
     } catch {
-      await new Promise((done) => window.setTimeout(done, wait));
+      // Once more, in a moment.
     }
+    await new Promise((done) => window.setTimeout(done, wait));
   }
-  return (await all()).at(-1);
+  throw new Error(`${file} didn't come through.`);
 }
 
 // Whether he can listen now. The answer is tiny, so it comes before the files, which would hold it up.
 window.hours = fetch("/api/hours");
 window.hours.catch(() => undefined);
 
-const styled = rules.map(
-  (href) =>
-    new Promise((done) => {
-      const sheet = document.createElement("link");
-      sheet.rel = "stylesheet";
-      sheet.href = href;
-      sheet.onload = sheet.onerror = done;
-      document.head.append(sheet);
-    }),
-);
+const styled = rules.map(async (href) => {
+  await here(href);
+  await new Promise((done) => {
+    const sheet = document.createElement("link");
+    sheet.rel = "stylesheet";
+    sheet.href = href;
+    sheet.onload = sheet.onerror = done;
+    document.head.append(sheet);
+  });
+});
 const early: Promise<typeof import("./early")> = fetched(call);
 const app: Promise<typeof import("./main")> = fetched(page);
 const whole = new Promise((done) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", done) : done(null)));
@@ -53,39 +61,67 @@ const drawn = app.then(async ({ start }) => {
 const card = () => document.getElementById("calling")!;
 const words = () => card().querySelector("p")!;
 const end = () => card().querySelector("button")!;
-let tapped = false;
+function says(text: string, button: string, act: () => void) {
+  words().textContent = text;
+  end().textContent = button;
+  end().onclick = act;
+  card().hidden = !text;
+}
+
+let calling = false;
+let lost = false; // The rest of the page won't come any more.
+let turned = -Infinity; // When the button and the card last changed places.
 
 /** Until the page is up (`data-up`), the button is ours. */
 document.addEventListener(
   "click",
   (event) => {
-    if ("up" in document.documentElement.dataset || !(event.target as Element).closest(".start-row .primary")) return;
+    if ("up" in document.documentElement.dataset) return;
+    const start = (event.target as Element).closest(".start-row .primary");
+    // The second half of a double tap can land on "End call".
+    if (performance.now() - turned < 500 || (start && calling)) return event.stopPropagation();
+    if (!start) return;
     event.stopPropagation();
-    if (tapped) return;
-    tapped = true;
+    calling = true;
+    turned = performance.now();
+    let over = false;
     const sound = new AudioContext(); // In the tap itself: a phone gives no sound to one that is made later.
     void sound.resume().catch(() => undefined);
     const line = new WebSocket(`${window.location.origin.replace("http", "ws")}/ws/call`); // It takes a second on a weak line.
-    words().textContent = "Calling the desk…";
-    card().hidden = false;
-    early.then(({ begin }) => begin(sound, line, words(), end())).catch(broken);
+    says("Calling the desk…", "End call", () => {
+      over = true; // What a call needs isn't here yet, so there is nobody to hang up on.
+      line.close();
+      void sound.close();
+      done("");
+    });
+    early.then(({ begin }) => over || begin(sound, line, words(), end(), done)).catch(broken);
   },
   true,
 );
 
-function broken() {
-  words().textContent = "Not all of the page came through. Check your connection, then load it again.";
-  end().textContent = "Load it again";
-  end().onclick = () => window.location.reload();
+/** The call is over before the page is up. `why`: what to say about it, or nothing. */
+function done(why: string) {
+  if (!card()) return; // The page has just taken over.
+  calling = false;
+  turned = performance.now();
+  if (lost) return broken();
+  says(why, "Close", () => says("", "", () => undefined));
 }
-drawn.catch(() => tapped && broken());
+
+function broken() {
+  says("Not all of the page came through. Check your connection, then load it again.", "Load it again", () => window.location.reload());
+}
+drawn.catch(() => {
+  lost = true;
+  if (!calling && !card().hidden) broken(); // A call that is on isn't disturbed.
+});
 
 /** The words are there in the phone's own letters. On a slow line ours come after what a call needs. */
 function letters() {
   const add = (family: string, file: string, more: FontFaceDescriptors) =>
     document.fonts.add(new FontFace(family, `url(${file})`, { display: "swap", ...more }));
-  add("Inter", text, { weight: "400 700", unicodeRange: "U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+2190-2193,U+21C5" });
-  add("Inter", accents, { weight: "400 700", unicodeRange: "U+00A1-00B6,U+00B8-00D6,U+00D8-00FF,U+0131,U+0152-0153,U+0160-0161,U+0178,U+017D-017E,U+20AC,U+2122" });
+  add("Inter", text, { weight: "400 700", unicodeRange: "U+0020-007E,U+00A0,U+00B7,U+00D7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20BF,U+2190-2193,U+21C5" });
+  add("Inter", accents, { weight: "400 700", unicodeRange: "U+00A1-00B6,U+00B8-00D6,U+00D8-00FF,U+0100-017F,U+20A6,U+20AA,U+20AC,U+20B9,U+2122" });
   add("Corridor Mono", mono, { weight: "400" });
   add("Corridor Mono", medium, { weight: "500" });
 }

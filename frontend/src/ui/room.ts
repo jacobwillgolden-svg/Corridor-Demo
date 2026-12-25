@@ -9,26 +9,27 @@ type Told = { saveData?: boolean; effectiveType?: string };
 
 const FAR_MS = 180; // There and back. A phone with a good 4G signal needs about 50.
 const TOO_FAR_MS = 450;
-const SLOW = 120; // Kilobytes a second. The rest of the page and its scenes are most of a megabyte.
+const FAST = 250; // Kilobytes a second. With that, a server on another continent isn't far.
+const SLOW = 120;
 const TOO_SLOW = 35;
+const ENOUGH = 40; // Kilobytes, to tell how fast they come.
 
 let trip = Infinity;
 let speed = Infinity;
 
 function look() {
   const files = [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")] as PerformanceResourceTiming[];
-  const sent = files.filter((file) => file.transferSize > 0 && file.responseEnd > 0);
+  const sent = files.filter((file) => file.transferSize > 0 && file.responseEnd > 0).sort((a, b) => a.responseStart - b.responseStart);
+  let size = 0, took = 0, until = 0;
   for (const file of sent) {
     if (file.connectEnd > file.connectStart) trip = Math.min(trip, (file.secureConnectionStart || file.connectEnd) - file.connectStart);
-    if (file.responseStart > file.requestStart) trip = Math.min(trip, file.responseStart - file.requestStart);
+    // The page itself can have waited for the server to wake up.
+    else if (file.entryType === "resource" && file.responseStart > file.requestStart) trip = Math.min(trip, file.responseStart - file.requestStart);
+    size += file.encodedBodySize;
+    took += Math.max(0, file.responseEnd - Math.max(until, file.responseStart)); // Only while something was coming. A visitor also reads.
+    until = Math.max(until, file.responseEnd);
   }
-  // Only what came by itself says how fast it goes: the files the page needs first come together.
-  const first = sent.filter((file) => file.name.includes("/assets/"));
-  const size = first.reduce((sum, file) => sum + file.encodedBodySize, 0) / 1000;
-  if (size > 40 && speed === Infinity) {
-    const from = Math.min(...first.map((file) => file.requestStart)), to = Math.max(...first.map((file) => file.responseEnd));
-    speed = size / Math.max(0.001, (to - from) / 1000);
-  }
+  if (size > ENOUGH * 1000) speed = size / Math.max(1, took); // Bytes a millisecond are kilobytes a second.
 }
 
 /** good: everything. weak: the 3D scenes come late, one at a time, and not during a call. poor, or the data saver is on: still
@@ -36,8 +37,9 @@ function look() {
 export function line(): Line {
   look();
   const told = (navigator as { connection?: Told }).connection;
-  if (told?.saveData || told?.effectiveType?.includes("2g") || (trip > TOO_FAR_MS && trip < Infinity) || speed < TOO_SLOW) return "poor";
-  if (told?.effectiveType === "3g" || (trip > FAR_MS && trip < Infinity) || speed < SLOW) return "weak";
+  const far = trip === Infinity || (speed > FAST && speed < Infinity) ? 0 : trip;
+  if (told?.saveData || told?.effectiveType?.includes("2g") || far > TOO_FAR_MS || speed < TOO_SLOW) return "poor";
+  if (told?.effectiveType === "3g" || far > FAR_MS || speed < SLOW) return "weak";
   return "good";
 }
 
@@ -54,9 +56,22 @@ export async function fetched<T>(load: () => Promise<T>): Promise<T> {
       return await load();
     } catch {
       await new Promise((done) => window.setTimeout(done, wait));
+      await Promise.all([...document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]")].filter((sheet) => !sheet.sheet).map(styledAgain));
     }
   }
   return load();
+}
+
+/** The build's own loader takes a stylesheet that has failed once for one that is there. */
+function styledAgain(sheet: HTMLLinkElement) {
+  const again = document.createElement("link");
+  again.rel = "stylesheet";
+  again.href = sheet.href;
+  return new Promise<void>((done, fail) => {
+    again.onload = () => (sheet.remove(), done());
+    again.onerror = () => (again.remove(), fail(new Error(sheet.href)));
+    document.head.append(again);
+  });
 }
 
 const CALM_MS = { good: 0, weak: 1200, poor: 2500 };

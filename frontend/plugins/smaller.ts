@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 import type { Plugin } from "vite";
 
-const KINDS = /\.(html|js|css|json|svg|glb|txt)$/; // Pictures and fonts are as small as they get.
+const KINDS = /\.(html|js|css|json|svg|glb|bin|txt)$/; // Pictures and fonts are as small as they get.
 
 /** Writes a .br and a .gz beside each file that gets smaller by it, as small as they go. The server only hands them out. */
 export function smaller(): Plugin {

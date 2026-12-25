@@ -2,7 +2,7 @@
 (() => {
   // `network`: without it nothing gets through, and a new connection doesn't open. `knows`: whether he still has the call of a page that
   // comes back.
-  const desk = (window.desk = { line: null, sent: [], microphone: "allowed", network: true, knows: true });
+  const desk = (window.desk = { line: null, sent: [], microphone: "allowed", asked: 0, network: true, knows: true });
   let taken = 0;
 
   const receive = (data) => desk.line.onmessage({ data });
@@ -40,6 +40,7 @@
   };
 
   const getUserMedia = async () => {
+    desk.asked += 1;
     if (desk.microphone === "asking") await new Promise((answered) => (desk.allow = answered));
     if (desk.microphone === "refused") throw new DOMException("Permission denied", "NotAllowedError");
     return new AudioContext().createMediaStreamDestination().stream;

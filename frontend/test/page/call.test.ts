@@ -190,7 +190,7 @@ inBrowser("a notice changes a status that was there before it, on the start page
   const page = await open();
   await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
   await page.evaluate(() => {
-    (window as any).region = document.querySelector("[role=status]");
+    (window as any).region = document.querySelector(".page [role=status]");
     (window as any).desk.microphone = "refused";
   });
   const reads = (words: string) => {

@@ -36,6 +36,12 @@ def plain(status: int) -> PlainTextResponse:
     return PlainTextResponse("Nothing here.\n" if status < 500 else "Try again in a moment.\n", status_code=status)
 
 
+def _taken(accepts: str) -> set[str]:
+    """The ways of packing that a browser takes. With q=0 it says that it doesn't."""
+    ways = (part.replace(" ", "").lower().partition(";") for part in accepts.split(","))
+    return {way for way, _, much in ways if not re.fullmatch(r"q=0(\.0*)?", much)}
+
+
 class BuiltPage:
     """Only files that were in the built page when the server started. A path is looked up, never opened."""
 
@@ -64,7 +70,7 @@ class BuiltPage:
             kept["Vary"] = "Accept-Encoding"
         if self.marks[path] in request.headers.get("if-none-match", ""):
             return Response(status_code=304, headers=kept)
-        takes = request.headers.get("accept-encoding", "")
+        takes = _taken(request.headers.get("accept-encoding", ""))
         way, end = next(((way, end) for way, end in _SMALLER if way in takes and path + end in self.small), ("", ""))
         if way:
             kept["Content-Encoding"] = way

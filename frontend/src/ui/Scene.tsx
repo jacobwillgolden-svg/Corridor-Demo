@@ -2,19 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { isStill } from "./motion";
 import { fetched, line, onceFree } from "./room";
 
-/** A picture for phones and one for wide windows, each as AVIF and as WebP. tools/stills.mjs makes them. */
-export type StillFiles = { phone: [avif: string, webp: string]; wide: [avif: string, webp: string] };
+/** A picture for phones and, if it isn't the same, one for wide windows, each as AVIF and as WebP. tools/stills.mjs makes them. */
+export type StillFiles = { phone: [avif: string, webp: string]; wide?: [avif: string, webp: string] };
 
 /** What stands in a scene's place until it is drawn, or instead of it. It fades in once it is there, and out when it goes `away`. */
 export function Still({ files, className = "", alt = "", away = false }: { files: StillFiles; className?: string; alt?: string; away?: boolean }) {
   const [here, setHere] = useState(false);
   const phones = "(max-width: 899px)";
+  const wide = files.wide ?? files.phone;
   return (
     <picture>
       <source media={phones} type="image/avif" srcSet={files.phone[0]} />
       <source media={phones} srcSet={files.phone[1]} />
-      <source type="image/avif" srcSet={files.wide[0]} />
-      <source srcSet={files.wide[1]} />
+      <source type="image/avif" srcSet={wide[0]} />
+      <source srcSet={wide[1]} />
       {/* Without a src of its own: Safari fetches that at once, before the picture has its say. */}
       <img className={`still ${className}${here && !away ? " here" : ""}`} alt={alt} decoding="async" onLoad={() => setHere(true)} />
     </picture>
@@ -23,6 +24,7 @@ export function Still({ files, className = "", alt = "", away = false }: { files
 
 const PATIENCE_MS = 1500; // Longer than this and the still picture comes first, on a good connection too.
 const FADE_MS = 700; // As .still in first.css.
+const AGAIN_MS = 5000; // The connection may be better than its first files made it look.
 
 /** When a scene may be fetched, and whether its still picture stands there. good: at once, and the picture only if that takes long.
  *  weak: the picture, and the scene once the connection has room for it. poor: the picture. */
@@ -32,10 +34,19 @@ export function useScene(near: boolean, drawn: boolean): { draw: boolean; still:
   const [covered, setCovered] = useState(false); // The scene has faded in over the picture.
   useEffect(() => {
     if (!near || draw) return;
-    const now = line();
-    if (now === "good") return setDraw(true);
-    setStill(true);
-    if (now === "weak") return onceFree(() => setDraw(true), "late");
+    let forget: (() => void) | undefined;
+    const ask = () => {
+      const now = line();
+      if (now === "good") return setDraw(true);
+      setStill(true);
+      if (now === "weak") forget ??= onceFree(() => setDraw(true), "late");
+    };
+    ask();
+    const timer = window.setInterval(ask, AGAIN_MS);
+    return () => {
+      window.clearInterval(timer);
+      forget?.();
+    };
   }, [near, draw]);
   useEffect(() => {
     if (!near || !draw || drawn || still) return;
@@ -58,7 +69,7 @@ type Props<S extends Drawn> = {
   scene: () => Promise<(canvas: HTMLCanvasElement) => S>;
   /** Whether it is near the screen: useNear() in motion.ts. */
   near: boolean;
-  /** For the box that both fill, the picture and the canvas over it. */
+  /** For the box that both fill, the picture and the canvas over it. It has no size of its own. */
   className?: string;
   /** The scene once it is drawn, and null when it is gone. */
   onScene?: (scene: S | null) => void;
