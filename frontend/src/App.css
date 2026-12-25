@@ -1375,7 +1375,7 @@ input::placeholder {
   }
 
   .quote-rate-line {
-    font-size: min(1.65rem, 6.7vw);
+    font-size: min(1.65rem, 6.1vw); /* With the lock beside it, also in Safari's wider letters. */
   }
 
   .quote-box {
@@ -1448,6 +1448,14 @@ input::placeholder {
     font-size: 0.83rem;
   }
 
+  .quote-rate-line {
+    font-size: 7vw;
+  }
+
+  .quote .quote-note {
+    font-size: 0.72rem;
+  }
+
   .quote-coin .quote-note {
     min-height: 2.7em; /* Two lines, whatever it says. */
   }
@@ -1482,10 +1490,6 @@ input::placeholder {
 
   .quote-rate {
     margin-top: 4px;
-  }
-
-  .quote-rate-line {
-    font-size: 1.5rem;
   }
 
   .quote-stack {
