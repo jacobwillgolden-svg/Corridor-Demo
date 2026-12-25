@@ -116,6 +116,8 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
   }
 }
 
+export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
 /** Asks the page until the answer is empty: what is still wrong. */
 export async function settles<A>(page: Page, wrong: (given: A) => string, given?: A, seconds = 4) {
   const end = Date.now() + seconds * 1000;
@@ -123,7 +125,7 @@ export async function settles<A>(page: Page, wrong: (given: A) => string, given?
   do {
     still = await page.evaluate(wrong, given);
     if (!still) return;
-    await new Promise((done) => setTimeout(done, 50));
+    await pause(50);
   } while (Date.now() < end);
   assert.fail(still);
 }

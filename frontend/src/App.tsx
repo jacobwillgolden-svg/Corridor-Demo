@@ -88,6 +88,8 @@ const LIVE_TO_SAY: typeof TO_SAY = {
   ],
 };
 
+const DOUBLE_TAP_MS = 500;
+
 const SIMULATED =
   "Demo quotes may use market rates. No real money or crypto moves.";
 
@@ -150,6 +152,7 @@ export default function App() {
   const inputRef = useRef<HTMLInputElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const heroSection = useRef<HTMLElement>(null);
+  const turned = useRef(-DOUBLE_TAP_MS); // When the start page and the call last changed places.
   const lastCaller = useRef("");
   const freshTurn = useRef(true);
 
@@ -268,8 +271,12 @@ export default function App() {
     heroRef.current?.voice(0);
   }
 
+  /** The second half of a double tap. It lands on what has taken the button's place: "End call" where "Start a call" was. */
+  const tappedTwice = () => performance.now() - turned.current < DOUBLE_TAP_MS;
+
   function beginCall(first = "") {
-    if (callRef.current) return;
+    if (callRef.current || tappedTwice()) return;
+    turned.current = performance.now();
     setNotice(null);
     resetCallView();
     heroRef.current?.shred();
@@ -395,6 +402,7 @@ export default function App() {
           },
           ended: (why) => {
             callRef.current = null;
+            turned.current = performance.now();
             setOnCall(false);
             setCallState("idle");
             setStage("idle");
@@ -425,7 +433,7 @@ export default function App() {
   useEffect(() => void askHours(), []);
 
   function endCall() {
-    callRef.current?.end();
+    if (!tappedTwice()) callRef.current?.end();
   }
 
   function sendLine(text: string) {

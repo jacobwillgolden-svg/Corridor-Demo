@@ -1,6 +1,6 @@
 // From frontend/: npm run test:page
 import assert from "node:assert/strict";
-import { inBrowser, part, rings, says, settles, SIZES, startCall, type Size } from "./page.ts";
+import { inBrowser, part, pause, rings, says, settles, SIZES, startCall, type Size } from "./page.ts";
 
 /** What it takes to answer him, as far as it isn't whole on the screen. `besides`: something else that has to be there by now. */
 const offTheScreen = (besides?: string) =>
@@ -21,6 +21,7 @@ inBrowser("a line that is typed is sent, and after hanging up he can be called a
     assert.equal(await page.evaluate(() => (document.querySelector("#caller-text") as HTMLInputElement).value), "");
     await page.click(".end");
     await settles(page, () => ((window as any).desk.sent.at(-1).type === "hangup" ? "" : "he wasn't told that the call is over"));
+    await pause(600); // Sooner, it would be the second half of a double tap.
   }
 });
 
@@ -85,7 +86,7 @@ inBrowser("a call that ended while the phone was locked says so when the phone i
     if (!/line dropped/.test(notice?.textContent ?? "")) return "the start page says nothing about it";
     return scrollY === 0 && notice!.getBoundingClientRect().bottom <= innerHeight ? "" : `it is out of sight, with the page scrolled by ${scrollY}`;
   });
-  await new Promise((done) => setTimeout(done, 300));
+  await pause(300);
   assert.equal(await page.evaluate(() => scrollY), 0);
 });
 
@@ -162,3 +163,23 @@ for (const size of ["phone", "small phone", "phone on its side"] as Size[]) {
     await settles(page, offTheScreen);
   });
 }
+
+inBrowser("a double tap neither ends the call it began nor begins another", async (open) => {
+  const page = await open({ size: "small phone" });
+  const calls = () => (document.querySelector(".call-panel") ? "a call" : "no call");
+  // The second tap lands on whatever has taken the button's place. On a small phone that is the other button.
+  const twice = async (first: string, then: string) => {
+    await page.click(first);
+    await page.evaluate((what) => (document.querySelector(what) as HTMLElement).click(), then);
+    await pause(100);
+  };
+  await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
+  await twice(".start-row .primary", ".end");
+  assert.equal(await page.evaluate(calls), "a call");
+  await rings(page);
+  await pause(600);
+  await twice(".end", ".start-row .primary");
+  assert.equal(await page.evaluate(calls), "no call");
+  await pause(600);
+  await startCall(page); // A single tap still works right after.
+});
