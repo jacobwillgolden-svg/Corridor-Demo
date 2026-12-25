@@ -1,8 +1,8 @@
 .coin-small {
   display: block;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .coin {
@@ -47,11 +47,6 @@
 }
 
 @media (max-width: 699px), (max-height: 700px) {
-  .coin-small {
-    width: 18px;
-    height: 18px;
-  }
-
   .coin {
     width: 40px;
     height: 40px;

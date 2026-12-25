@@ -7,7 +7,7 @@ import "./coins.css";
 /** A coin in a line of text: a still picture, and it stays one. */
 export function SmallCoin({ what }: { what: string }) {
   const art = ART[what];
-  return art ? <img className="coin-small" src={art.small} alt="" width={20} height={20} draggable={false} /> : null;
+  return art ? <img className="coin-small" src={art.small} alt="" width={18} height={18} draggable={false} /> : null;
 }
 
 type Line = { saveData?: boolean; effectiveType?: string };

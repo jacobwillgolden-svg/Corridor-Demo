@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 SHAPE = "hex"  # or "round": the crypto coins' shape. The dollar is always round.
-LARGE, SMALL = 144, 60  # Pixels: three to a page pixel for 48, and for 20.
+LARGE, SMALL = 144, 60  # Pixels: three to a page pixel for 48, and for 18 (with a little over).
 
 ROOT = Path(__file__).resolve().parents[2]
 MADE, ART = ROOT / ".local" / "coins", ROOT / "frontend" / "src" / "coins" / "art"
