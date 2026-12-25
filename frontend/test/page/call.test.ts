@@ -18,7 +18,7 @@ inBrowser("a line that is typed is sent, and after hanging up he can be called a
     await page.fill("#caller-text", "What's my balance?");
     await page.keyboard.press("Enter");
     await settles(page, () => ((window as any).desk.sent.at(-1).text === "What's my balance?" ? "" : "the line wasn't sent"));
-    assert.equal(await page.evaluate(() => (document.querySelector("#caller-text") as HTMLInputElement).value), "");
+    await settles(page, () => ((document.querySelector("#caller-text") as HTMLInputElement).value ? "the line is still in the text box" : ""));
     await page.click(".end");
     await settles(page, () => ((window as any).desk.sent.at(-1).type === "hangup" ? "" : "he wasn't told that the call is over"));
     await pause(600); // Sooner, it would be the second half of a double tap.
@@ -66,12 +66,13 @@ for (const [why, ready] of Object.entries({
   inBrowser(`a caller who will hear nothing is told to read his answers: ${why}`, async (open) => {
     const closed = "closed" in ready && ready.closed !== "off" ? ready.closed : "";
     const page = await open({ api: { "/api/hours": { mic: !closed, why: closed, opens: "2026-12-26T00:00:00Z" } } });
-    const told = () => document.querySelector(".notice")?.textContent ?? "";
     if (closed) await settles(page, () => (/read/.test(document.querySelector(".hero-copy .notice")?.textContent ?? "") ? "" : "the start page doesn't say so"));
     await startCall(page, ready);
     await says(page, part(0));
-    assert.match(await page.evaluate(told), /read/);
-    assert.doesNotMatch(await page.evaluate(told), /out loud/);
+    await settles(page, () => {
+      const told = document.querySelector(".call-panel .notice")?.textContent ?? "";
+      return /read/.test(told) && !/out loud/.test(told) ? "" : `the notice is "${told}"`;
+    });
   });
 }
 
