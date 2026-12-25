@@ -209,7 +209,7 @@ async def call_socket(socket: WebSocket) -> None:
 
 _SQUEEZE = {
     ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-    ".svg": "image/svg+xml", ".glb": "model/gltf-binary",
+    ".svg": "image/svg+xml", ".glb": "model/gltf-binary", ".bin": "application/octet-stream",
 }
 
 

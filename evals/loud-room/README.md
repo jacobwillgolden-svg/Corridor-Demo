@@ -37,7 +37,7 @@ The page goes by loudness alone, and that fails in both ways. Music that begins,
 little noise it expects, so it opens a turn, and a steady beat keeps that turn open until the 18 seconds are up: "Hearing you", while his
 question stands there. Once it has learned the music as noise, a caller has to be three times as loud, and isn't heard at all.
 
-What no bench can show: what a phone's own noise suppression makes of a club before the page hears any of it. An iPhone
+What no bench can show: what a phone's own noise suppression makes of loud music before the page hears any of it. An iPhone
 always turns the microphone up and down by itself, and a page can't switch that off.
 
 ## Run it

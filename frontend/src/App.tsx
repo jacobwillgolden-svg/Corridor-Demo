@@ -139,7 +139,13 @@ function noVoiceNotice(back: string): Notice {
   return { text: "His voice dropped out for a moment.", next: "If you can't hear him, read his answers here. The call goes on." };
 }
 
-type Notice = { text: string; next: string; micAgain?: boolean };
+/** It stays until he understands something again. */
+function lostNotice(noisy: boolean): Notice {
+  if (noisy) return { text: "It's loud where you are, and he can't make you out.", next: "Speak right into the microphone, or type to him.", typeInstead: true };
+  return { text: "He can't make out your words.", next: "Say it once more, or type to him.", typeInstead: true };
+}
+
+type Notice = { text: string; next: string; micAgain?: boolean; typeInstead?: boolean };
 type Line = { role: "caller" | "agent"; text: string; at: number };
 type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
@@ -301,9 +307,11 @@ export default function App() {
           },
           noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
           heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
+          lost: (noisy) => setNotice(lostNotice(noisy)),
           kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
           you: (text) => {
             setOffered(false);
+            setNotice((now) => (now?.typeInstead ? null : now));
             lastCaller.current = text;
             freshTurn.current = true;
             setHeard(text);
@@ -466,6 +474,11 @@ export default function App() {
       {shown.micAgain && onCall ? (
         <button type="button" onClick={() => callRef.current?.micAgain()}>
           Turn on the microphone
+        </button>
+      ) : null}
+      {shown.typeInstead && onCall ? (
+        <button type="button" onClick={() => inputRef.current?.focus()}>
+          Type instead
         </button>
       ) : null}
     </div>
