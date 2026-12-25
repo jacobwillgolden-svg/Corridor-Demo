@@ -23,9 +23,9 @@ const GIVE_UP_MS = 75_000; // He waits 45 seconds. For a while after that the pa
 const FAR_MS = 200; // There and back. From here on the sound is made small.
 const TOGETHER = 12; // Pieces from the microphone in one message, when several have waited.
 const HIS_RATE = 24; // Samples a millisecond.
-const DRY_WITHIN_MS = 20_000;
+const DRY_WITHIN_MS = 30_000;
 const DRY_MS = 4_000; // Within that time his voice was waited for so long, and nobody can follow it any more.
-const GAP_COUNTS_MS = 1_500; // For this much of it, when the connection was gone.
+const GAP_COUNTS_MS = 2_000; // For this much of it, when the connection was gone. Two gaps are still all right.
 const LATE_MS = 600; // Over what an answer takes at best. Quicker than that, and it isn't the line that keeps him.
 const STUCK_MS = 7_000; // So long after they were sent, the caller's words haven't arrived.
 

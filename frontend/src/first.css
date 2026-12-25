@@ -12,7 +12,7 @@
    no line of the first screen breaks elsewhere when Inter comes. Arial is on iPhones and computers, Roboto on Android. */
 @font-face {
   font-family: "Near Inter";
-  src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans");
   size-adjust: 104%;
   ascent-override: 93%;
   descent-override: 23%;
@@ -21,7 +21,7 @@
 
 @font-face {
   font-family: "Near Inter";
-  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold");
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold");
   font-weight: 600;
   size-adjust: 101.5%;
   ascent-override: 95%;

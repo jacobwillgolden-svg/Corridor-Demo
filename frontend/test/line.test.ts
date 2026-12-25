@@ -393,11 +393,13 @@ test("while his voice is still being made, the line isn't blamed for it", () => 
   assert.deepEqual(kinds(socket), ["start"], "neither small sound nor none");
 });
 
-test("one gap in his voice doesn't end the sound", () => {
-  const { line } = call({ weak: true });
-  const first = last().opens();
-  first.hears({ type: "small" }, { type: "ready" }, { type: "agent", text: "A line." }, { type: "state", state: "speaking" }, small(400));
-  pass(15_000);
-  last().opens().hears({ type: "line", got: 1 }, small(200));
-  assert.ok(!kinds(last()).includes("no_sound"));
+test("two gaps in his voice don't end the sound, and one after the other does", () => {
+  call({ weak: true });
+  last().opens().hears({ type: "small" }, { type: "ready" }, { type: "agent", text: "A line." }, { type: "state", state: "speaking" }, small(400));
+  for (const gap of [1, 2, 3]) {
+    pass(8_000);
+    last().opens().hears({ type: "line", got: gap }, small(400));
+    pass(500, last());
+    assert.equal(kinds(last()).includes("no_sound"), gap === 3, `after ${gap}`);
+  }
 });
