@@ -47,11 +47,11 @@ late, loses packets or is thin:
 
 | The line | Before: holes in his voice | He says hello after | Now | He says hello after |
 | --- | --- | --- | --- | --- |
-| 50 ms there and back, 4 Mbit/s | none | 1.3, 1.4, 1.3 s | none | 0.7, 0.7, 0.7 s |
-| 300 ms, 2 % of the packets are lost | 61, 55, 43 (11.1, 7.7, 9.7 s in all) | 5.8, 4.6, 3.2 s | none, three times | 1.4, 1.1, 1.1 s |
-| The same, and nothing at all for up to 2.5 s at times | 48, 13, 46 (13.2, 1.9, 7.6 s) | 7.8, 3.2, 6.2 s | none, three times | 2.5, 2.1, 1.2 s |
-| 120 ms, 330 kbit/s | the page hung up before he was heard, three times | | none, twice | 2.0, 2.0 s |
-| 120 ms, 180 kbit/s | the page hung up before he was heard, three times | | none, twice | 1.4, 1.3 s |
+| 50 ms there and back, 4 Mbit/s | none | 1.3, 1.4, 1.3 s | none | 0.7, 0.8, 0.7 s |
+| 300 ms, 2 % of the packets are lost | 61, 55, 43 (11.1, 7.7, 9.7 s in all) | 5.8, 4.6, 3.2 s | none | 1.2, 1.1, 1.2 s |
+| The same, and nothing at all for up to 2.5 s at times | 48, 13, 46 (13.2, 1.9, 7.6 s) | 7.8, 3.2, 6.2 s | none | 1.4, 1.1, 1.1 s |
+| 120 ms, 330 kbit/s | the page hung up before he was heard, three times | | none | 1.9, 2.0, 1.9 s |
+| 120 ms, 180 kbit/s | the page hung up before he was heard, three times | | none | 1.4, 1.4, 1.4 s |
 
 Each is one call with four lines, 28 seconds of his voice, begun four seconds after the page had loaded. The first numbers in this table were taken
 without a microphone, because the test had opened the page under an address for which a browser gives none.
