@@ -489,13 +489,17 @@ async def test_hello_into_a_silence_doesnt_end_his_line(google, hears, words):  
     await caller.hang_up()
 
 
-async def test_a_long_answer_still_ends_with_his_question(google, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("ends", [
+    ["Who is calling, please?"],
+    ["Please confirm: send 0.8 ether, worth $2,000, to Ada on the Base network.", "The fee is $0.85, and it can't be called back.", "Shall I send it?"],  # The fee was left out.
+])
+async def test_a_long_answer_still_ends_with_all_he_asks(google, monkeypatch, ends):  # noqa: F811
     caller = Caller()
     await caller.turn()
-    many = [f"This is remark number {word}." for word in "one two three four five six seven".split()] + ["Who is calling, please?"]
-    monkeypatch.setattr(caller.session, "_checked", lambda text: (many, None))
-    await caller.session._speak_checked(" ".join(many))
-    assert caller.seen("agent")[-1]["text"] == " ".join([*many[:5], many[-1]])
+    remarks = [f"This is remark number {word}." for word in "one two three four five six seven".split()]
+    monkeypatch.setattr(caller.session, "_checked", lambda text: ([*remarks, *ends], None))
+    await caller.session._speak_checked(" ".join([*remarks, *ends]))
+    assert caller.seen("agent")[-1]["text"] == " ".join([*remarks[: 6 - len(ends)], *ends])
     await caller.hang_up()
 
 

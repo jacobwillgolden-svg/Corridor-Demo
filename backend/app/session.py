@@ -1050,8 +1050,9 @@ class CallSession:
             line = wrong[1] or FIXED_LINE
             await self._stopped(wrong[0], line, text)
             passed = [line]
-        if len(passed) > MOST_SENTENCES:
-            passed = [*passed[: MOST_SENTENCES - 1], passed[-1]]  # The last one is what he asks.
+        if len(passed) > MOST_SENTENCES:  # What he asks stays whole: the last sentence, or all of a read-back.
+            asks = next((at for at, line in enumerate(passed) if line.startswith("Please confirm")), len(passed) - 1)
+            passed = [*passed[: max(0, MOST_SENTENCES - len(passed) + asks)], *passed[asks:]]
         passed = passed or [FAIL_LINE]
         for line in [" ".join(passed)] if self.google_voice else passed:
             if self.muted:
