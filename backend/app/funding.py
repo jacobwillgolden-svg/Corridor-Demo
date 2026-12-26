@@ -25,6 +25,7 @@ NAMES_BANK = re.compile(
     r"\bach\b|\ba[ .-]c[ .-]h\b|\b(?:my|the|linked) (?:linked )?(?:bank|checking|savings)\b(?: account)?|\bbank (?:account|transfer|debit)\b|\bdirect debit\b",
     re.IGNORECASE,
 )
+NAMES_ANOTHER_SOURCE = re.compile(rf"{NAMES_BANK.pattern}|\b(?:my|the|a) (?:\w+ )?(?:card|visa|mastercard)\b|\bmy (?!dollar\b|own\b)\w+ account\b", re.IGNORECASE)  # Not the balance.
 _BANK = r"(?:(?:my |the |our )?(?:linked |own )?(?:bank|checking|savings)(?: account| transfer)?|(?:my |the )linked account)"
 _BALANCE = r"(?:my |the )?(?:dollar |usd )?balance"
 

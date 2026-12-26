@@ -854,10 +854,10 @@ class PolicyEngine:
         )
 
     def _which_pocket(self, quote: dict[str, Any]) -> str:
-        """Said when the bank pays, and when the balance does and the caller has named the bank: a choice heard wrongly mustn't stay unsaid."""
+        """Said when the bank pays, and when the balance does and the caller has named the bank or a card: a choice heard wrongly mustn't stay unsaid."""
         if quote.get("pay_from") == funding.BANK:
             return f"It comes from your bank by ACH, and takes about {funding.how_long(quote['eta_minutes'])}. "
-        named = any(funding.NAMES_BANK.search(turn) and not funding.ASKS_FROM_WHERE.search(turn) for turn in self.caller_turns[self.sent_at_turn :])
+        named = any(funding.NAMES_ANOTHER_SOURCE.search(turn) and not funding.ASKS_FROM_WHERE.search(turn) for turn in self.caller_turns[self.sent_at_turn :])
         return f"{funding.FROM_BALANCE} " if named and quote.get("kind", "") in ("", coins.BUY) else ""
 
     def _coin_destination_gate(self, supplied: str, person: dict[str, Any] | None = None) -> PolicyResult | None:

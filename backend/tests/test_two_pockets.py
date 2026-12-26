@@ -104,6 +104,8 @@ def test_who_has_named_the_bank_hears_which_pocket_pays():
     assert ours not in lines[-2] and len(moved) == 2  # What was said before the last transfer is about that one.
     assert _call("buy 100 dollars of bitcoin from my bank")[0][-1].endswith("It comes out of your dollar balance. Shall I swap it?")
     assert "dollar balance" not in _call("buy 100 dollars of bitcoin")[0][-1]
+    for other in ("with my credit card", "from my Acme account"):  # Nothing here can pay with those.
+        assert _call(f"{TO_ELENA} {other}")[0][-1].endswith(ours), other
 
 
 def test_the_bank_leaves_the_balance_alone():
