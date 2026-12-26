@@ -1376,7 +1376,8 @@ class Desk:
 
     def _arrives(self, value: float) -> bool:
         """What they receive, as he has read it out or without its cents: "27,772 rupees", of 27,772.20."""
-        return bool(self.quote) and value in (self.quote["receive_amount"], int(self.quote["receive_amount"]))  # "Make it 40 pounds", of 39.75, asks for more.
+        gets = float(self.quote["receive_amount"]) if self.quote else 0.0
+        return bool(self.quote) and (value in (gets, int(gets)) or value == round(gets) and not NEW_AMOUNT.search(self.said))  # "Make it 40 pounds", of 39.75, asks for more.
 
     def _means_another_amount(self, text: str, amount: float) -> bool:
         """Once he has an amount, a number changes it only when they say so. "What three ways?" and "so 302.50 altogether?" don't."""

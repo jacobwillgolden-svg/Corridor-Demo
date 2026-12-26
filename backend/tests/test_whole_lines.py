@@ -516,6 +516,17 @@ async def test_nor_does_it_leave_out_a_warning():
     await caller.hang_up()
 
 
+async def test_nor_the_answer_to_what_they_asked():
+    """With two warnings before the read-back there was no room for his answer, and he said nothing about it."""
+    caller = Caller(live=False)
+    await caller.turn()
+    await caller.says(ID)
+    await caller.says("Who are my contacts? And send 2000 dollars of ether to Ada in Panama")
+    said = " ".join(event["text"] for event in caller.seen("agent"))
+    assert "Your saved contacts are" in said and "Check the country" in said and "Check the zeros" in said and said.endswith("Shall I send it?"), said
+    await caller.hang_up()
+
+
 def test_two_pieces_of_sound_in_one_message():
     import base64
 

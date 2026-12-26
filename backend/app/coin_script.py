@@ -147,7 +147,8 @@ def _amounts(desk: Desk, text: str, asked: bool) -> coins.Said:
     if said.usd is None or asked:
         return said
     fee, total = (desk.quote["fee_usd"], round(desk.quote["amount_usd"] + desk.quote["fee_usd"], 2)) if desk.quote else (None, None)
-    the_fee = said.usd == fee and (fee < coins.LEAST_COIN_USD or re.search(r"\bfee\b", text, re.IGNORECASE))  # Of 2,000 dollars it's 10, and "10 dollars" is an amount.
+    small = fee is not None and fee < coins.LEAST_COIN_USD and (fee % 1 or coins.DOLLARS.search(text))  # Of 2,000 dollars it's 10, and "10 dollars" is an amount.
+    the_fee = said.usd == fee and (small or re.search(r"\bfee\b", text, re.IGNORECASE))
     the_total = said.usd == total and (total % 1 or re.search(r"\$|\b(?:dollars?|bucks|total|altogether|in all)\b", text, re.IGNORECASE))  # "Okay, 201." is an amount.
     if (the_fee or the_total) and not NEW_AMOUNT.search(text) or f"{said.usd:g}" in (desk.customer, desk.phone):
         said.usd = None  # "25 cents is fine." "So 251.25 altogether." "4412, as I said."

@@ -1092,7 +1092,7 @@ class CallSession:
             ready = next((item["result"] for item in reversed(self.state.tool_events) if item["name"] == "prepare_transfer"), {})
             while asks and passed[asks - 1] in f"{ready.get('heads_up')} {ready.get('readback')}":
                 asks -= 1
-            passed = [*passed[: max(0, MOST_SENTENCES - len(passed) + asks)], *passed[asks:]]
+            passed = [*passed[: max(1, MOST_SENTENCES - len(passed) + asks)], *passed[asks:]]
         passed = passed or [FAIL_LINE]
         for line in [" ".join(passed)] if self.google_voice else passed:
             if self.muted:

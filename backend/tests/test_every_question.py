@@ -194,12 +194,13 @@ def test_a_part_of_what_they_hold(line, reads):
 
 
 INDIA, TOM = "send 333 dollars to Priya Shah in India", "send 50 USDC to Tom Baker"  # He has read out 27,772.20 rupees, and a fee of $0.25.
+GERMANY = "send 230 dollars to Anna Schmidt in Germany"  # 197.80 euros.
 
 
 @pytest.mark.parametrize("asks, reply, sends", [
     (TO_MARIA, "yes, 101.20 in total", 100), (TO_MARIA, "so 101.20 altogether", 100), (TO_MARIA, "okay, $101.20", 100), (TO_MARIA, "make it 101.20", 101.2),
     (TO_MARIA, "I said 101.20 dollars", 101.2), ("send 100 dollars to Priya Shah in India", "I said 101 dollars", 101), ("send 100 dollars to Priya Shah in India", "so that's 101 altogether", 100),
-    (INDIA, "so she gets 27,772 rupees", 333), (INDIA, "yes, 27,772 rupees", 333), (INDIA, "she gets 27,772", 333),
+    (INDIA, "so she gets 27,772 rupees", 333), (INDIA, "yes, 27,772 rupees", 333), (INDIA, "she gets 27,772", 333), (GERMANY, "so she gets 198 euros", 230), (GERMANY, "yes, 198 euros", 230),
     (TOM, "so 50.25 altogether", 50), (TOM, "the fee is 25 cents, okay", 50), (TOM, "25 cents is fine", 50),
 ])
 def test_a_figure_he_has_read_out_changes_nothing(asks, reply, sends):
@@ -256,6 +257,7 @@ def test_another_amount_at_a_coin_deal(deal, now, reply):
 
 @pytest.mark.parametrize("deal, reply, now", [
     ("buy 2000 dollars of bitcoin", "let's try 10 dollars first", "swap $10 for"), ("buy 2000 dollars of bitcoin", "10 dollars", "swap $10 for"), ("buy 2000 dollars of bitcoin", "the 10 dollar fee is fine", "swap $2,000 for"),
+    ("sell 0.08 ether", "1", "swap 1 ether"), ("sell 0.08 ether", "1 dollar is fine", "swap 0.08 ether"),  # Its fee is $1.00.
     ("swap 250 USDC for ether", "that leaves me 1,250", "swap 250 USDC"), (TOM, "that leaves me 1,450", "send 50 USDC"), ("sell 0.5 ether", "so that's 0.5 of my 1.2 ether", "swap 0.5 ether"),
 ])
 def test_what_is_an_amount_and_what_a_remark(deal, reply, now):
@@ -266,7 +268,7 @@ def test_what_is_an_amount_and_what_a_remark(deal, reply, now):
 
 @pytest.mark.parametrize("asks, reply", [
     ("send 53 dollars to Priya Shah in the United Kingdom", "make it 40 pounds"), ("send 53 dollars to Priya Shah in the United Kingdom", "she needs to get 40 pounds"),  # He had read out 39.75.
-    (TOM, "Yes, but send 50 dollars, not USDC"), ("send 300 dollars of bitcoin to Maria Gonzalez", "Yes, but send 300 dollars, not bitcoin"), (TO_MARIA, "sorry, another name, send to Ana Ruiz"),
+    (GERMANY, "make it 198 euros"), (GERMANY, "she should get 198 euros"), (TOM, "Yes, but send 50 dollars, not USDC"), ("send 300 dollars of bitcoin to Maria Gonzalez", "Yes, but send 300 dollars, not bitcoin"), (TO_MARIA, "sorry, another name, send to Ana Ruiz"),
     ("send 50 USDT to one of my USDT contacts", "yes"),
 ])
 def test_after_a_change_the_old_one_isnt_sent(asks, reply):

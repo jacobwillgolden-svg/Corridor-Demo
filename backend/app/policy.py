@@ -1315,7 +1315,8 @@ class PolicyEngine:
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if not money and f"{value:g}" in ours:
                     continue  # "4412", once more. That's who they are, and no amount.
-                if (value not in dollars or not money and THEY_GET.search(turn)) and value in (gets, math.floor(gets), rate):
+                back = (gets, math.floor(gets), *(() if NEW_AMOUNT.search(turn) else (rate, round(gets))))  # "Make it 4,120 pesos" isn't the rate.
+                if (value not in dollars or not money and THEY_GET.search(turn)) and value in back:
                     continue  # "27,772 rupees", of the 27,772.20 that arrive.
                 if value >= 1 and not any(abs(value - item) <= 0.021 for item in known):
                     return True

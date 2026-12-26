@@ -147,6 +147,7 @@ def test_a_firm_no_is_a_no(line):
 @pytest.mark.parametrize("line, goes", [
     ("So that's 335.51 altogether.", True), ("So she gets 27,772 rupees.", True), ("83.40 rupees to the dollar, okay.", True),
     ("Okay, 300.", False), ("Make it 335.51.", False), ("She should get 27,000 rupees.", False), ("27,772 dollars.", False), ("Actually, only 27,772 rupees.", True),
+    ("Make it 83.40 rupees.", False), ("No, 83.40 rupees.", False),  # The rate's own figure, as an amount.
 ])
 def test_only_a_figure_he_has_read_out_may_come_before_the_yes(line, goes):
     policy = verified()
