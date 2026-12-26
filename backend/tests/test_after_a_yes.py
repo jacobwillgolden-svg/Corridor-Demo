@@ -137,9 +137,33 @@ async def test_a_no_that_he_has_no_room_for_takes_it_back_too(google, monkeypatc
     await caller.hang_up()
 
 
-async def test_what_was_said_before_the_sound_was_given_up_is_written_down(google, monkeypatch):  # noqa: F811
+async def test_a_no_right_behind_a_yes_when_the_line_had_stood_still(google):  # noqa: F811
+    """The connection didn't break. Nothing came through for a while, and then what was said in it, the yes first."""
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+    await asyncio.sleep(3.3)
+    await caller.transport.inbox.put({"type": "text", "text": "Yes, send it."})
+    await asyncio.sleep(0.7)
+    await caller.transport.inbox.put({"type": "text", "text": "No, wait."})
+    await asyncio.sleep(3)
+    assert not caller.session.state.transfers()
+    await caller.hang_up()
+
+
+async def test_a_yes_alone_after_that_counts_a_moment_later(google):  # noqa: F811
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+    await asyncio.sleep(3.3)
+    await caller.says("Yes, send it.")
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+async def test_what_was_said_before_the_sound_was_given_up_is_written_down(google, monkeypatch, noisy):  # noqa: F811
     """The line had just been found too weak for sound. His stand-in for a call without ears heard "Hello." in "Yes, send it."."""
-    monkeypatch.setattr("app.session.transcribe", lambda pcm, live: "Yes, send it." if live else "Hello.")
+    for ear in ("transcribe", "transcribe_again"):
+        monkeypatch.setattr(f"app.session.{ear}", lambda pcm, live: "Yes, send it." if live else "Hello.")
     caller = await _at_the_read_back()
     await _read_out_and_heard(caller)
 
@@ -147,7 +171,7 @@ async def test_what_was_said_before_the_sound_was_given_up_is_written_down(googl
         await asyncio.sleep(0.3)  # Somebody else listens first, and has nothing.
 
     monkeypatch.setattr(caller.session.ears, "words", words)
-    for message in (SCRAP, {"type": "speech_end"}, {"type": "no_sound"}):
+    for message in (SCRAP, {"type": "speech_end", "noisy": noisy}, {"type": "no_sound"}):
         await caller.transport.inbox.put(message)
     await _until(lambda: caller.session.state.transfers())
     assert caller.seen("you")[-1]["text"] == "Yes, send it."

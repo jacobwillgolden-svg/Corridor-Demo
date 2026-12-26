@@ -77,6 +77,7 @@ MESSAGES_AT_ONCE = 1000
 MESSAGES_A_SECOND = 100
 
 PLAYED_SECONDS = 30  # For the page to say that it has played all he said.
+STILL_SECONDS = 3.0  # The page says something every two seconds. After a longer silence, what was said in it comes all at once.
 
 # Said over him: the sounds of somebody listening, and a yes.
 _LISTENING = re.compile(r"\W*(?:(?:m+h+m+|m+|h+m+|uh[- ]?huh|ah|oh|right|i see|got it|ok|okay)\b\W*)+", re.IGNORECASE)
@@ -169,7 +170,7 @@ class CallSession:
         self.clock = clock
         self.call_seconds = CALL_SECONDS if call_seconds is None else call_seconds
         self.state = register_call(self.call_id, account or address)
-        self.state.talking = self._caller_is_talking
+        self.state.talking = lambda: self._more_is_coming() or self._caller_is_talking()
         self.policy = self.state.policy
         self.guard: Guard = self.state.guard
         self.history: list[dict[str, Any]] = []
@@ -224,6 +225,7 @@ class CallSession:
         self.lost = asyncio.Event()  # Its page went silent, and the caller is calling again.
         self.heard = 0  # Messages from the page. The number only has to change.
         self.heard_at = time.monotonic()
+        self.stood_still_until = -math.inf  # The line, without breaking.
         self.closing = False
         self.tasks: set[asyncio.Task] = set()
         self.trace: tracing.CallTrace | tracing.NoTrace = tracing.OFF
@@ -307,6 +309,10 @@ class CallSession:
         while not (more := self._caller_is_talking()) and time.monotonic() < until:
             await asyncio.sleep(0.05)
         return more
+
+    def _more_is_coming(self) -> bool:
+        """The line had stood still, and the last message came a moment ago. A "no" can be right behind a yes."""
+        return time.monotonic() < min(self.stood_still_until + 5.0, self.heard_at + 1.0)
 
     def _caller_is_talking(self) -> bool:
         """Another line is waiting for its turn, or enough sound has come in for a word."""
@@ -413,7 +419,9 @@ class CallSession:
             if message is None:
                 return "over"
             self.heard += 1
-            self.heard_at = time.monotonic()
+            silent, self.heard_at = time.monotonic() - self.heard_at, time.monotonic()
+            if silent > STILL_SECONDS:
+                self.stood_still_until = self.heard_at
             await asyncio.sleep(0)  # Messages that are here already are read without a pause, so the other calls get their turn.
             now = time.monotonic()
             room, last = min(MESSAGES_AT_ONCE, room + (now - last) * MESSAGES_A_SECOND) - 1, now
@@ -584,7 +592,7 @@ class CallSession:
             if not self._caller_is_talking():
                 self._ask_whether_yes(how.noisy)
             return
-        if text and how.noisy and (unsure := await self._unsure(text, pcm, other_ear)):
+        if text and how.noisy and (unsure := await self._unsure(text, pcm, other_ear, hears)):
             await self._ask_again(*unsure)
             return
         if self._says_what_to_do(text):
@@ -603,7 +611,7 @@ class CallSession:
         if not self.live and self.hears and not self.pcm_buf and (closed := talk_refused(self.address)):
             await self._stop_listening(closed)
 
-    async def _unsure(self, text: str, pcm: bytes, other_ear: Any) -> tuple[str, str] | None:
+    async def _unsure(self, text: str, pcm: bytes, other_ear: Any, hears: bool) -> tuple[str, str] | None:
         """In a loud room, what he asks instead of acting on a yes or a number that may be the music's, and why. After "yes, send it" there may
         be a "no, wait" by now. So the payment tool waits until that is written down, and that waits for this (`second_ear`)."""
         yes = self._sends_it(text) or self._says_what_to_do(text)
@@ -614,7 +622,7 @@ class CallSession:
         other = None
         async with self.second_ear:
             try:  # Another of Google's models hears the whole recording. What music makes up doesn't come out alike twice.
-                other = await asyncio.wait_for(asyncio.to_thread(other_ear, pcm, self.hears), timeout=SECOND_EAR_SECONDS)
+                other = await asyncio.wait_for(asyncio.to_thread(other_ear, pcm, hears), timeout=SECOND_EAR_SECONDS)
             except Exception as exc:
                 log.warning("no second ear: %s", type(exc).__name__)
             until = time.monotonic() + SETTLE_SECONDS

@@ -33,7 +33,7 @@ inBrowser("a gap in the line is told in a few words, and the call goes on by its
 for (const [where, parts, words] of [
   ["before there was anything to send", [0, 1], "Nothing was sent after that."],
   ["while a yes could be on its way", [0, 1, 2], "it may have been sent"],
-  ["right after he had sent it", [0, 1, 2, 3], "It was sent, and then the line dropped."],
+  ["after he had sent it", [0, 1, 2, 3], "Nothing was sent after that."],
 ] as const) {
   inBrowser(`a line that drops for good is honest about the money, ${where}`, async (open) => {
     const page = await open();
@@ -61,7 +61,9 @@ inBrowser("what was sent while the line was gone is told, when the news of it co
   await startCall(page);
   for (const n of [0, 1, 2]) await says(page, part(n));
   await typed(page, "Yes, send it.");
-  await says(page, [...part(3).filter(({ type }) => type === "tool"), { type: "ended", why: "line" }]);
+  await says(page, part(3).filter(({ type }) => type === "tool"));
+  await pause(1500); // He hasn't said it yet, however long that takes on a weak line.
+  await says(page, [{ type: "ended", why: "line" }]);
   await over(page);
   await reads(page, "It was sent, and then the line dropped.");
   await moved(page, "Yes, simulated");
@@ -126,6 +128,12 @@ inBrowser("a microphone that has stopped can still be turned on again after a ga
   await desk(page, (desk) => (desk.network = true));
   await reads(page, "Your microphone stopped.");
   assert.ok(await page.evaluate(() => !!document.querySelector(".notice button")), "with its button");
+  await says(page, [{ type: "agent", text: "Please confirm." }, { type: "state", state: "speaking" }]);
+  await desk(page, (desk) => desk.speaks(2));
+  await typed(page, "Yes, send it.");
+  await reads(page, "He'll take your yes when he has read it all out.");
+  await says(page, [{ type: "turn" }]);
+  await reads(page, "Your microphone stopped.");
 });
 
 inBrowser("a line too weak for sound says so, and typing goes on", async (open) => {

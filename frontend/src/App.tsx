@@ -187,7 +187,7 @@ export default function App() {
   const opened = useRef(false); // He knew whose account it is.
   const aYesSends = useRef(false); // It is read back, and he hasn't sent it as far as the page knows.
   const unanswered = useRef(false); // They have said something since he spoke.
-  const sentAt = useRef(-Infinity); // When the page heard of it.
+  const notSaid = useRef(false); // It was sent, and he hasn't finished saying so.
   const [maybeMoved, setMaybeMoved] = useState(false); // The call ended with a yes on its way.
   const micStopped = useRef(false);
   const [closedAt, setClosedAt] = useState(0); // When he stopped knowing. What was decided before stays in the record, and off the call screen.
@@ -300,7 +300,7 @@ export default function App() {
     setStage("idle");
     setStep(0);
     setKnown(false);
-    opened.current = aYesSends.current = unanswered.current = false;
+    opened.current = aYesSends.current = unanswered.current = notSaid.current = micStopped.current = false;
     setMaybeMoved(false);
     setClosedAt(0);
     setCallState("idle");
@@ -312,6 +312,9 @@ export default function App() {
     heroRef.current?.mood("waiting");
     heroRef.current?.voice(0);
   }
+
+  /** A notice that stands for a while. After it the button that turns a stopped microphone on is back. */
+  const passes = (one: Notice, on: boolean) => setNotice((now) => (on ? one : now !== one ? now : micStopped.current ? MIC_STOPPED : null));
 
   /** The second half of a double tap. It lands on what has taken the button's place: "End call" where "Start a call" was. */
   const tappedTwice = () => performance.now() - turned.current < DOUBLE_TAP_MS;
@@ -344,12 +347,12 @@ export default function App() {
             setNotice({ text: "A script is answering now. You can read the replies here.", next: "Type your lines, or tap one. The rules are the same." });
           },
           noVoice: (back) => setNotice((now) => (now?.micAgain ? now : noVoiceNotice(back))),
-          heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
+          heldBack: (on) => passes(HELD_BACK, on),
           lost: (noisy) => setNotice(lostNotice(noisy)),
           record: setHisVoice,
           kept: (on) => {
             unanswered.current = !on; // It hasn't gone out as long as it waits here.
-            setNotice((now) => (on ? KEPT : now === KEPT ? null : now));
+            passes(KEPT, on);
           },
           you: (text) => {
             setOffered(false);
@@ -382,6 +385,7 @@ export default function App() {
           },
           turn: () => {
             freshTurn.current = true;
+            notSaid.current = false;
           },
           stage: (next) => {
             setStage(next);
@@ -409,7 +413,7 @@ export default function App() {
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
             const sends = name === "confirm_transfer" && result.allowed && !result.idempotent; // Not one that was sent before, and is named again.
-            if (sends) sentAt.current = performance.now();
+            if (sends) notSaid.current = true;
             if (sends || (name === "prepare_transfer" && result.allowed)) aYesSends.current = !sends;
             if (name === "get_quote" && result.allowed) {
               if (!window.matchMedia("(pointer: fine)").matches) {
@@ -446,7 +450,7 @@ export default function App() {
             setDecisions((prev) => [...prev, { ...decisionFromStop(text, why), at }]);
           },
           denied: (text) => setNotice({ text, next: "" }),
-          line: (state) => setNotice((now) => (state === "away" ? AWAY : now !== AWAY ? now : micStopped.current ? MIC_STOPPED : null)),
+          line: (state) => passes(AWAY, state === "away"),
           mic: (next) => {
             setMicOn(next === "on");
             setMicAsked(next === "asking");
@@ -474,7 +478,7 @@ export default function App() {
             setMicOn(false);
             const maybe = !aYesSends.current ? null : why === "line" ? NOT_ANSWERED : why === "over" && unanswered.current ? HUNG_UP_FIRST : null;
             setMaybeMoved(!!maybe);
-            const justSent = why === "line" && performance.now() - sentAt.current < 1000;
+            const justSent = why === "line" && notSaid.current;
             if (why !== "denied") setNotice(maybe ?? (justSent ? JUST_SENT : CUT_OFF[why]) ?? null);
             void askHours().then(knowHours);
             heroRef.current?.mood("waiting");
