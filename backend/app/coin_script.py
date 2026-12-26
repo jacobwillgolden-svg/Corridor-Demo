@@ -71,9 +71,7 @@ def hear(desk: Desk, text: str) -> None:
         return
     asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
     asked_amount = asked_amount or desk.last_line.endswith(funding.SET_THAT_UP)  # "Or a smaller amount", he had said.
-    said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
-    if desk.quote and not asked_amount and said.usd == desk.quote["fee_usd"] and not NEW_AMOUNT.search(text):
-        said.usd = None  # "25 cents is fine."
+    said = _amounts(desk, text, asked_amount)
     if desk.quote and desk.says_yes() or desk.coin_on and (not asked_amount and _says_it_back(desk, said, text) or _more_or_less(desk, text)):
         return
     if desk.coin_on and not desk.prepared and hearing.ANOTHER_AMOUNT.search(text) and "?" not in text and said.amount is None and said.usd is None:
@@ -139,6 +137,18 @@ def hear(desk: Desk, text: str) -> None:
             desk.action = SEND  # "Maria, fifty USDC." "Two bitcoin to Maria."
 
 
+def _amounts(desk: Desk, text: str, asked: bool) -> coins.Said:
+    """What the line says about the coins. Once he has read a deal out, a short line with a number in it is another amount: "Okay, 200." """
+    said = coins.read(text, at_work=bool(desk.action), bare=asked)
+    if desk.prepared and not asked and said.usd is None and said.amount is None and not said.share and "?" not in text and len(text.split()) < 6:
+        alone = coins.read(text, at_work=True, bare=True)
+        said = alone if (alone.usd or 0) >= coins.LEAST_COIN_USD else said
+    told = (desk.quote["fee_usd"], round(desk.quote["amount_usd"] + desk.quote["fee_usd"], 2)) if desk.quote else ()
+    if said.usd is not None and not asked and (said.usd in told and not NEW_AMOUNT.search(text) or f"{said.usd:g}" in (desk.customer, desk.phone)):
+        said.usd = None  # "25 cents is fine." "So 251.25 altogether." "4412, as I said."
+    return said
+
+
 def _says_it_back(desk: Desk, said: coins.Said, text: str) -> bool:
     """"So 995 dollars?" "1,000 less the fee." "You take five off?" That's the sale he has read out, and no other amount to sell."""
     quote = desk.quote
@@ -187,7 +197,13 @@ def _still_swapping(desk: Desk, text: str) -> bool:
         desk.from_amount = coins.rounded(desk.from_coin, desk.from_amount * times) if desk.from_amount else None
         desk.coin_amount = coins.rounded(desk.coin, desk.coin_amount * times) if desk.coin_amount else None
         return True
-    said = coins.read(text, at_work=True, bare=desk.asked == ASK_HOW_MUCH or desk.declined)
+    if desk.quote and (by := hearing.by_how_much(" ".join(coins.COIN.sub(" ", text).split()))):  # "Add 50", to 250 USDC for ether.
+        in_coins = not coins.DOLLARS.search(text) and (desk.from_coin in coins.DOLLAR_COINS or abs(by) < 1)
+        if (changed := desk.quote["from_amount" if in_coins else "amount_usd"] + by) > 0:
+            desk.amount, desk.from_amount = (None, coins.rounded(desk.from_coin, changed)) if in_coins else (round(changed, 2), None)
+            desk.coin_amount, desk.share = None, 0.0
+        return True
+    said = _amounts(desk, text, desk.asked == ASK_HOW_MUCH or desk.declined)
     if "?" in text and not (said.coins or said.two_coins or said.amount or said.usd or said.share):
         return True  # "Which countries do you send to?"
     if said.two_coins or said.action not in ("", SWAP) and (said.coins or said.action == SEND) or not set(said.coins) <= {desk.from_coin, desk.coin}:

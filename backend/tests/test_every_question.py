@@ -232,6 +232,31 @@ def test_how_much_will_i_have_left():
     assert last(ID, TO_MARIA, "how much will I pay?").startswith("With the fee that's $101.20 in total.")
 
 
+@pytest.mark.parametrize("deal, now", [
+    ("send 250 USDC to Maria Gonzalez", "send 200 USDC"), ("buy 250 dollars of ether", "swap $200 for 0.08 ether"), ("sell 250 dollars of ether", "swap 0.08 ether for $200"), ("swap 250 USDC for ether", "swap 200 USDC for 0.08 ether"),
+])
+@pytest.mark.parametrize("reply", ["Lower it to 200.", "200, please.", "Okay, 200.", "Let's go with 200.", "200 will do."])
+def test_another_amount_at_a_coin_deal(deal, now, reply):
+    """He read out the old one again, and after that no yes counted. Only "make it 200" worked. For dollars all of these did."""
+    said, sent = _call(ID, deal, reply, "yes")
+    assert now in said[2] and len(sent) == 1, said
+
+
+@pytest.mark.parametrize("deal, reply, now", [
+    ("swap 250 USDC for ether", "add 50", "swap 300 USDC for 0.12 ether"), ("swap 250 USDC for ether", "50 less", "swap 200 USDC for 0.08 ether"), ("swap 0.02 bitcoin for ether", "add 0.01", "swap 0.03 bitcoin for 1.2 ether"),
+    ("swap 0.02 bitcoin for ether", "add 500 dollars", "swap 0.025 bitcoin for 1 ether"),
+])
+def test_more_or_less_of_a_swap(deal, reply, now):
+    said, sent = _call(ID, deal, reply, "yes")
+    assert now in said[2] and len(sent) == 1, said
+
+
+@pytest.mark.parametrize("reply", ["4412, as I said.", "It's for the 2 of us.", "Thank you, 250."])
+def test_and_what_is_none(reply):
+    said, sent = _call(ID, "send 250 USDC to Maria Gonzalez", reply, "yes")
+    assert "send 250 USDC" in said[2] and [payment[1] for payment in sent] == [250], said
+
+
 def test_what_came_in_once_it_is_sold():
     assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
 
