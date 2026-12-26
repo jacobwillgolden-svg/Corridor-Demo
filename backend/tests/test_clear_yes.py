@@ -160,7 +160,13 @@ def test_only_a_figure_he_has_read_out_may_come_before_the_yes(line, goes):
     assert policy.confirm_transfer(prepared.data["transfer_id"]).allowed is goes
 
 
-@pytest.mark.parametrize("line", ["Raise it by 100 percent.", "Add 100 percent.", "Another amount please, send 400 dollars.", "Another country, send it to Panama."])
+def test_a_wrong_fee_makes_it_no_yes():
+    """Of 5 dollars, with a fee of $0.44."""
+    assert not clear_yes("Yes, with the 5 dollar fee.", 5, 0.44, "Maria Gonzalez", "Panama")
+    assert clear_yes("Yes, with the 0.44 fee.", 5, 0.44, "Maria Gonzalez", "Panama") and clear_yes("Yes, 5 dollars.", 5, 0.44, "Maria Gonzalez", "Panama")
+
+
+@pytest.mark.parametrize("line", ["Raise it by 100 percent.", "Add 100 percent.", "I can only do 250.", "I only have 250 left make it 250", "Change it to 50 percent.", "50 percent.", "Another amount please, send 400 dollars.", "Another country, send it to Panama."])
 def test_no_yes_to_the_old_one_after_these(line):
     """If the model overlooks what they said and reads the old one out again."""
     policy = verified()

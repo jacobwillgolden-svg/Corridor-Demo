@@ -25,7 +25,7 @@ NAMES_BANK = re.compile(
     r"\bach\b|\ba[ .-]c[ .-]h\b|\b(?:my|the|our|linked) (?:\w+ )?(?:bank|checking|savings)\b(?: account)?|\bbank (?:account|transfer|debit)\b|\bdirect debit\b",
     re.IGNORECASE,
 )
-NAMES_ANOTHER_SOURCE = re.compile(rf"{NAMES_BANK.pattern}|\b(?:my|the|a) (?:\w+ )?(?:card|visa|mastercard)\b|\bmy (?!dollar\b|own\b)\w+ account\b", re.IGNORECASE)  # Not the balance.
+NAMES_ANOTHER_SOURCE = re.compile(rf"{NAMES_BANK.pattern}|\b(?:my|the|a|by|with|on|from) (?:\w+ )?(?:card|visa|mastercard)\b|\b(?:from|via|through|by) bank\b|\bmy (?!dollar\b|own\b)\w+ account\b", re.IGNORECASE)  # Not the balance.
 _BANK = (  # "My business checking account", but not "my bank statement".
     r"(?:(?:(?:my |the |our |linked )(?:(?!balance)\w+ )?|own )?(?:bank|checking|savings)(?: account| transfer)?(?! (?:statement|cards?|details?|number|balance|manager|app)\b)|(?:my |the )(?:linked account|account (?:at|with) (?:my |the )bank))"
 )
@@ -48,7 +48,8 @@ PAYS_BY_BANK = _as_chosen(
     _BANK, "|(?:want|like|do)(?! bank transfer)", r"|(?<!no )\b(?:ach|a[ .-]c[ .-]h|direct debit|bank (?:debit|draft))\b|"
     rf"^\W*(?:(?:no(?! bank)|yes|yeah|ok|okay|um|uh|so|actually|please|nope|nah)\W+)*(?!bank transfer){_BANK}(?:,? please)?\W*$"
 )
-NAMES_BALANCE = _as_chosen(_BALANCE, more=rf"|^\W*(?:no|nope|nah|actually|sorry|wait)\W+{_BALANCE}(?:,? please)?\W*$")  # "I'd like my balance" asks what's in it.
+NAMES_BALANCE = _as_chosen(_BALANCE)  # "I'd like my balance" asks what's in it.
+ONLY_MY_BALANCE = re.compile(rf"\W*(?:no|nope|nah|actually|sorry|wait)\W+{_BALANCE}(?:,? please)?\W*", re.IGNORECASE)  # So does this, unless the bank is to pay.
 # "Is that coming out of my checking account?" asks where it comes from, and chooses nothing.
 ASKS_FROM_WHERE = re.compile(
     r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|"
@@ -71,7 +72,7 @@ _ASKS = re.compile(
 # What goes in front of the verb tells an order from a question: "Send it from my bank to Juan, who lives in Colombia" and "If I send it from my bank".
 _ORDER = re.compile(
     r"(?<!\bi )(?<!\bwe )\b(?:send|use|take|pull|charge|debit|draw|pay|wire|do it|(?<!bank )(?<!\ba )(?<!the )(?<!this )(?<!my )transfer)\b|"
-    r"\b(?:(?:should|has to|must|needs to|(?:want|like|need) (?:it|that|this|the money) to|make it|let it) (?:come|go)|(?<!n't )get it|put it through)\b", re.IGNORECASE
+    r"\b(?:(?:should|has to|must|needs to|(?:want|like|need) (?:it|that|this|the money) to|make it|let it) (?:come|go)|put it through)\b", re.IGNORECASE
 )
 _ASKED = re.compile(
     r"\b(?:if|when\w*|what\w*|how|why|where|which|who|once|after|before|suppose|say|imagine|assuming|thought|can \w+ still|(?:can|could) (?:it|this|that)|do(?! it)|(?:does|did|is|are|am|was|(?<!\bi )(?<!\bwe )will)(?:n't)?|(?:should|must) (?:i|we|you|it|the|my)|"
@@ -102,7 +103,7 @@ def _clause(sentence: str, at: int) -> int:
 
 def _only_asked(sentence: str, at: int) -> bool:
     """Whether the sentence asks about the way to pay named there, and doesn't choose it."""
-    verbs = [verb for verb in _ORDER.finditer(sentence) if verb.start() <= at]
+    verbs = [verb for verb in _ORDER.finditer(sentence) if verb.start() <= at and not ("?" in sentence and re.search(r"(?:come|go|through)$", verb[0], re.IGNORECASE))]
     if not verbs:
         return _only_asks(sentence)
     start = _clause(sentence, verbs[-1].start())

@@ -471,7 +471,7 @@ _A_ROUND_SUM = re.compile(  # "Actually 2500." They've given him no digits yet t
     r"\W*\d+00,? (?:actually|instead|rather|sorry)\W*", re.IGNORECASE
 )
 _ODD_AMOUNT = re.compile(  # 250,50 and 1e3 and 2 50 and 250.999: he asks, he doesn't guess.
-    r"(?:(?<![\d.,])\d[\d,]*|\bdollars and) (?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?: \w+)?|\w+teen)(?=\W*(?:$|\b(?:to|for|dollars?)\b))|(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}", re.IGNORECASE
+    r"(?:(?<!\bat )(?<!\bby )(?<!\buntil )(?<!\btill )(?<!\bbefore )(?<!\bafter )(?<![\d.,])\d[\d,]*|\bdollars and) (?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?: \w+)?|\w+teen)(?=\W*(?:$|\b(?:to|for|dollars?)\b))|(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}", re.IGNORECASE
 )
 _MENDED = re.compile(
     r"\b(?:no|wait|sorry|actually|i mean|i meant)\b.*?\b(?:to|for|name is|name's|it's|mean|meant|make it|no|wait|sorry|actually)[\s,]+(?=[a-z])"
@@ -866,7 +866,7 @@ class Desk:
     not_heard: bool = False  # They said yes before they had heard all of the read-back.
     quoted: bool = False  # They have heard this quote.
     before: tuple[float | None, str, str] = (None, "", "")  # What was sent last, for "the same for Juan Perez".
-    went: tuple[tuple[float | None, str, str], ...] = ()  # All that was sent on this call.
+    went: tuple[tuple, ...] = ()  # All that was sent and swapped on this call.
     takes: Any = None  # The minutes it takes to arrive.
     somebody_else: bool = False
     name: str = ""
@@ -949,6 +949,10 @@ class Desk:
     def _asked_for(self) -> tuple[Any, ...]:
         return (self.amount, self.country, self.name, self.action, self.coin, self.coin_amount, self.from_coin, self.from_amount, self.share, self.to_send)
 
+    def _not_the_bank(self, text: str) -> bool:
+        """"No, my balance.", of a transfer that the bank is to pay."""
+        return self.pay_from == funding.BANK and bool(funding.ONLY_MY_BALANCE.fullmatch(text))
+
     def _about_coins(self, text: str) -> str:
         """"work": something to do with coins. "question": something to answer. Nothing: it's about something else."""
         if _REAL.search(text) and not extract_numbers(text):
@@ -957,7 +961,7 @@ class Desk:
             return "dollars"
         offered = coin_script.COINS_DO in self.last_line and len(text.split()) < 5
         talk = coins.talk(coins.without_the_refused(text)) or offered and bool(re.search(r"\b(?:yes|yeah|sure|ok|okay|please|send|buy|sell)\b", text, re.IGNORECASE))
-        if not (talk or self.coin_on) and (funding.NAMES_BALANCE.search(text) or funding.chosen(text) or _ALL_OF_IT.search(text) and where.asks_to_send(text)) and "?" not in text:
+        if not (talk or self.coin_on) and (self._not_the_bank(text) or funding.NAMES_BALANCE.search(text) or funding.chosen(text) or _ALL_OF_IT.search(text) and where.asks_to_send(text)) and "?" not in text:
             return ""  # "Use my balance" says what to pay with, and "send half of my balance" how much.
         advice = bool(coins.ADVICE.search(text) and (talk or coins.which(self.last_line)))
         asks = advice or bool(coins.PHRASE.search(text) or coins.BALANCE.search(text) or coins.CONTACTS.search(text))
@@ -1194,7 +1198,7 @@ class Desk:
             first = where.first_transfer(rest) or (rest[: another.start()] if not extract_numbers(rest) and (another := re.search(r"\W+(?:and|then)\b", rest, re.IGNORECASE)) else "")
             rest = _AND_SOMEBODY.sub(" ", rest) if only_names else first
             self.heard = where.read(rest, self.last_line, True)
-        if way := funding.chosen(rest):
+        if way := funding.BALANCE if self._not_the_bank(rest) else funding.chosen(rest):
             self.pay_from = funding.BANK if way == funding.BANK else ""
         before = (self.name, self.country)
         self._where(rest)
@@ -1749,7 +1753,8 @@ class Desk:
         elif name == "confirm_transfer" and allowed:
             if not self.coin_on:
                 self.before = (self.amount, self.country, self.name)
-                self.went += () if result.get("idempotent") else (self.before,)
+            if not result.get("idempotent"):
+                self.went += ((self.action, self.coin, self.coin_amount, *self.before) if self.coin_on else self.before,)
             self.takes, self.swapped, self.paid = result.get("eta_minutes"), result.get("kind") in coins.SWAPS, result
             self.coin_before = (self.action, self.coin, result.get("coin_amount"), self.name) if self.coin_on else ()
             self._clear()
@@ -2103,15 +2108,16 @@ _THERE_YET = re.compile(
 def _it_is_sent(desk: Desk) -> str:
     """What went out on this call, when they ask: "Did it go through?", "Who did you send it to?"."""
     amount, country, name = desk.before
-    if desk.swapped:
-        return f"Yes, it's done, and you got {coins.dollars(desk.paid['receive_amount'])}." if desk.paid.get("kind") == coins.SELL else "Yes, it's done."
-    if not amount:
-        return "Yes, it's sent."
-    if _THERE_YET.search(desk.said) and desk.takes:
-        return f"Not yet. It should arrive in about {funding.how_long(desk.takes)}."
     once = ""
     if re.search(r"\b(?:twice|two times|double|again|one more)\b", desk.said, re.IGNORECASE):
-        once = {1: ", and only once", 2: ", twice"}.get(times := max(1, desk.went.count(desk.before)), f", {times} times")
+        once = {1: ", and only once", 2: ", twice"}.get(times := max(1, desk.went.count(desk.went[-1] if desk.went else ())), f", {times} times")
+    if desk.swapped:
+        got = f", and you got {coins.dollars(desk.paid['receive_amount'])}" if desk.paid.get("kind") == coins.SELL else ""
+        return f"Yes, it's done{once or got}."
+    if not amount or desk.paid.get("coin"):
+        return f"Yes, it's sent{once}."
+    if _THERE_YET.search(desk.said) and desk.takes:
+        return f"Not yet. It should arrive in about {funding.how_long(desk.takes)}."
     fee = desk.paid.get("fee_usd")
     total = f" With the fee, that was {coins.dollars(float(amount) + float(fee))} in total." if fee is not None and re.search(r"\b(?:total|altogether|all together|all in|how much|cost)\b", desk.said, re.IGNORECASE) else ""
     soon = f" It should arrive in about {funding.how_long(desk.takes)}." if desk.takes and not total else ""
@@ -2259,7 +2265,7 @@ def _of_this_transfer(desk: Desk) -> str:
         return FROM_BANK if desk.pay_from == funding.BANK else funding.FROM_BALANCE
     if desk.action in coins.SWAPS and _WHAT_I_GET.search(text):
         return _quote_line(desk.quote)
-    if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text) and not re.search(r"\brate\b", text, re.IGNORECASE):
+    if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text) and not re.search(r"\b(?:what|which|where)\b(?![^.?!]*\btotal\b)[^.?!]*\brate\b", text, re.IGNORECASE):
         if not re.search(r"\bhave left\b|\bleft over\b|\bhow much (?:will|do) i have\b(?! to\b)", text, re.IGNORECASE) or desk.hush or not desk.balances:
             return _in_total(desk)
         pays = desk.quote.get("from_coin") or (desk.quote["coin"] if desk.action == coins.SEND else "USD")  # "How much will I have left?"
@@ -2670,7 +2676,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return _about_the_past(desk)
     if desk.refuses and not waiting:
         if desk.sent and not desk.quote:
-            this_one = re.search(r"\b(?:send|do|make) (?:it|that|this)\b(?! (?:again|twice|once more|to any))", text, re.IGNORECASE)
+            begun = desk.was_at_work or desk.asked in OPEN_QUESTIONS  # "Send 90 dollars to Priya." "Which country?" "No, don't send it."
+            this_one = not begun and re.search(r"\b(?:send|do|make) (?:it|that|this)\b(?! (?:again|twice|once more|to any|(?:a second|another|one more) time))", text, re.IGNORECASE)
             return say(SWAPPED_ALREADY if desk.swapped else SENT_ALREADY) if this_one else say(NOTHING_MORE_GOES, ANYTHING_ELSE)
         return say(NOTHING_GOES, ANYTHING_ELSE) if desk.verified else _who_first(desk, NOTHING_GOES)
     if desk.found and f"Payment {desk.found.get('payment_id')} is" in desk.last_line and _UNDO.search(text):
@@ -2784,7 +2791,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if _SURE.search(text) and not waiting:
         asked = re.findall(r"[^.?!]+\?$", desk.last_line)
         return say(I_AM_SURE, asked[0].strip() if asked else _then(desk, WHAT_NEXT))
-    if desk.sent and not desk.at_work and yes and re.search(r"\b(?:one more time|again)\b", text, re.IGNORECASE):
+    if re.match(r"The transfer is sent|The swap is done", desk.last_line) and re.match(r"\W*(?:yes|yeah|yep|ok|okay|sure)\b(?: please)?\W+one more time\b", text, re.IGNORECASE):
         return say(_it_is_sent(desk), ANYTHING_ELSE)  # "Yes, one more time": "The transfer is sent" would sound as if a second one had gone out.
     if _AGAIN.search(text) and (waiting or not _WANTS.search(text)):
         return _prepare(desk) if waiting else say(_OPENING.sub("", desk.last_line) or desk.last_line or WHAT_NEXT)

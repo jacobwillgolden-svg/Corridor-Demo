@@ -90,13 +90,22 @@ def test_which_way_to_pay_a_line_chooses(line, way):
     ("Send 300 dollars from my business checking account to Juan Perez.", funding.BANK), ("I will pay from my bank.", funding.BANK), ("How about my bank?", funding.BANK), ("Will you take it from my bank, please?", funding.BANK),
     ("Use the money in my checking account.", funding.BANK), ("Make sure it comes from my bank.", funding.BANK), ("Make sure it doesn't come from my balance.", funding.BANK), ("Make sure it comes from my balance.", funding.BALANCE),
     ("The money should come from my bank.", funding.BANK), ("I need it to come from my bank.", funding.BANK), ("Get it from my bank.", funding.BANK),
-    ("From my account balance, please.", funding.BALANCE), ("No, my balance.", funding.BALANCE), ("My balance?", ""), ("It comes from my bank, is that right?", ""),
+    ("From my account balance, please.", funding.BALANCE), ("No, my balance.", ""), ("My balance?", ""), ("It comes from my bank, is that right?", ""),
     ("No bank, please.", ""), ("My bank is fine with it.", ""), ("I called my bank again.", ""), ("I want my bank statement.", ""), ("I'd like my balance first.", ""), ("What's my balance again.", ""),
+    ("Can she get it from the bank?", ""), ("So my mother can get it from the bank?", ""), ("It must go through my bank first, right?", ""), ("Can you get it from my bank?", funding.BANK),
     ("How do I pay from my bank?", ""), ("Can you explain how you take money from my bank?", ""), ("You take it from my balance, right?", ""), ("Do I have to use my balance?", ""),
 ])
 def test_an_order_is_an_order_whatever_else_the_line_says(line, way):
     """"Who lives in Colombia" made a question of the whole line, and the balance paid."""
     assert funding.chosen(line) == way
+
+
+def test_no_my_balance():
+    """Of a transfer from the bank that chooses the other way to pay. Of one from the balance it asks what's in it."""
+    lines, moved = _call(f"{TO_ELENA} from my bank", "No, my balance.", "yes")
+    assert lines[-2].endswith("It comes out of your dollar balance. Shall I send it?") and moved == [("dollars", 300, "", "Elena Torres")]
+    lines, moved = _call(TO_ELENA, "No, my balance.", "yes")
+    assert lines[-2].startswith("You have $3,000") and moved == [("dollars", 300, "", "Elena Torres")]
 
 
 def test_who_asks_for_their_balance_hears_it():
@@ -114,7 +123,7 @@ def test_who_has_named_the_bank_hears_which_pocket_pays():
     assert ours not in lines[-2] and len(moved) == 2  # What was said before the last transfer is about that one.
     assert _call("buy 100 dollars of bitcoin from my bank")[0][-1].endswith("It comes out of your dollar balance. Shall I swap it?")
     assert "dollar balance" not in _call("buy 100 dollars of bitcoin")[0][-1]
-    for other in ("with my credit card", "from my Acme account"):  # Nothing here can pay with those.
+    for other in ("with my credit card", "from my Acme account", "by card"):  # Nothing here can pay with those.
         assert _call(f"{TO_ELENA} {other}")[0][-1].endswith(ours), other
 
 

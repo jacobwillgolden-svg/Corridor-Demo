@@ -109,6 +109,7 @@ NEW_AMOUNT = re.compile(  # "Make it 252.33." Without one of these it is the tot
     r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|wrong|should|said|meant|rather|only|just|let's|let me|first|try|start|take|want|like|needs?|"
     r"(?:how|what) about|round|amount)\b|\bsend (?:(?:her|him|them) )?\$?\d|(?<!\bfee )\bit's \$?\d", re.IGNORECASE
 )
+_MAKES_IT = re.compile(r"\b(?:make|change|switch|instead|send|should|actually|rather|needs?)\b|^\W*no\b(?! problem)", re.IGNORECASE)  # "It's only 83.40 rupees" is the rate, "Make it 83.40 rupees" isn't.
 THEY_GET = re.compile(r"\b(?:she|he|they) (?:should |must |will |has to |have to |needs? to )?(?:gets?|receives?|end up with)\b", re.IGNORECASE)
 _SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make it 248" is another amount.
     r"\W*(?:(?:so|yes|yeah|ok|okay|right|good|great|i see|that's|i get|about|dollars|bucks|and change|then|altogether|in total|\d[\d,]*(?:\.\d+)?)\b\W*)+", re.IGNORECASE
@@ -1315,7 +1316,7 @@ class PolicyEngine:
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if not money and f"{value:g}" in ours:
                     continue  # "4412", once more. That's who they are, and no amount.
-                back = (gets, math.floor(gets), *(() if NEW_AMOUNT.search(turn) else (rate, round(gets))))  # "Make it 4,120 pesos" isn't the rate.
+                back = (gets, math.floor(gets), *(() if NEW_AMOUNT.search(turn) else (round(gets),)), *(() if _MAKES_IT.search(turn) else (rate,)))
                 if (value not in dollars or not money and THEY_GET.search(turn)) and value in back:
                     continue  # "27,772 rupees", of the 27,772.20 that arrive.
                 if value >= 1 and not any(abs(value - item) <= 0.021 for item in known):
@@ -1387,6 +1388,8 @@ def clear_yes(turn: str, amount_usd: float, fee_usd: float, recipient: str, coun
             return False
         if is_fee and not is_amount and "fee" not in tokens:
             return False  # "Yes, send 2.40."
+        if not is_fee and re.match(r"(?:dollars? |usd )?fee\b", " ".join(tokens[index + width :])):
+            return False  # "Yes, with the 5 dollar fee", of 5 dollars. The fee is another.
         named = True
         index += width
     # "Send 250 to Panama" again is what people say when they think they weren't heard. It isn't a yes.

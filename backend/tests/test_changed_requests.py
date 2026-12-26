@@ -53,6 +53,9 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "yes", "I don't want to send it"), SENT_ALREADY),
     ((PANAMA, "yes", "No, don't send anything else."), NOTHING_MORE_GOES),
     ((PANAMA, "yes", "Don't send it again"), NOTHING_MORE_GOES),
+    ((PANAMA, "yes", "Don't send it a second time"), NOTHING_MORE_GOES),
+    ((PANAMA, "yes", "Send 90 dollars to Priya Shah.", "No, don't send it."), NOTHING_MORE_GOES),  # He had asked for the country.
+    (("Buy 100 dollars of bitcoin", "yes", "Send money to Priya Shah.", "I don't want to send it."), NOTHING_MORE_GOES),
     (("Buy 100 dollars of bitcoin", "yes", "No, don't send anything."), NOTHING_MORE_GOES),
     # Something else was sent, and this one still waits for a yes.
     ((PANAMA, "yes", "Buy 100 dollars of bitcoin", "Make it 300 dollars."), "swap $300 for 0.003 bitcoin"),
@@ -62,7 +65,12 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "yes", "Yes, one more time please."), "Yes, it's sent, and only once: 50 dollars to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", PANAMA, "yes", "Did you send it twice?"), "Yes, it's sent, twice: 50 dollars to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", PANAMA, "yes", "Yes, one more time."), "Yes, it's sent, twice: 50 dollars to Maria Gonzalez in Panama"),
+    (("Send 50 USDC to Maria Gonzalez", "yes", "Yes, one more time please."), "Yes, it's sent, and only once."),
+    (("Buy 100 dollars of bitcoin", "yes", "Yes, one more time please."), "Yes, it's done, and only once."),
+    ((PANAMA, "yes", "Send money to Priya Shah", "Yes, one more time please."), "Which country should I send it to?"),
     ((PANAMA, "yes", "Send 20 to Juan Perez in Colombia", "yes", "Did you send it twice?"), "Yes, it's sent, and only once: 20 dollars to Juan Perez in Colombia"),
+    ((PANAMA, "yes", "Do it again."), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
+    ((PANAMA, "yes", "Send it again, please."), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", "do the same again"), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", "That's wrong. Send 20 to Juan Perez in Colombia"), "send $20 to Juan Perez in Colombia"),
     # Inside the United States.

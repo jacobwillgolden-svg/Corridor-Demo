@@ -116,7 +116,7 @@ def test_when_he_asks_for_the_name(reply, answer):
     ("is that right?", RIGHT), ("did you say 100?", RIGHT), ("Panama.", RIGHT), ("is that all?", JUST_SAY_YES), ("what do I say now?", JUST_SAY_YES), ("do I just say yes?", JUST_SAY_YES), ("what is that?", ONCE_MORE),
     ("who's Maria?", "It's going to Maria Gonzalez. If that isn't right, tell me the name."), ("how do you spell that?", "I have Maria Gonzalez. If it's spelled another way, spell it for me."),
     ("what's a balboa?", "That's the money they use in Panama."), ("is that in dollars?", "You send US dollars, and they receive balboas."), ("where is it going?", "It's going to Panama."),
-    ("will she get it today?", "It takes about 12 minutes."), ("so 101.20 altogether?", "Yes, with the fee that's $101.20 in total."), ("does the fee come out of the 100?", "It's on top, so with the fee that's $101.20 in total."),
+    ("will she get it today?", "It takes about 12 minutes."), ("so 101.20 altogether?", "Yes, with the fee that's $101.20 in total."), ("How much is that in total at that rate?", "With the fee that's $101.20 in total."), ("Will it be there at 10 thirty?", "It takes about 12 minutes."), ("does the fee come out of the 100?", "It's on top, so with the fee that's $101.20 in total."),
     ("how much leaves my account?", "With the fee that's $101.20 in total."), ("is that coming out of my checking account?", FROM_BALANCE), ("if I send it can I get it back?", CANCEL_LATER), ("isn't that a lot?", WHY_THE_FEE), ("damn that's a lot", WHY_THE_FEE), ("why can't it be cheaper?", "It's the local payout partner"),
     ("what three ways?", "It's the local payout partner"), ("does she get a message?", CANT_ANSWER), ("how are you?", chat.I_AM_WELL), ("don't hang up", chat.I_AM_HERE), ("how do I know you won't steal it?", SIMULATED),
     ("I asked you not to say that out loud!", READ_OUT), ("can you send it now?", RIGHT_AGAIN), ("yes please, it's for her medicine", RIGHT_AGAIN), ("sounds good", RIGHT_AGAIN), ("thank you", RIGHT_AGAIN), ("I guess", CLEAR_YES),
@@ -174,7 +174,7 @@ def test_what_a_sale_brings(reply, answer):
 
 @pytest.mark.parametrize("sale, reply, now", [
     ("sell 0.01 bitcoin", "I meant 0.02 bitcoin", "swap 0.02 bitcoin for $2,000"), ("sell 0.01 bitcoin", "0.02", "swap 0.02 bitcoin for $2,000"), ("sell 0.0714 ether", "1 ether", "swap 1 ether for $2,500"),
-    ("sell 0.1 ether", "Not 0.1, 1.", "swap 1 ether for $2,500"), ("swap 200 USDC for ether", "okay, 201", "swap 201 USDC for"),
+    ("sell 0.1 ether", "Not 0.1, 1.", "swap 1 ether for $2,500"), ("swap 200 USDC for ether", "make it 201", "swap 201 USDC for"),
     ("sell 200 USDC", "I meant 201 USDC", "swap 201 USDC for $201"), ("sell 200 USDC", "199 USDC", "swap 199 USDC for $199"), ("sell 0.0001 bitcoin", "0.0002 bitcoin", "swap 0.0002 bitcoin for $20"),
 ])
 def test_another_amount_of_the_coin_is_no_echo_of_the_dollars(sale, reply, now):
@@ -234,6 +234,7 @@ def test_a_yes_with_something_he_has_said_is_one(asks, reply, sent):
     ("send 250 dollars to Maria Gonzalez in Panama", "Yes, 100 percent.", "send $250 to Maria Gonzalez"), (TO_MARIA, "I also need to send something to India.", "send $100 to Maria Gonzalez"),
     (TO_MARIA, "100 less the fee", "send $100 to Maria Gonzalez"), ("buy 250 dollars of ether", "minus the fee", "swap $250 for 0.1 ether"),
     ("send 300 dollars of bitcoin to Maria Gonzalez", "Yes, send 300 dollars.", "send 0.003 bitcoin"), ("swap 250 USDC for ether", "make it 300 USDT", "for 300 USDT"),
+    (INDIA, "It's only 83.40 rupees to the dollar.", "send $333 to"), (INDIA, "So it's 83.40 rupees to the dollar.", "send $333 to"),
 ])
 def test_after_such_a_line_the_next_yes_counts(asks, reply, reads):
     """After the first two no yes counted any more. The others threw away what he had read out, or a part of it."""
@@ -243,6 +244,7 @@ def test_after_such_a_line_the_next_yes_counts(asks, reply, reads):
 
 @pytest.mark.parametrize("line, reads", [
     ("send two hundred fifty and fifty cents to Priya Shah in India", "send $250.50 to"), ("send nineteen dollars and ninety nine cents to Priya Shah in India", "send $19.99 to"), ("send $2 999.99 to Priya Shah in India", "$2,999.99"),
+    ("send a hundred and fifty cents to Priya Shah in India", "send $1.50 to"), ("send two hundred and fifty cents to Priya Shah in India", "send $2.50 to"),
     ("sell 1.000,50 USDC", "swap 1,000.50 USDC"), ("send 250 dollars to Priya Shah in India", "send $250 to"),
 ])
 def test_cents_said_or_written_in_other_ways(line, reads):
@@ -271,6 +273,8 @@ def test_another_amount_at_a_coin_deal(deal, now, reply):
 
 @pytest.mark.parametrize("deal, reply, now", [
     ("buy 2000 dollars of bitcoin", "let's try 10 dollars first", "swap $10 for"), ("buy 2000 dollars of bitcoin", "10 dollars", "swap $10 for"), ("buy 2000 dollars of bitcoin", "the 10 dollar fee is fine", "swap $2,000 for"),
+    ("buy 200 dollars of bitcoin", "201 with the fee", "swap $200 for"), ("buy 200 dollars of bitcoin", "201, right.", "swap $200 for"), ("buy 200 dollars of bitcoin", "make it 201", "swap $201 for"),
+    ("swap 200 USDC for ether", "okay, 201", "swap 200 USDC for"),
     ("sell 0.08 ether", "1", "swap 1 ether"), ("sell 0.08 ether", "1 dollar is fine", "swap 0.08 ether"),  # Its fee is $1.00.
     ("swap 250 USDC for ether", "that leaves me 1,250", "swap 250 USDC"), (TOM, "that leaves me 1,450", "send 50 USDC"), ("sell 0.5 ether", "so that's 0.5 of my 1.2 ether", "swap 0.5 ether"),
 ])
