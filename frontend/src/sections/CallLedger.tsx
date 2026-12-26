@@ -18,7 +18,8 @@ function kindClass(kind: Decision["decided"]): string {
   return `kind-${kind.replaceAll(" ", "-")}`;
 }
 
-function Tally({ steps }: { steps: Decision[] }) {
+/** `maybe`: the call ended with a yes on its way. */
+function Tally({ steps, maybe }: { steps: Decision[]; maybe: boolean }) {
   const moved = steps.some((step) => step.moved);
   return (
     <dl className="ledger-tally">
@@ -30,7 +31,7 @@ function Tally({ steps }: { steps: Decision[] }) {
       ))}
       <div className={moved ? "kind-allowed" : ""}>
         <dt>Money moved</dt>
-        <dd>{moved ? "Yes, simulated" : "No"}</dd>
+        <dd>{moved ? "Yes, simulated" : maybe ? "Not known" : "No"}</dd>
       </div>
     </dl>
   );
@@ -111,9 +112,9 @@ function TurnItem({ turn, index, example, now, through }: TurnProps) {
   );
 }
 
-type Props = { lines: SaidLine[]; decisions: SeenStep[]; onCall: boolean };
+type Props = { lines: SaidLine[]; decisions: SeenStep[]; maybeMoved: boolean; onCall: boolean };
 
-export function CallLedger({ lines, decisions, onCall }: Props) {
+export function CallLedger({ lines, decisions, maybeMoved, onCall }: Props) {
   const example = !onCall && lines.length === 0 && decisions.length === 0;
   const steps = example ? EXAMPLE.steps : decisions;
   const turns = example ? EXAMPLE.turns : toTurns(lines, steps);
@@ -164,7 +165,7 @@ export function CallLedger({ lines, decisions, onCall }: Props) {
         </div>
       ) : null}
 
-      {empty ? null : <Tally steps={steps} />}
+      {empty ? null : <Tally steps={steps} maybe={maybeMoved} />}
 
       <div ref={panel.ref} className={`ledger${mode}`} data-paused={thread && paused}>
         {example && !reduced ? (

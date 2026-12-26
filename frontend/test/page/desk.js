@@ -49,6 +49,7 @@
     desk.talks = (on) => (caller.gain.value = on ? 0.6 : 0);
     hum.connect(caller).connect(microphone);
     hum.start();
+    desk.unplugs = () => microphone.stream.getTracks()[0].dispatchEvent(new Event("ended"));
     return microphone.stream;
   };
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });

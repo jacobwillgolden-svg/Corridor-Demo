@@ -244,6 +244,13 @@ test("a tap is given up when the microphone goes away in the middle of a word", 
   assert.deepEqual(yeses(await call({ lines: [6], says })), []);
 });
 
+test("a noise of nine seconds that begins as he finishes holds a tap up, and doesn't lose it", async () => {
+  const says = [TAP, { line: 1, after: 0.05, sound: voice(9, 0.3, RATE, 210) }, { line: 1, after: 8, tells: { type: "pong" } }]; // And six seconds more.
+  const noise = await call({ lines: [6], answer: { type: "carry_on", nobody: true, yes: "" }, says });
+  assert.ok(yeses(noise).length === 1 && yeses(noise)[0].time > noise.at[1] + 9, JSON.stringify(yeses(noise)));
+  assert.deepEqual(yeses(await call({ lines: [6], answer: { type: "flush" }, says })), [], "and words take it back");
+});
+
 test("a tap while he reads is given up when somebody goes on speaking after him, whatever that is", async () => {
   assert.deepEqual(yeses(await call({ lines: [6], says: [TAP, { line: 1, after: 0.05, sound: voice(14, 0.3, RATE, 210) }] })), []);
 });

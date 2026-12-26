@@ -33,7 +33,7 @@ inBrowser("a gap in the line is told in a few words, and the call goes on by its
 for (const [where, parts, words] of [
   ["before there was anything to send", [0, 1], "Nothing was sent after that."],
   ["while a yes could be on its way", [0, 1, 2], "it may have been sent"],
-  ["after he had sent it", [0, 1, 2, 3], "Nothing was sent after that."],
+  ["right after he had sent it", [0, 1, 2, 3], "It was sent, and then the line dropped."],
 ] as const) {
   inBrowser(`a line that drops for good is honest about the money, ${where}`, async (open) => {
     const page = await open();
@@ -48,6 +48,67 @@ for (const [where, parts, words] of [
     await reads(page, words);
   });
 }
+
+const over = (page: Page) => settles(page, () => (document.querySelector(".start-row .primary") ? "" : "the call isn't over"), undefined, 6);
+const moved = (page: Page, words: string) =>
+  settles(page, (words) => {
+    const tally = [...document.querySelectorAll(".ledger-tally div")].find((one) => /Money moved/.test(one.textContent ?? ""));
+    return tally?.querySelector("dd")?.textContent === words ? "" : `the record says "Money moved: ${tally?.querySelector("dd")?.textContent}"`;
+  }, words, 6);
+
+inBrowser("what was sent while the line was gone is told, when the news of it comes with the end of the call", async (open) => {
+  const page = await open();
+  await startCall(page);
+  for (const n of [0, 1, 2]) await says(page, part(n));
+  await typed(page, "Yes, send it.");
+  await says(page, [...part(3).filter(({ type }) => type === "tool"), { type: "ended", why: "line" }]);
+  await over(page);
+  await reads(page, "It was sent, and then the line dropped.");
+  await moved(page, "Yes, simulated");
+});
+
+inBrowser("somebody who says yes and hangs up before the answer isn't told that nothing moved", async (open) => {
+  const page = await open();
+  for (const yes of [true, false]) {
+    await startCall(page);
+    for (const n of [0, 1, 2]) await says(page, part(n));
+    if (yes) await typed(page, "Yes, send it.");
+    await pause(300);
+    await page.click(".end");
+    await over(page);
+    if (yes) await reads(page, "it may have been sent");
+    else assert.equal(await page.evaluate(() => document.querySelector(".notice")?.textContent), undefined);
+    await moved(page, yes ? "Not known" : "No");
+    await pause(600); // Sooner, it would be the second half of a double tap.
+  }
+});
+
+inBrowser("a transfer that was sent before, and is named again, doesn't put \"Sent\" on the one that waits", async (open) => {
+  const page = await open();
+  await startCall(page);
+  for (const n of [0, 1, 2, 3, 2]) await says(page, part(n));
+  const word = () => (/Say yes/.test(document.querySelector(".quote")?.textContent ?? "") ? "" : `the card says "${document.querySelector(".quote")?.textContent}"`);
+  await settles(page, word);
+  const again = part(3).find(({ type }) => type === "tool")! as { result: object };
+  await says(page, [{ ...again, result: { ...again.result, idempotent: true } }]);
+  await pause(300);
+  await settles(page, word);
+});
+
+inBrowser("a microphone that has stopped can still be turned on again after a gap in the line", async (open) => {
+  const page = await open();
+  await startCall(page);
+  await says(page, part(0));
+  await settles(page, () => ((window as any).desk.unplugs ? "" : "the microphone isn't open"));
+  await pause(500);
+  await desk(page, (desk) => desk.unplugs());
+  await reads(page, "Your microphone stopped.");
+  await desk(page, (desk) => desk.breaks());
+  await reads(page, "he can't be reached just now");
+  await desk(page, (desk) => (desk.network = true));
+  await reads(page, "Your microphone stopped.");
+  assert.ok(await page.evaluate(() => !!document.querySelector(".notice button")), "with its button");
+});
 
 inBrowser("a line too weak for sound says so, and typing goes on", async (open) => {
   const page = await open({ line: { effectiveType: "3g" } });

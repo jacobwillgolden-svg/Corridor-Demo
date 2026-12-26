@@ -119,8 +119,11 @@ const CUT_OFF: Partial<Record<Ending, Notice>> = {
   line: { text: "The line dropped. Nothing was sent after that.", next: "Check your connection, then start a call again." },
   start: { text: "The desk didn't pick up.", next: "Check your connection, then start a call again." },
 };
-/** The line dropped while a yes would have sent it, so the page can't know whether he had one. */
+/** The line dropped or they hung up while a yes would have sent it, so the page can't know whether he had one. */
 const NOT_ANSWERED: Notice = { text: "The line dropped before he could answer.", next: "If you had already said yes, it may have been sent. Call again and ask for your balance." };
+const HUNG_UP_FIRST: Notice = { ...NOT_ANSWERED, text: "You hung up before he could answer." };
+/** After a gap the news of it can come together with the end of the call. */
+const JUST_SENT: Notice = { text: "It was sent, and then the line dropped.", next: "Check your connection, then start a call again." };
 
 /** Midnight UTC, on the visitor's own clock. */
 function clock(opens: string): string {
@@ -154,6 +157,7 @@ type Seen = Decision & { at: number };
 type QuoteLife = "live" | "sent" | "expired";
 const KEPT: Notice = { text: "He'll take your yes when he has read it all out.", next: "" };
 const AWAY: Notice = { text: "Your connection is weak, and he can't be reached just now.", next: "The call goes on by itself, from where it was." };
+const MIC_STOPPED: Notice = { text: "Your microphone stopped.", next: "Type your lines, or turn it on again.", micAgain: true };
 const HELD_BACK: Notice = { text: "Your browser is holding his voice back.", next: "Tap anywhere to hear him." };
 
 export default function App() {
@@ -181,6 +185,10 @@ export default function App() {
   const count = useRef(0); // The order things happened in, for the call record.
   const opened = useRef(false); // He knew whose account it is.
   const aYesSends = useRef(false); // It is read back, and he hasn't sent it as far as the page knows.
+  const unanswered = useRef(false); // They have said something since he spoke.
+  const sentAt = useRef(-Infinity); // When the page heard of it.
+  const [maybeMoved, setMaybeMoved] = useState(false); // The call ended with a yes on its way.
+  const micStopped = useRef(false);
   const [closedAt, setClosedAt] = useState(0); // When he stopped knowing. What was decided before stays in the record, and off the call screen.
   const [quote, setQuote] = useState<QuoteView | null>(null);
   const [ready, setReady] = useState<ReadyView | null>(null); // The quote as it was read back.
@@ -291,7 +299,8 @@ export default function App() {
     setStage("idle");
     setStep(0);
     setKnown(false);
-    opened.current = aYesSends.current = false;
+    opened.current = aYesSends.current = unanswered.current = false;
+    setMaybeMoved(false);
     setClosedAt(0);
     setCallState("idle");
     setMode(null);
@@ -350,6 +359,7 @@ export default function App() {
             heroRef.current?.say(text);
           },
           agent: (text) => {
+            unanswered.current = false;
             window.setTimeout(called, ALL_SAID_MS, false);
             const goesOn = !freshTurn.current; // One answer, shown a sentence at a time as he says it.
             freshTurn.current = false;
@@ -362,7 +372,10 @@ export default function App() {
               return [...prev.slice(0, -1), { ...last, text: `${last.text} ${text}` }];
             });
           },
-          state: setCallState,
+          state: (next) => {
+            if (next === "hearing") unanswered.current = true;
+            setCallState(next);
+          },
           turn: () => {
             freshTurn.current = true;
           },
@@ -391,7 +404,9 @@ export default function App() {
             if (name === "verify_caller") setBank(Boolean(result.bank));
             setOffered(offerFromTool(event));
             if (name === "prepare_transfer") setReady(readyFromTool(event));
-            if (result.allowed && (name === "prepare_transfer" || name === "confirm_transfer")) aYesSends.current = name === "prepare_transfer";
+            const sends = name === "confirm_transfer" && result.allowed && !result.idempotent; // Not one that was sent before, and is named again.
+            if (sends) sentAt.current = performance.now();
+            if (sends || (name === "prepare_transfer" && result.allowed)) aYesSends.current = !sends;
             if (name === "get_quote" && result.allowed) {
               if (!window.matchMedia("(pointer: fine)").matches) {
                 inputRef.current?.blur(); // A phone's keyboard would cover his question and the yes.
@@ -405,8 +420,8 @@ export default function App() {
               setQuoteLife("live");
             }
             if (name === "get_quote" && !result.allowed) setQuote(null);
-            if (name === "confirm_transfer" && result.allowed) setQuoteLife("sent");
-            if (name === "confirm_transfer" && result.allowed && !result.idempotent) heroRef.current?.lock();
+            if (sends) setQuoteLife("sent");
+            if (sends) heroRef.current?.lock();
             if (!result.allowed) heroRef.current?.refuse();
             const at = ++count.current;
             setDecisions((prev) => [...prev, { ...decisionFromTool(event), at }]);
@@ -427,14 +442,13 @@ export default function App() {
             setDecisions((prev) => [...prev, { ...decisionFromStop(text, why), at }]);
           },
           denied: (text) => setNotice({ text, next: "" }),
-          line: (state) => setNotice((now) => (state === "away" ? AWAY : now === AWAY ? null : now)),
+          line: (state) => setNotice((now) => (state === "away" ? AWAY : now !== AWAY ? now : micStopped.current ? MIC_STOPPED : null)),
           mic: (next) => {
             setMicOn(next === "on");
             setMicAsked(next === "asking");
+            micStopped.current = next === "stopped";
             if (next === "on") setNotice((now) => (now?.micAgain ? null : now));
-            if (next === "stopped") {
-              setNotice({ text: "Your microphone stopped.", next: "Type your lines, or turn it on again.", micAgain: true });
-            }
+            if (next === "stopped") setNotice(MIC_STOPPED);
             if (next === "refused") {
               setNotice({ text: "He can't reach your microphone.", next: "The call goes on: type your lines, or tap one." });
             }
@@ -454,7 +468,10 @@ export default function App() {
             setStage("idle");
             setMode(null);
             setMicOn(false);
-            if (why !== "denied") setNotice((why === "line" && aYesSends.current ? NOT_ANSWERED : CUT_OFF[why]) ?? null);
+            const maybe = !aYesSends.current ? null : why === "line" ? NOT_ANSWERED : why === "over" && unanswered.current ? HUNG_UP_FIRST : null;
+            setMaybeMoved(!!maybe);
+            const justSent = why === "line" && performance.now() - sentAt.current < 1000;
+            if (why !== "denied") setNotice(maybe ?? (justSent ? JUST_SENT : CUT_OFF[why]) ?? null);
             void askHours().then(knowHours);
             heroRef.current?.mood("waiting");
           },
@@ -493,6 +510,7 @@ export default function App() {
     const line = text.replace(/^(Make it )([\d.,]*\d)[.,](\d\d?)(?!\d)/, cents).trim();
     if (!line || !callRef.current) return;
     callRef.current.sendText(line);
+    unanswered.current = true;
     setDraft("");
     // The suggestion that was pressed is about to go. On a phone, focus would open the keyboard.
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
@@ -647,7 +665,7 @@ export default function App() {
         )}
       </section>
 
-      <Below lines={lines} decisions={decisions} onCall={onCall} callState={callState} onTry={trySlip} />
+      <Below lines={lines} decisions={decisions} maybeMoved={maybeMoved} onCall={onCall} callState={callState} onTry={trySlip} />
     </div>
   );
 }

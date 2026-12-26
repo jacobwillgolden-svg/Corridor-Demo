@@ -199,7 +199,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     const now = performance.now();
     waitsSince ||= now;
     const waited = now - waitsSince;
-    if (waited > HOLD_MS) return forgetYes();
+    if (typedYes ? askedAt && now - askedAt > HOLD_MS : waited > HOLD_MS) return forgetYes(); // A tap waits for as long as they are loud, and then for his answer.
     // What came after it may be a "no", or only a cough. The server will say. A drum is loud again and again, and never sent.
     const quiet = now - loudAt >= GOES_ON_MS || (typedYes && waited >= 2 * GOES_ON_MS);
     if (talking || askedAt || !quiet || (typedYes && waited < GOES_ON_MS)) return void (passing = window.setTimeout(sayYes, GOES_ON_MS));

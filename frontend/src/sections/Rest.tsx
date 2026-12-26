@@ -7,17 +7,17 @@ import { Regulators } from "./Regulators";
 import { Rule } from "./Rule";
 import { Slips } from "./Slips";
 
-export type RestProps = { lines: SaidLine[]; decisions: SeenStep[]; onCall: boolean; callState: CallState | "idle"; onTry: (text: string) => void };
+export type RestProps = { lines: SaidLine[]; decisions: SeenStep[]; maybeMoved: boolean; onCall: boolean; callState: CallState | "idle"; onTry: (text: string) => void };
 
 /** The page below the call. It is a file of its own, which Below.tsx fetches. */
-export function Rest({ lines, decisions, onCall, callState, onTry }: RestProps) {
+export function Rest({ lines, decisions, maybeMoved, onCall, callState, onTry }: RestProps) {
   return (
     <>
       <Slips onTry={onTry} />
       <Rule />
       <HowItWorks callState={callState} />
       <Regulators />
-      <CallLedger lines={lines} decisions={decisions} onCall={onCall} />
+      <CallLedger lines={lines} decisions={decisions} maybeMoved={maybeMoved} onCall={onCall} />
       <Footer />
     </>
   );
