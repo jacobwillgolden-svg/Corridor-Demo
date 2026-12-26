@@ -209,6 +209,7 @@ class CallSession:
         self._text_only = False
         self._greeting = b""
         self._tools_sent = 0
+        self._quote_shown = ""  # The one that the page has on its card.
         self._steps: list[tuple] = []  # Shown to the caller this turn.
         self.agents = 0
         self.asked = 0
@@ -1023,6 +1024,10 @@ class CallSession:
     async def _from_the_script(self, caller_text: str, before: list[dict[str, Any]]) -> str:
         self._replace_agent()
         self.history = before
+            quote_id = result.get("quote_id") if result.get("allowed") and name in ("get_quote", "prepare_transfer") else None
+            if name == "prepare_transfer" and quote_id not in (None, self._quote_shown):  # "Panama, or Colombia? Panama then." The card still said Colombia.
+                await self.transport.send_event(shown.step("get_quote", {"allowed": True, **(self.policy.payments.get_quote(quote_id) or {})}))
+            self._quote_shown = quote_id or self._quote_shown
         try:
             result = await asyncio.wait_for(
                 asyncio.to_thread(self._run_hermes, caller_text, False), timeout=TURN_TIMEOUT_SECONDS

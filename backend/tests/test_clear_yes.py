@@ -157,3 +157,13 @@ def test_only_a_figure_he_has_read_out_may_come_before_the_yes(line, goes):
         play_readback(policy, prepared)
         policy.record_caller_turn(said)
     assert policy.confirm_transfer(prepared.data["transfer_id"]).allowed is goes
+
+
+def test_what_is_looked_up_again_is_what_he_has_read_out():
+    """The model looks the same transfer up once more, for "What's the rate?". The card got the new figures, and the old ones went out."""
+    policy = verified()
+    policy.record_caller_turn("Send 250 dollars to Elena Torres in Colombia.")
+    first = policy.get_quote("Colombia", 250).data
+    policy.prepare_transfer(first["quote_id"], "Elena Torres")
+    assert policy.get_quote("Colombia", 250).data["quote_id"] == first["quote_id"]
+    assert policy.get_quote("Colombia", 251).data["quote_id"] != first["quote_id"]

@@ -583,6 +583,8 @@ class PolicyEngine:
     def _quoted(self, quote: dict[str, Any]) -> PolicyResult:
         if self.prepared and not self._same_as_prepared(quote):
             self._drop_prepared()
+        elif self.prepared and (read_out := self.payments.get_quote(self.prepared.quote_id)) and not self._quote_expired(read_out):
+            quote = read_out  # What he has read out is what goes out, so the page shows that and no newer rate.
         self.current_quote = quote
         self.open_quotes.add(quote["quote_id"])
         self.stage = "quoting"
