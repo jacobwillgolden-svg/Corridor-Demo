@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -188,6 +189,19 @@ async def _on_another_call(address: str) -> bool:
     return False
 
 
+_WHOSE: OrderedDict[str, str] = OrderedDict()  # By the key of a call, which only its page knows: from which address its account is.
+
+
+def _account(start: dict, address: str) -> str:
+    """A phone has another address on the next network, and is still the one that called before."""
+    whose, key = _WHOSE.get(str(start.get("after") or ""), address), start.get("line")
+    if isinstance(key, str) and len(key) <= 64:
+        _WHOSE[key] = whose
+        while len(_WHOSE) > 2000:
+            _WHOSE.popitem(last=False)
+    return whose
+
+
 async def _take_call(socket: WebSocket, address: str, start: dict) -> None:
     configured = not use_fake_model()
     transport = BrowserAudioTransport(socket, key=start.get("line"))
@@ -195,7 +209,7 @@ async def _take_call(socket: WebSocket, address: str, start: dict) -> None:
         await transport.send_event({"type": "denied", "text": ONE_EACH})
         await transport.close()
         return
-    session = CallSession(transport, call_seconds=CALL_SECONDS, address=address)
+    session = CallSession(transport, call_seconds=CALL_SECONDS, address=address, account=_account(start, address))
     wants_live = _next_is_live()  # Nothing is waited for from here to begin_live, so two calls can't both find it free.
     if wants_live:
         begin_live(address, session)

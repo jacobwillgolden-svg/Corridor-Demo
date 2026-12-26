@@ -161,13 +161,14 @@ class CallSession:
         call_seconds: int | None = None,
         clock=time.monotonic,
         address: str = "",
+        account: str = "",
     ) -> None:
         self.transport = transport
         self.log = log or EventLog()
         self.call_id = uuid.uuid4().hex[:12]
         self.clock = clock
         self.call_seconds = CALL_SECONDS if call_seconds is None else call_seconds
-        self.state = register_call(self.call_id, address)
+        self.state = register_call(self.call_id, account or address)
         self.state.talking = self._caller_is_talking
         self.policy = self.state.policy
         self.guard: Guard = self.state.guard
@@ -443,6 +444,7 @@ class CallSession:
                     self._aside(message.get("left"))
                     continue
             if kind in {"text", "speech_end"} and not self._room_for_a_turn():
+                self._not_read_out()  # What is thrown away here may be a "no" to a yes from just before.
                 self.pcm_buf.clear()
                 self.ears.forget()
                 continue
@@ -487,6 +489,7 @@ class CallSession:
         """A short sound over him, and he went on. It counts as nothing they said, or a rubbing cable would use up the call."""
         self.asides += 1
         if len(self.tasks) >= 8:
+            self._not_read_out()
             self.pcm_buf.clear()
             self.ears.forget()
             return
@@ -529,7 +532,7 @@ class CallSession:
         """The caller stopped speaking. `left`: they spoke over him, and he has this many seconds to go. The page holds his
         voice, or he had just finished (0)."""
         over = isinstance(left, (int, float)) and not isinstance(left, bool)
-        how, turn, since = self.how, self.turn_index, self.sound_from
+        how, turn, since, hears = self.how, self.turn_index, self.sound_from, self.hears
         pcm = bytes(self.pcm_buf)
         self.pcm_buf.clear()
         self._count_talking()
@@ -545,7 +548,7 @@ class CallSession:
             if text is None:
                 other_ear = transcribe_again
                 text = await asyncio.wait_for(
-                    asyncio.to_thread(transcribe, pcm, self.hears), timeout=TURN_TIMEOUT_SECONDS
+                    asyncio.to_thread(transcribe, pcm, hears), timeout=TURN_TIMEOUT_SECONDS
                 )
         except Exception as exc:
             out = backup.gemini_out()

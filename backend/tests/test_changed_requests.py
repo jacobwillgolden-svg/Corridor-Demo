@@ -5,7 +5,7 @@ import pytest
 from app import coins
 from app.calls import NO_DESTINATION, NOT_COINS, Ending, drop_call, register_call, run_payment_tool
 from app.config import AFTER_NO, WHICH_COUNTRY
-from app.script import ANYTHING_ELSE, ASK_AMOUNT, ASK_WHERE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY
+from app.script import ALL_RIGHT, ANYTHING_ELSE, ASK_AMOUNT, ASK_WHERE, NO_DOMESTIC, NOTHING_MORE_GOES, SENT_ALREADY, SWAPPED_ALREADY
 from app.seed import UNSUPPORTED
 from tests.test_backup import Caller, google  # noqa: F401  (google is a fixture)
 from tests.test_corrections import _call
@@ -49,6 +49,16 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "yes", "That's wrong!"), SENT_ALREADY),
     ((PANAMA, "yes", "I changed my mind"), SENT_ALREADY),
     (("Buy 100 dollars of bitcoin", "yes", "That's wrong"), SWAPPED_ALREADY),
+    ((PANAMA, "yes", "No, don't send it."), SENT_ALREADY),
+    ((PANAMA, "yes", "I don't want to send it"), SENT_ALREADY),
+    ((PANAMA, "yes", "No, don't send anything else."), NOTHING_MORE_GOES),
+    ((PANAMA, "yes", "Don't send it again"), NOTHING_MORE_GOES),
+    (("Buy 100 dollars of bitcoin", "yes", "No, don't send anything."), NOTHING_MORE_GOES),
+    # Something else was sent, and this one still waits for a yes.
+    ((PANAMA, "yes", "Buy 100 dollars of bitcoin", "Make it 300 dollars."), "swap $300 for 0.003 bitcoin"),
+    ((PANAMA, "yes", "Send 50 USDT to Maria", "Make it 80 instead"), "send 80 USDT"),
+    ((PANAMA, "yes", "Send 90 dollars to Priya Shah in India", "No, don't send it."), ALL_RIGHT),
+    ((PANAMA, "yes", "Buy 100 dollars of bitcoin", "Forget it."), ALL_RIGHT),
     ((PANAMA, "yes", "do the same again"), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", "That's wrong. Send 20 to Juan Perez in Colombia"), "send $20 to Juan Perez in Colombia"),
     # Inside the United States.
@@ -188,12 +198,14 @@ async def test_what_is_sent_is_not_said_to_be_stopped(google):
         await caller.hang_up()
 
 
-async def test_the_page_puts_away_a_quote_that_was_taken_back(google):
+@pytest.mark.parametrize("words", ["That's not what I said.", "Cancel.", "No, don't send it.", "Forget it, please."])
+async def test_the_page_puts_away_a_quote_that_was_taken_back(google, words):
+    """After "Forget it" he said that it was cancelled, and the page still offered "Yes, send it"."""
     _model({})
     caller = await _to_the_read_back()
     try:
         assert not caller.seen("dropped")
-        await caller.says("That's not what I said.")
+        await caller.says(words)
         kinds = [event["type"] for event in caller.transport.events if isinstance(event, dict)]
         assert len(caller.seen("dropped")) == 1
         assert kinds.index("dropped") < len(kinds) - 1 - kinds[::-1].index("agent"), "before he answers"

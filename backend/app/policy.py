@@ -78,6 +78,10 @@ _ONLY_ASKS = re.compile(r"\?|^\W*(?:how|when|where|what|which|why|who|did|has|ha
 _CALLED_OFF = re.compile(
     r"(?<!n't )(?<!not )\b(?:cancel (?:it|that|this|everything|the (?:transfer|payment|send|swap|whole thing))|never ?mind)\b", re.IGNORECASE
 )
+_ONLY_CANCELS = re.compile(  # When it's all they say.
+    r"\W*(?:(?:no|please|ok|okay|actually|just|sorry|wait)\W+)*(?:cancel|(?:don't|do not) (?:send|do|swap|sell|buy) (?:it|that|anything)|forget (?:about )?(?:it|that))"
+    r"(?:\W+(?:please|thanks))*\W*", re.IGNORECASE
+)
 CHANGED = "the caller changed the request; ask for a new quote"
 WHO_FIRST = "the caller isn't verified yet; ask for their customer ID and phone digits first. What they asked for is kept"
 _NOT_THIS = re.compile(
@@ -336,10 +340,10 @@ class PolicyEngine:
         quote = self.current_quote or {}
         # Without a current one, any that is still open.
         going = {quote.get("destination_name")} if quote else {(self.payments.get_quote(one) or {}).get("destination_name") for one in self.open_quotes}
-        off = _CALLED_OFF.search(text) and not _LATER_ON.search(text) and "?" not in text
+        off = (_CALLED_OFF.search(text) or _ONLY_CANCELS.fullmatch(text)) and not _LATER_ON.search(text) and "?" not in text
         if objects or off or heard.afresh or who.says_an_amount(text):
             self.asked_for = {}
-        if off or re.fullmatch(r"\W*(?:(?:no|please|ok|okay|actually|just|sorry)\W+)*cancel(?:\W+(?:please|thanks))*\W*", text, re.IGNORECASE):
+        if off:
             self.off_at = len(self.caller_turns)  # What comes after it is another transfer.
         if waiting and (
             self.domestic or objects or off or going & heard.denied or self.about == "dollars" and quote.get("kind")

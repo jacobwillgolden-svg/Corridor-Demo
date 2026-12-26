@@ -364,6 +364,20 @@ def test_the_page_s_next_call_ends_the_one_it_has_lost(live):
         assert time.monotonic() - began < 2 and page.key not in browser._CALLS
 
 
+@pytest.mark.parametrize("address, names_it, dollars", [(HOME, False, 2747.60), (TRAIN, True, 2747.60), (TRAIN, False, 3000.0)])
+def test_the_next_call_over_another_network_knows_what_was_sent(client, address, names_it, dollars):
+    """When the line is gone for good the page says "Call again and ask for your balance". Over 4G nothing had been sent, by him."""
+    with Page(client) as page, Page(client, address=address) as again:
+        _read_back(page)
+        page.types("Yes, send it.")
+        page.until("tool", name="confirm_transfer")
+        page.his_turn_ends()
+        again.start(**({"after": page.key} if names_it else {}))
+        again.his_turn_ends()
+        again.types(WHO)
+        assert again.until("tool", name="verify_caller")["result"]["balances"]["USD"] == dollars
+
+
 def test_a_page_that_has_been_away_for_long_doesn_t_keep_the_line(live, monkeypatch):
     monkeypatch.setattr(desk, "STILL_THERE_SECONDS", 1.5)
     with Page(live) as page, Page(live) as other:

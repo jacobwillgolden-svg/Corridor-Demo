@@ -75,6 +75,7 @@ THIS_ONE_FIRST = "That's another payment, so this one first."
 NOT_YET = "Not yet. It goes out once you say yes."
 INCOMING = "I can only see what goes out from this desk, not what comes in."
 NOTHING_GOES = "All right, nothing gets sent."
+NOTHING_MORE_GOES = "All right, nothing more gets sent."
 CANT_CALL_BACK = "I'm sorry, nobody can call a transfer back once it's sent. With its number, I can tell you where it is."
 CANT_CALL_BACK_NOW = "Nobody can call it back now."
 BUT_NOT_THERE = "If it isn't there, a person has to look into it. Shall I hand you over?"
@@ -2662,6 +2663,9 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if desk.past and not desk.payment and not waiting:
         return _about_the_past(desk)
     if desk.refuses and not waiting:
+        if desk.sent and not desk.quote:
+            this_one = re.search(r"\b(?:send|do|make) (?:it|that|this)\b(?! (?:again|twice|once more|to any))", text, re.IGNORECASE)
+            return say(SWAPPED_ALREADY if desk.swapped else SENT_ALREADY) if this_one else say(NOTHING_MORE_GOES, ANYTHING_ELSE)
         return say(NOTHING_GOES, ANYTHING_ELSE) if desk.verified else _who_first(desk, NOTHING_GOES)
     if desk.found and f"Payment {desk.found.get('payment_id')} is" in desk.last_line and _UNDO.search(text):
         return say(CANT_CALL_BACK_NOW, ANYTHING_ELSE)
@@ -2863,7 +2867,7 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
         return say(GOODBYE) if no else say(WHAT_NEXT, CAN_DO)
     if desk.asked == "hand you over?" and no and not yes:
         return say(ALL_RIGHT, ANYTHING_ELSE)
-    if desk.sent and desk.amount is not None and not desk.country and re.search(r"\b(make it|change|instead|actually|meant)\b", text, re.I):
+    if desk.sent and desk.amount is not None and not desk.country and not desk.coin_on and re.search(r"\b(make it|change|instead|actually|meant)\b", text, re.I):
         return say(SENT_ALREADY)
     if desk.asked in {"send less?", "swap less?", GO_ON} and no and not desk.news:
         return say(_called_off(desk), ANYTHING_ELSE)

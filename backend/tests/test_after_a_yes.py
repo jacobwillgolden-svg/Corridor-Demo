@@ -1,6 +1,7 @@
 """What comes after a yes, or after the read-back, and can't be made out. It may have been a "no", so no money goes out on what was said before."""
 
 import asyncio
+import time
 
 import pytest
 
@@ -76,6 +77,43 @@ async def test_after_a_tap_he_asks_for_what_nobody_wrote_down(google, hears, mon
         await caller.transport.inbox.put(message)
     await _until(lambda: caller.seen("agent")[-1]["text"] == MISHEARD)
     assert caller.seen("flush") and caller.seen("agent")[-1]["text"] == MISHEARD
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("no", [({"type": "text", "text": "No, don't send it."},), (SCRAP, {"type": "speech_end"}), (SCRAP, {"type": "speech_end", "left": 0, "aside": True})])
+async def test_a_no_that_he_has_no_room_for_takes_it_back_too(google, monkeypatch, no):  # noqa: F811
+    """After a gap all that was said in it comes at once: a yes, seven sounds of the room, and "No, don't send it." He takes eight things at a
+    time, so the last was thrown away without a word, and the money went out."""
+    heard = [""] * 7 + ["No, don't send it."]
+
+    def transcribe(*_):
+        time.sleep(0.4)
+        return heard.pop(0)
+
+    monkeypatch.setattr("app.session.transcribe", transcribe)
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+    for message in ({"type": "text", "text": "Yes, send it."}, *((SCRAP, {"type": "speech_end"}) * 7), *no):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(4)
+    assert not caller.session.state.transfers()
+    await caller.hang_up()
+
+
+async def test_what_was_said_before_the_sound_was_given_up_is_written_down(google, monkeypatch):  # noqa: F811
+    """The line had just been found too weak for sound. His stand-in for a call without ears heard "Hello." in "Yes, send it."."""
+    monkeypatch.setattr("app.session.transcribe", lambda pcm, live: "Yes, send it." if live else "Hello.")
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+
+    async def words(**_):
+        await asyncio.sleep(0.3)  # Somebody else listens first, and has nothing.
+
+    monkeypatch.setattr(caller.session.ears, "words", words)
+    for message in (SCRAP, {"type": "speech_end"}, {"type": "no_sound"}):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: caller.session.state.transfers())
+    assert caller.seen("you")[-1]["text"] == "Yes, send it."
     await caller.hang_up()
 
 
