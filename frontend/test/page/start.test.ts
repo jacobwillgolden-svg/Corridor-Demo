@@ -187,12 +187,12 @@ inBrowser("a link further down goes there also before that part is here, with th
 
 inBrowser("a link from elsewhere to a part of the page goes there, and one press of Back leaves again", async (open) => {
   const page = await open({ part: "api/hours" });
-  await page.evaluate(() => void (location.href = "/#regulators"));
+  await page.evaluate(() => void setTimeout(() => (location.href = "/#regulators"))); // Or it can be gone before it has answered.
   await settles(page, () => {
     const top = document.querySelector("#regulators")?.getBoundingClientRect().top;
     return location.hash === "#regulators" && top !== undefined && Math.abs(top) < 120 ? "" : `at ${location.href}, ${top}`;
   }, undefined, 8);
-  await page.evaluate(() => history.back());
+  await page.evaluate(() => void setTimeout(() => history.back()));
   await settles(page, () => (location.pathname === "/api/hours" ? "" : `Back leads to ${location.href}`));
 });
 
