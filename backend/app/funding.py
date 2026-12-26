@@ -143,8 +143,9 @@ def offer(quote: dict[str, Any], held: dict[str, float], bank: bool, name: str, 
     coin, has = quote["coin"], held.get(quote["coin"], 0.0)
     if has >= quote["coin_amount"]:
         return {}  # It's the dollars for the fee that are short.
-    price = float(COINS[coin]["price_usd"])
-    need = coins.rounded(coin, max(quote["coin_amount"] - has, LEAST_COIN_USD / price))
+    prices = {code: coins.price(code) for code in COINS}  # The ones the quote will have, and they move a little until then.
+    price = prices[coin]
+    need = coins.rounded(coin, max(quote["coin_amount"] - has, 1.02 * LEAST_COIN_USD / price))
     if round(has + need, 8) < quote["coin_amount"]:
         need = coins.rounded(coin, need + 10 ** -COINS[coin]["places"])
     worth = need * price
@@ -154,12 +155,12 @@ def offer(quote: dict[str, Any], held: dict[str, float], bank: bool, name: str, 
     dollars = held.get("USD", 0.0)
     get = coins.named(coin, need)
     covers = [
-        other for other, item in COINS.items()
-        if other != coin and held.get(other, 0.0) >= coins.rounded(other, worth / item["price_usd"]) > 0 and dollars >= fees
+        other for other in COINS
+        if other != coin and held.get(other, 0.0) >= coins.rounded(other, worth / prices[other]) > 0 and dollars >= fees
     ]
     if covers:  # A coin that's worth a dollar first: giving up 380 of those is easy to follow.
-        give = max(covers, key=lambda other: (other in coins.DOLLAR_COINS, held[other] * COINS[other]["price_usd"]))
-        how = f"swap {coins.named(give, worth / COINS[give]['price_usd'])} for {get}"
+        give = max(covers, key=lambda other: (other in coins.DOLLAR_COINS, held[other] * prices[other]))
+        how = f"swap {coins.named(give, worth / prices[give])} for {get}"
         step = {"kind": coins.SWAP, "coin": coin, "coin_amount": need, "from_coin": give}
     elif dollars >= worth + fees:
         how = f"buy {get} with your dollars"

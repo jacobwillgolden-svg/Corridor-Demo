@@ -2,7 +2,7 @@
 
 import pytest
 
-from app import funding, shown
+from app import coins, funding, shown
 from tests.test_coins import balances, prepare, verified
 from tests.test_corrections import _call
 from tests.test_policy import play_readback
@@ -149,6 +149,17 @@ def test_what_would_cover_it(held, says, step):
     _, refused = prepare(policy, "send_coin", "USDT", 500, "Maria Gonzalez")
     assert not refused.allowed and refused.reason == "not enough in the account"
     assert str(refused.data.get("offer", "")).startswith(says) and refused.data.get("offer_do", {}).get("kind", "") == step
+
+
+@pytest.mark.parametrize("coin, amount, has, usdc, says", [
+    ("ETH", 1.3, 1.2, 1500, "I can swap 294.88 USDC for 0.1 ether first."), ("ETH", 1.3, 1.2, 280, "I can buy 0.1 ether with your dollars first."),
+    ("BTC", 0.0401, 0.04, 1500, "I can swap 10.17 USDC for 0.000116 bitcoin first."),  # The least one can swap is 10 dollars' worth.
+])
+def test_what_he_offers_goes_by_the_price_of_the_day(monkeypatch, coin, amount, has, usdc, says):
+    """He offered 250 USDC for 0.1 ether, and then read out 294.88. The offer went by the made-up prices, and the quote by the real ones."""
+    monkeypatch.setattr(coins, "price", lambda code: {"BTC": 87_654.32, "ETH": 2_948.77}.get(code, 1.0))
+    quote = {"kind": coins.SEND, "coin": coin, "coin_amount": amount, "amount_usd": 100.0, "fee_usd": 1.0}
+    assert says in funding.offer(quote, {"USD": 3000, coin: has, "USDC": usdc}, True, "Priya Shah", 10_000)["offer"]
 
 
 def test_no_swap_is_offered_that_would_use_up_the_day():
