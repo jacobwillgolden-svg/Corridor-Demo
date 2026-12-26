@@ -324,7 +324,7 @@ inBrowser("on a small phone his last sentence stays in sight while the card is s
   assert.equal(await page.evaluate(() => document.querySelector(".captions")!.scrollTop), 0, "somebody was reading its start");
 });
 
-/** Texts of the card that lie over each other, over the lock or the arrow, or outside the card, and how much of the card is out of sight. */
+/** Texts of the card that lie over each other, over the lock, the arrow or a coin, or outside the card, and how much of the card is out of sight. */
 const collisions = () => {
   const card = document.querySelector(".quote")!;
   const edge = card.getBoundingClientRect();
@@ -337,9 +337,8 @@ const collisions = () => {
     range.selectNodeContents(texts.currentNode);
     for (const { left, right, top, bottom, height } of range.getClientRects()) parts.push({ name: textContent!, of: of!, left, right, top: top + height / 5, bottom: bottom - height / 5 });
   }
-  for (const [selector, name] of [[".quote-lock", "the lock"], [".quote-swap-icon", "the arrow"]]) {
-    const of = card.querySelector(selector)!;
-    if (of.getClientRects().length) parts.push({ name, of, ...of.getBoundingClientRect().toJSON() });
+  for (const [selector, name] of [[".quote-lock", "the lock"], [".quote-swap-icon", "the arrow"], [".coin", "a coin"]]) {
+    for (const of of card.querySelectorAll(selector)) if (of.getClientRects().length) parts.push({ name, of, ...of.getBoundingClientRect().toJSON() });
   }
   const found = parts.filter(({ left, right }) => left < edge.left || right > edge.right).map(({ name }) => `${name} sticks out of the card`);
   parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
@@ -362,6 +361,10 @@ inBrowser("the longest figures collide with nothing, and the whole card is on th
     assert.ok(Math.abs(lines - Math.round(lines)) < 0.07, `${size}: his words have room for ${lines} lines`);
     const { found, above, under } = await page.evaluate(collisions);
     assert.deepEqual([found, under], [[], 0], size);
+    const lineUp = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".quote-box-label")].map((line) => line.clientHeight / parseFloat(getComputedStyle(line).fontSize)));
+    assert.ok(lineUp.every((height) => height < 2), `${size}: a line above an amount takes two lines: ${lineUp}`);
+    const coins = await page.evaluate(() => [...document.querySelectorAll(".quote .coin")].filter((coin) => coin.getClientRects().length).length);
+    assert.equal(coins, size === "phone on its side" ? 0 : 1, `${size}: coins on the card`); // On its side there is no room.
     assert.ok(above <= (size === "phone on its side" ? 12 : 0), `${size}: ${above} pixels of the card are above the window`);
   }
 });
@@ -414,6 +417,9 @@ inBrowser("a tap on the amount asks him for another one, and the card shows only
     return type === "text" && text === "Make it 1250.50 dollars." ? "" : `he was told "${text}"`;
   });
   assert.equal(await page.evaluate(amount), "2,500.00", "still the server's");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.click(".quote-box .coin"); // The coin lies on the box, to be turned by hand.
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).value), "Make it 2,500 dollars.", "a tap on the coin is one on the box");
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   assert.equal(await page.evaluate(() => document.querySelector<HTMLInputElement>("#caller-text")!.inputMode), "text", "letters again for the next line");
 

@@ -12,6 +12,13 @@
   height: 48px;
 }
 
+/* As on the graph: a finger that rests there opens no menu and marks no text. */
+.coin {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .coin img,
 .coin canvas {
   position: absolute;
@@ -60,6 +67,29 @@
   }
 }
 
+/* On a small phone "10,051.49 with the fee" needs the whole line above the amount. The coin stands beside the amount itself. */
+@media (max-width: 359px) {
+  .coin {
+    width: 24px;
+    height: 24px;
+  }
+
+  .quote-box:has(.coin) {
+    padding-right: 12px;
+  }
+
+  .quote-box:has(.coin) .quote-box-row {
+    padding-right: 30px;
+  }
+
+  .quote-box .coin {
+    top: auto;
+    right: 10px;
+    bottom: 4px;
+    transform: none;
+  }
+}
+
 /* A phone on its side has the two boxes beside the graph, with no room to spare. */
 @media (min-width: 500px) and (max-width: 899px) and (max-height: 500px) and (orientation: landscape) {
   .quote-box .coin {
@@ -68,5 +98,24 @@
 
   .quote-box:has(.coin) {
     padding-right: 12px;
+  }
+}
+
+/* An enlarged page or enlarged letters: beside a coin an amount would break in two. */
+.quote-stack {
+  container-type: inline-size;
+}
+
+@container (max-width: 12.5rem) {
+  .quote-box .coin {
+    display: none;
+  }
+
+  .quote-box:has(.coin) {
+    padding-right: 12px;
+  }
+
+  .quote-box:has(.coin) .quote-box-row {
+    padding-right: 0;
   }
 }

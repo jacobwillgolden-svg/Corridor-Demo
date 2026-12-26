@@ -181,8 +181,8 @@ function Box({ side, moved, onChange }: { side: BoxSide; moved: boolean; onChang
         <span className="quote-box-amount">{side.amountNode}</span>
         <span className="quote-box-code">{side.codeLabel}</span>
       </div>
-      <Coin what={side.codeLabel} moved={moved} />
       {onChange ? <button type="button" className="quote-change" aria-label="Change the amount" onClick={onChange} /> : null}
+      <Coin what={side.codeLabel} moved={moved} onTap={onChange} />
     </div>
   );
 }

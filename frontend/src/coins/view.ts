@@ -29,6 +29,7 @@ const AWAY = { round: 5, hex: 5.25 };
 
 const DRAG = 0.035; // Radians for each page pixel.
 const PULL = 4.6; // How briskly it comes to rest.
+const TAP = 10; // Page pixels, as far as a finger may slip on an iPhone. Who drags it further has turned it, and letting go is no tap.
 
 type Stage = { renderer: WebGLRenderer; light: Texture; users: number };
 let stage: Stage | null = null;
@@ -115,6 +116,8 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
   let frame = 0;
   let last = 0;
   let held: { id: number; x: number; y: number; at: number } | null = null;
+  let from = { x: 0, y: 0 }; // Where it was grabbed, and how far from there it has been.
+  let dragged = 0;
 
   function draw() {
     const size = Math.round(holder.clientWidth * Math.min(3, window.devicePixelRatio || 1));
@@ -154,6 +157,8 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
   function grab(event: PointerEvent) {
     if (held || event.button) return;
     held = { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp };
+    from = { x: event.clientX, y: event.clientY };
+    dragged = 0;
     speed = 0;
     canvas.setPointerCapture(event.pointerId);
     canvas.classList.add("held-still");
@@ -162,6 +167,8 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
 
   function drag(event: PointerEvent) {
     if (!held || event.pointerId !== held.id) return;
+    if (event.pointerType === "mouse" && !event.buttons) return letGo(event); // A menu has kept the end of it to itself.
+    dragged = Math.max(dragged, Math.hypot(event.clientX - from.x, event.clientY - from.y));
     const by = (event.clientX - held.x) * DRAG;
     yaw += by;
     pitch = Math.max(-0.6, Math.min(0.6, pitch + (event.clientY - held.y) * DRAG * 0.4));
@@ -183,6 +190,7 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
   canvas.addEventListener("pointermove", drag);
   canvas.addEventListener("pointerup", letGo);
   canvas.addEventListener("pointercancel", letGo);
+  canvas.addEventListener("click", (event) => dragged > TAP && event.stopPropagation());
   const sizes = new ResizeObserver(() => frame || draw());
   sizes.observe(holder);
   draw();
