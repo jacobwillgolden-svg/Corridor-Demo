@@ -172,6 +172,16 @@ def test_what_a_sale_brings(reply, answer):
 
 
 def test_what_came_in_once_it_is_sold():
+@pytest.mark.parametrize("sale, reply, now", [
+    ("sell 0.01 bitcoin", "I meant 0.02 bitcoin", "swap 0.02 bitcoin for $2,000"), ("sell 0.01 bitcoin", "0.02", "swap 0.02 bitcoin for $2,000"), ("sell 0.0714 ether", "1 ether", "swap 1 ether for $2,500"),
+    ("sell 200 USDC", "I meant 201 USDC", "swap 201 USDC for $201"), ("sell 200 USDC", "199 USDC", "swap 199 USDC for $199"), ("sell 0.0001 bitcoin", "0.0002 bitcoin", "swap 0.0002 bitcoin for $20"),
+])
+def test_another_amount_of_the_coin_is_no_echo_of_the_dollars(sale, reply, now):
+    """"That's right", he said to these, and read out the old amount: 0.02 is only a cent away from 0.01, and 201 is $200 with the fee."""
+    said, sent = _call(ID, sale, reply, "yes")
+    assert now in said[2] and len(sent) == 1, said
+
+
     assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
 
 

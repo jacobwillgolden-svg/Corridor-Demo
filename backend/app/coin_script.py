@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 from app import coins, explainers, funding, hearing, routes
 from app.coins import BUY, SELL, SEND, SWAP
-from app.numbers import close_enough
 
 if TYPE_CHECKING:
     from app.script import Desk
@@ -144,9 +143,11 @@ def _says_it_back(desk: Desk, said: coins.Said, text: str) -> bool:
         return False
     if said.action not in ("", SELL) or said.other or set(said.coins) - {desk.coin}:
         return False
+    if said.amount is not None and said.amount != quote["coin_amount"]:
+        return False  # "I meant 0.02 bitcoin."
     figures = (quote["coin_amount"], *coins.sale_figures(quote["amount_usd"], quote["fee_usd"]))
     numbers = coins.extract_numbers(text)
-    return all(any(close_enough(number, figure) for figure in figures) for number in numbers) if numbers else bool(_LESS_THE_FEE.search(text))
+    return all(number in figures for number in numbers) if numbers else bool(_LESS_THE_FEE.search(text))
 
 
 def _more_or_less(desk: Desk, text: str) -> bool:
