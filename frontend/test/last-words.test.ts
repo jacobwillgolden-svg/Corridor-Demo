@@ -25,11 +25,11 @@ type Answer = Record<string, unknown> & { ms?: number };
 
 /** He says lines of so many seconds, one after the other. `answer`: what the server says to words over him, and to a
  * short one if it's a list: one answer for each sound. `later`: the same to one after him, or none. `late`: how far his voice comes behind, as over
- * Bluetooth. */
-async function call({ lines, says, hello = 1, far = 0, late = 0, answer = { type: "flush" }, later }: { lines: number[]; says: Says[]; hello?: number; far?: number; late?: number; answer?: Answer | Answer[]; later?: Answer }) {
+ * Bluetooth. `echo`: how much of him is in the microphone. */
+async function call({ lines, says, hello = 1, far = 0, late = 0, echo = 0.01, answer = { type: "flush" }, later }: { lines: number[]; says: Says[]; hello?: number; far?: number; late?: number; echo?: number; answer?: Answer | Answer[]; later?: Answer }) {
   const sounds: { from: number; sound: Float32Array }[] = [];
   const world = new World(PAGE, {
-    echo: 0.01,
+    echo,
     echoLate: 0.05 + late,
     late,
     fetches: 100, // Without the networks. A tone is no voice to them.
@@ -190,9 +190,24 @@ for (const left of [0.6, 0.45, 0.3, 0.15]) {
   });
 }
 
-const TAP = { line: 1, into: 1.5, taps: "Yes, send it." };
 const yeses = ({ sent }: { sent: Sent[] }) => sent.filter(({ type }) => type === "text");
 
+/** "Stop.": there's hardly a pitch in it. */
+const stop = (() => {
+  let at = 1;
+  const hiss = (seconds: number) => Float32Array.from({ length: Math.round(seconds * RATE) }, () => 0.25 * (((at = (at * 48271) % 2147483647) / 2147483647) * 2 - 1));
+  return Float32Array.from([...hiss(0.16), ...word(0.04, 0.3), ...hiss(0.12)]);
+})();
+for (const left of [0.9, 0.6, 0.3]) {
+  test(`after a yes over his last words "Stop." ${left} s before he has finished isn't taken for a breath`, async () => {
+    // As long as the networks aren't there, a short sound without a pitch is one, and he goes on over it.
+    const says = [{ line: 1, left: 1.9, sound: word(0.7) }, { line: 1, left, sound: stop }];
+    const { sent, ends } = await call({ lines: [6], echo: 0, says, answer: [{ type: "carry_on", nobody: false, yes: "Yes, send it." }, { type: "flush" }] });
+    assert.ok(ends.length === 2 && !yeses({ sent }).length, JSON.stringify([ends, yeses({ sent })]));
+  });
+}
+
+const TAP = { line: 1, into: 1.5, taps: "Yes, send it." };
 for (const when of [{ left: 0.5 }, { left: 0.3 }, { left: 0.1 }, { left: 0.02 }, { after: 0 }, { after: 0.1 }, { after: 0.3 }]) {
   test(`a tap on "Yes, send it" while he reads doesn't count if they say "No, wait.", ${JSON.stringify(when)}`, async () => {
     // It went out in the moment he had finished, and the money with it, before their first word had come through.
