@@ -1375,7 +1375,7 @@ class Desk:
 
     def _arrives(self, value: float) -> bool:
         """What they receive, as he has read it out or without its cents: "27,772 rupees", of 27,772.20."""
-        return bool(self.quote) and abs(value - self.quote["receive_amount"]) < (1 if self.quote["receive_currency"] != "USD" else 0.01)
+        return bool(self.quote) and value in (self.quote["receive_amount"], int(self.quote["receive_amount"]))  # "Make it 40 pounds", of 39.75, asks for more.
 
     def _means_another_amount(self, text: str, amount: float) -> bool:
         """Once he has an amount, a number changes it only when they say so. "What three ways?" and "so 302.50 altogether?" don't."""
@@ -2340,7 +2340,7 @@ def _aside(desk: Desk) -> str:
     if _RUSH.search(desk.said) and not _YES.search(desk.said) or _NO_READ_BACK.search(desk.said) or re.search(r"\b(?:skip|without)\b", desk.said, re.IGNORECASE):
         return RUSHED
     fine = _FINE_BY_THEM.search(desk.said) and "?" not in desk.said  # "The fee is fine" doesn't ask what it is.
-    if _QUESTION.search(desk.said) and not fine and not _says_no(desk) and not _AGAIN.search(desk.said) and not desk.agrees():  # "Yes, with the 1.20 fee."
+    if _QUESTION.search(desk.said) and not fine and not _says_no(desk) and not _AGAIN.search(desk.said):
         return _from_the_quote(desk)
     return ""
 

@@ -304,7 +304,7 @@ _IDIOM = re.compile(
     r"\bto (?:be (?:honest|fair|clear|sure|precise|exact|frank)|tell you the truth|say the least|make (?:a long|it) \w+|begin with|start with)\b|"
     r"\bfor (?:real|sure|certain|now|once|free|good|example|instance|the record|what it's worth|a (?:change|while|bit|minute|moment|second|sec)|fun|nothing|that)\b(?! \d)|"
     r"\b(?:thank|bless|oh my|my|dear|good) (?:god|lord|goodness|heavens?)\b|\bgod bless(?: you)?\b|"
-    r"\b(?:100|(?:a |one )?hundred) ?(?:percent\b|%)(?! (?:of|more|less|extra)\b)",  # "Yes, 100 percent."
+    r"(?<!by )(?<!by a )(?<!add )(?<!add a )(?<!plus )\b(?:100|(?:a |one )?hundred) ?(?:percent\b|%)(?! (?:of|more|less|extra|on top)\b)",  # "Yes, 100 percent."
     re.IGNORECASE,
 )
 _ONE = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"

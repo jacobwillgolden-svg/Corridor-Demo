@@ -102,7 +102,8 @@ _ASKS_CHANGE = re.compile(  # "She pays 900 a month" and "we're from Nigeria" as
     r"increase|up|down|reduce|cut|name|goes|go|to|wait)\b|\bit'?s (?!her |his |my |the |a )", re.IGNORECASE
 )
 NEW_AMOUNT = re.compile(  # "Make it 252.33." Without one of these it is the total he has told them: "So 252.33 altogether."
-    r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|wrong|should|meant|rather|only|just)\b|\bsend (?:(?:her|him|them) )?\$?\d", re.IGNORECASE
+    r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|wrong|should|said|meant|rather|only|just|let's|let me|first|try|start|take|want|like|needs?|"
+    r"(?:how|what) about|round|amount)\b|\bsend (?:(?:her|him|them) )?\$?\d|\bit's \$?\d", re.IGNORECASE
 )
 THEY_GET = re.compile(r"\b(?:she|he|they) (?:should |must |will |has to |have to |needs? to )?(?:gets?|receives?|end up with)\b", re.IGNORECASE)
 _SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make it 248" is another amount.
@@ -112,7 +113,7 @@ AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: tha
     rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
 )
 _ALSO_ONE_MORE = re.compile(  # "I also need to send something to India", "later I want to send to Juan": another one, in the same way.
-    r"^(?!.*\b(?:make|change|instead|actually|rather|not|only|it|this|that)\b).*\b(?:also|another|later|next)\b.*\b(?:send|transfer|wire|pay)\b", re.IGNORECASE
+    r"^(?!.*\b(?:make|change|instead|actually|rather|not|no|wait|sorry|only|it|this|that|name)\b).*\b(?:also|another(?! (?:person|amount|country|recipient)\b)|later|next)\b.*\b(?:send|transfer|wire|pay)\b", re.IGNORECASE
 )
 _SAYS_SEND = re.compile(r"\b(?:send it|go ahead|do it)\b")  # "Looks good, send it."
 _ASKS_FOR_IT_AGAIN = re.compile(r"\bplease confirm\b|\bsend (?:(?:some|more|a|another|new) )?(?:money|cash|dollars?|funds|transfer|payment)\b")  # A request, or his own words back.
@@ -583,8 +584,8 @@ class PolicyEngine:
     def _quoted(self, quote: dict[str, Any]) -> PolicyResult:
         if self.prepared and not self._same_as_prepared(quote):
             self._drop_prepared()
-        elif self.prepared and (read_out := self.payments.get_quote(self.prepared.quote_id)) and not self._quote_expired(read_out):
-            quote = read_out  # What he has read out is what goes out, so the page shows that and no newer rate.
+        elif self.prepared and (read_out := self.payments.get_quote(self.prepared.quote_id)) and float(read_out["expires_at"]) - self.clock.now() > self.quote_ttl_seconds / 2:
+            quote = read_out  # What he has read out is what goes out, so the page shows that and no newer rate. Unless a yes might come too late for it.
         self.current_quote = quote
         self.open_quotes.add(quote["quote_id"])
         self.stage = "quoting"
@@ -857,7 +858,8 @@ class PolicyEngine:
         """Said when the bank pays, and when the balance does and the caller has named the bank or a card: a choice heard wrongly mustn't stay unsaid."""
         if quote.get("pay_from") == funding.BANK:
             return f"It comes from your bank by ACH, and takes about {funding.how_long(quote['eta_minutes'])}. "
-        named = any(funding.NAMES_ANOTHER_SOURCE.search(turn) and not funding.ASKS_FROM_WHERE.search(turn) for turn in self.caller_turns[self.sent_at_turn :])
+        said = [turn for turn in self.caller_turns[self.sent_at_turn :] if not funding.ASKS_FROM_WHERE.search(turn)]
+        named = any(funding.NAMES_ANOTHER_SOURCE.search(turn) or re.search(r"\b(?:from|out of) my balance\b", turn, re.IGNORECASE) for turn in said)
         return f"{funding.FROM_BALANCE} " if named and quote.get("kind", "") in ("", coins.BUY) else ""
 
     def _coin_destination_gate(self, supplied: str, person: dict[str, Any] | None = None) -> PolicyResult | None:
@@ -1301,7 +1303,7 @@ class PolicyEngine:
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if not money and f"{value:g}" in ours:
                     continue  # "4412", once more. That's who they are, and no amount.
-                if (value not in dollars or not money and THEY_GET.search(turn)) and (abs(value - gets) < 1 or value == rate):
+                if (value not in dollars or not money and THEY_GET.search(turn)) and value in (gets, math.floor(gets), rate):
                     continue  # "27,772 rupees", of the 27,772.20 that arrive.
                 if value >= 1 and not any(abs(value - item) <= 0.021 for item in fine):
                     return True

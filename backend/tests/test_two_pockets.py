@@ -87,11 +87,19 @@ def test_which_way_to_pay_a_line_chooses(line, way):
     ("Can you send 250 dollars to Juan Perez by ACH, how much is the fee?", funding.BANK), ("If it's okay, I'd like to pay by bank transfer, when you have a minute.", funding.BANK),
     ("Listen, my mother needs it, so take it from my bank, whatever it costs.", funding.BANK), ("Take it from my balance, I know what's in there.", funding.BALANCE),
     ("Don't take it from my balance if you can use my bank.", funding.BANK), ("Before you send it, do you take it from my balance?", ""), ("So when I pay by bank transfer you take it from my balance?", ""),
+    ("Send 300 dollars from my business checking account to Juan Perez.", funding.BANK), ("I will pay from my bank.", funding.BANK), ("How about my bank?", funding.BANK), ("Will you take it from my bank, please?", funding.BANK),
+    ("Use the money in my checking account.", funding.BANK), ("Make sure it comes from my bank.", funding.BANK), ("Make sure it doesn't come from my balance.", funding.BANK), ("Make sure it comes from my balance.", funding.BALANCE),
+    ("No bank, please.", ""), ("My bank is fine with it.", ""), ("I called my bank again.", ""), ("I want my bank statement.", ""), ("I'd like my balance first.", ""), ("What's my balance again.", ""),
     ("How do I pay from my bank?", ""), ("Can you explain how you take money from my bank?", ""), ("You take it from my balance, right?", ""), ("Do I have to use my balance?", ""),
 ])
 def test_an_order_is_an_order_whatever_else_the_line_says(line, way):
     """"Who lives in Colombia" made a question of the whole line, and the balance paid."""
     assert funding.chosen(line) == way
+
+
+def test_who_asks_for_their_balance_hears_it():
+    lines, moved = _call(f"{TO_ELENA} from my bank", "I'd like my balance first", "yes")
+    assert lines[-2].startswith("You have $3,000") and "It comes from your bank by ACH" in lines[-2]
 
 
 def test_who_has_named_the_bank_hears_which_pocket_pays():

@@ -194,7 +194,7 @@ def dollar_send(text: str, at_work: bool = False, line: str = "", country: str =
     named = DOLLARS.search(bare) or country and _SENDS.search(bare) and extract_numbers(bare)
     if not named or talk(bare) or re.search(r"\b(?:worth|fees?|costs?|buy|sell)\b|\bof (?:it|that|them|those)\b", bare, re.IGNORECASE):
         return False
-    if at_work and not country and _AGREES.match(bare.lstrip()) and any(f"worth {dollars(value)}," in line for value in extract_money(bare)):
+    if at_work and not country and not to_dollars(text) and _AGREES.match(bare.lstrip()) and any(f"worth {dollars(value)}," in line for value in extract_money(bare)):
         return False  # "Yes, send 300 dollars", to 0.003 bitcoin, worth $300.
     asks = bool(country or _SENDS.search(bare))
     if not at_work:
@@ -316,7 +316,7 @@ def _amount_first(match: re.Match[str]) -> str:
     return f"{match[2]} dollars of {match[1]}" if many else f"{match[2]} {match[1]}"  # Nobody has a hundred bitcoin.
 
 
-_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of (?:my |the )?)?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of (?:my |the )?)?({_ANY})\b", re.IGNORECASE)
+_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of (?:my |the )?)?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of (?:my |the )?)?({_ANY})\b(?! contacts?\b)", re.IGNORECASE)
 
 
 def counted(text: str) -> list[tuple[str, float, int, int]]:
@@ -582,7 +582,7 @@ def yes_words(turn: str, kind: str, coin: str, amount: float, give: tuple[str, f
     `give` is the coin that goes out, when one coin is swapped for another."""
     text = plain(turn)
     if not _AGREES.search(text) and (which(text) or kind != SEND and _SENDS.search(text)):
-        return f"{turn} instead"  # "Sell my ether", when he read out half of it. "Send money", when nothing is sent.
+        return f"{text} instead"  # "Sell my ether", when he read out half of it. "Send money", when nothing is sent.
     if give:
         text = _without(text, *give)
     if kind == SEND and DOLLARS.search(text) and coin not in which(text):

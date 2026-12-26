@@ -42,6 +42,7 @@ CAN_YOU = re.compile(
     r"[A-Z][a-z]+'s)\b|\d))[^?]*\b(?:send|sell|buy|swap|do|handle|take|trade|bitcoins?|btc|ether|ethereum|eth|usd[tc]|tether|stablecoins?|crypto|coins?)\b[^?]*\?", re.IGNORECASE
 )
 _SELLS_SO_MUCH = re.compile(r"\b(?:make|(?<!and )change|instead|more(?! (?:in|on|to))|sell|swap)\b|(?:\d|dollars'?|bucks) (?:worth|of)\b", re.IGNORECASE)
+_NO_AMOUNT = re.compile(r"\b(?:leav\w+|left|already|turn(?:s|ed|ing)|by \d)", re.IGNORECASE)  # "That leaves me 1,250." "He turned 30."
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
 AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
@@ -140,11 +141,14 @@ def hear(desk: Desk, text: str) -> None:
 def _amounts(desk: Desk, text: str, asked: bool) -> coins.Said:
     """What the line says about the coins. Once he has read a deal out, a short line with a number in it is another amount: "Okay, 200." """
     said = coins.read(text, at_work=bool(desk.action), bare=asked)
-    if desk.prepared and not asked and said.usd is None and said.amount is None and not said.share and "?" not in text and len(text.split()) < 6:
+    if desk.prepared and not asked and said.usd is None and said.amount is None and not said.share and "?" not in text and len(text.split()) < 6 and not _NO_AMOUNT.search(text):
         alone = coins.read(text, at_work=True, bare=True)
         said = alone if (alone.usd or 0) >= coins.LEAST_COIN_USD else said
-    told = (desk.quote["fee_usd"], round(desk.quote["amount_usd"] + desk.quote["fee_usd"], 2)) if desk.quote else ()
-    if said.usd is not None and not asked and (said.usd in told and not NEW_AMOUNT.search(text) or f"{said.usd:g}" in (desk.customer, desk.phone)):
+    if said.usd is None or asked:
+        return said
+    fee, total = (desk.quote["fee_usd"], round(desk.quote["amount_usd"] + desk.quote["fee_usd"], 2)) if desk.quote else (None, None)
+    the_fee = said.usd == fee and (fee < coins.LEAST_COIN_USD or re.search(r"\bfee\b", text, re.IGNORECASE))  # Of 2,000 dollars it's 10, and "10 dollars" is an amount.
+    if (the_fee or said.usd == total) and not NEW_AMOUNT.search(text) or f"{said.usd:g}" in (desk.customer, desk.phone):
         said.usd = None  # "25 cents is fine." "So 251.25 altogether." "4412, as I said."
     return said
 

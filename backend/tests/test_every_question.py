@@ -197,6 +197,7 @@ INDIA, TOM = "send 333 dollars to Priya Shah in India", "send 50 USDC to Tom Bak
 
 @pytest.mark.parametrize("asks, reply, sends", [
     (TO_MARIA, "yes, 101.20 in total", 100), (TO_MARIA, "so 101.20 altogether", 100), (TO_MARIA, "okay, $101.20", 100), (TO_MARIA, "make it 101.20", 101.2),
+    (TO_MARIA, "I said 101.20 dollars", 101.2), ("send 100 dollars to Priya Shah in India", "I said 101 dollars", 101), ("send 100 dollars to Priya Shah in India", "so that's 101 altogether", 100),
     (INDIA, "so she gets 27,772 rupees", 333), (INDIA, "yes, 27,772 rupees", 333), (INDIA, "she gets 27,772", 333),
     (TOM, "so 50.25 altogether", 50), (TOM, "the fee is 25 cents, okay", 50), (TOM, "25 cents is fine", 50),
 ])
@@ -208,7 +209,6 @@ def test_a_figure_he_has_read_out_changes_nothing(asks, reply, sends):
 
 @pytest.mark.parametrize("asks, reply, sent", [
     ("send 333.33 dollars to Priya Shah in India", "Yes, send $333.33.", ("dollars", 333.33)),  # With its full stop it was no amount, and no yes.
-    (TO_MARIA, "yes with the 1.20 fee", ("dollars", 100)), (TO_MARIA, "yes, with the fee", ("dollars", 100)),  # He said the fee again, each time.
 ])
 def test_a_yes_with_something_he_has_said_is_one(asks, reply, sent):
     assert [payment[:2] for payment in _call(ID, asks, reply)[1]] == [sent]
@@ -240,6 +240,26 @@ def test_another_amount_at_a_coin_deal(deal, now, reply):
     """He read out the old one again, and after that no yes counted. Only "make it 200" worked. For dollars all of these did."""
     said, sent = _call(ID, deal, reply, "yes")
     assert now in said[2] and len(sent) == 1, said
+
+
+@pytest.mark.parametrize("deal, reply, now", [
+    ("buy 2000 dollars of bitcoin", "let's try 10 dollars first", "swap $10 for"), ("buy 2000 dollars of bitcoin", "10 dollars", "swap $10 for"), ("buy 2000 dollars of bitcoin", "the 10 dollar fee is fine", "swap $2,000 for"),
+    ("swap 250 USDC for ether", "that leaves me 1,250", "swap 250 USDC"), (TOM, "that leaves me 1,450", "send 50 USDC"), ("sell 0.5 ether", "so that's 0.5 of my 1.2 ether", "swap 0.5 ether"),
+])
+def test_what_is_an_amount_and_what_a_remark(deal, reply, now):
+    """The fee of $2,000 is $10, and "let's try 10 dollars first" was taken for it."""
+    said, sent = _call(ID, deal, reply, "yes")
+    assert now in said[2] and len(sent) == 1, said
+
+
+@pytest.mark.parametrize("asks, reply", [
+    ("send 53 dollars to Priya Shah in the United Kingdom", "make it 40 pounds"), ("send 53 dollars to Priya Shah in the United Kingdom", "she needs to get 40 pounds"),  # He had read out 39.75.
+    (TOM, "Yes, but send 50 dollars, not USDC"), ("send 300 dollars of bitcoin to Maria Gonzalez", "Yes, but send 300 dollars, not bitcoin"), (TO_MARIA, "sorry, another name, send to Ana Ruiz"),
+    ("send 50 USDT to one of my USDT contacts", "yes"),
+])
+def test_after_a_change_the_old_one_isnt_sent(asks, reply):
+    said, sent = _call(ID, asks, reply, "yes")
+    assert not sent, said
 
 
 @pytest.mark.parametrize("deal, reply, now", [

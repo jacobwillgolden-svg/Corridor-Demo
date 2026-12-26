@@ -159,6 +159,29 @@ def test_only_a_figure_he_has_read_out_may_come_before_the_yes(line, goes):
     assert policy.confirm_transfer(prepared.data["transfer_id"]).allowed is goes
 
 
+@pytest.mark.parametrize("line", ["Raise it by 100 percent.", "Add 100 percent.", "Another amount please, send 400 dollars.", "Another country, send it to Panama."])
+def test_no_yes_to_the_old_one_after_these(line):
+    """If the model overlooks what they said and reads the old one out again."""
+    policy = verified()
+    policy.record_caller_turn("Send 300 dollars to Elena Torres in Colombia.")
+    quote = policy.get_quote("Colombia", 300).data["quote_id"]
+    for said in (line, "Yes, send it."):
+        prepared = policy.prepare_transfer(quote, "Elena Torres")
+        play_readback(policy, prepared)
+        policy.record_caller_turn(said)
+    assert not policy.confirm_transfer(prepared.data["transfer_id"]).allowed
+
+
+def test_late_in_its_time_the_same_transfer_gets_a_new_quote():
+    """Or the yes to the second read-back came after the first quote had run out."""
+    policy = verified()
+    policy.record_caller_turn("Send 200 dollars to Priya Shah in India.")
+    first = policy.get_quote("India", 200).data["quote_id"]
+    policy.prepare_transfer(first, "Priya Shah")
+    policy.clock.advance(policy.quote_ttl_seconds * 0.8)
+    assert policy.get_quote("India", 200).data["quote_id"] != first
+
+
 def test_what_is_looked_up_again_is_what_he_has_read_out():
     """The model looks the same transfer up once more, for "What's the rate?". The card got the new figures, and the old ones went out."""
     policy = verified()
