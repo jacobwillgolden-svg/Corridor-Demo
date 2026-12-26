@@ -42,19 +42,33 @@ Linux machine, with the kernel's own TCP at both ends, and `in_a_browser.cjs` ma
 the breath of whoever holds it with it. Two rows got a little worse: a cable that rubs so softly that it was under the old limit, and a
 phone without any echo canceller, where he can stop once at a word of his own.
 
-And whole calls in a real browser, with our real server and real TCP between them, on a line that is late, loses packets or is thin:
+And whole calls in a real browser, with our real server and real TCP between them, and the microphone open in a silent room, on a line that is
+late, loses packets or is thin:
 
 | The line | Before: holes in his voice | He says hello after | Now | He says hello after |
 | --- | --- | --- | --- | --- |
-| 50 ms there and back, 4 Mbit/s | none | 0.9 s | none | 0.4 s |
-| 300 ms, 2 % of the packets are lost | 58, 45, 34 (11.0, 7.8, 4.9 s in all) | 3.4, 9.5, 4.8 s | none, three times | 1.9, 1.2, 1.1 s |
-| The same, and nothing at all for up to 2.5 s at times | 46, 10, 5 (18.5, 4.2, 1.0 s) | 3.1, 4.8, 3.2 s | none, three times | 2.0, 1.2, 2.0 s |
-| 120 ms, 330 kbit/s | 29, 33 (3.7, 3.4 s), and once the page hung up | 14.6, 15.7 s | none, three times | 2.2, 2.3, 2.3 s |
-| 120 ms, 180 kbit/s | 50, 46 (23.1, 21.8 s), and once the page hung up | 14.7, 14.7 s | 4, 5, 4 (9.4, 9.4, 6.8 s), in his hello | 2.5, 2.8, 2.5 s |
+| 50 ms there and back, 4 Mbit/s | none | 1.3, 1.4, 1.3 s | none | 0.7, 0.7, 0.7 s |
+| 300 ms, 2 % of the packets are lost | 61, 55, 43 (11.1, 7.7, 9.7 s in all) | 5.8, 4.6, 3.2 s | none, three times | 1.4, 1.1, 1.1 s |
+| The same, and nothing at all for up to 2.5 s at times | 48, 13, 46 (13.2, 1.9, 7.6 s) | 7.8, 3.2, 6.2 s | none, three times | 2.5, 2.1, 1.2 s |
+| 120 ms, 330 kbit/s | the page hung up before he was heard, three times | | none, twice | 2.0, 2.0 s |
+| 120 ms, 180 kbit/s | the page hung up before he was heard, three times | | none, twice | 1.4, 1.3 s |
 
-Each is one call with four lines, 28 seconds of his voice. "Now" is together with the work on slow connections, which has a branch of its own until
-the two are joined: a smaller sound, and a connection that comes back. On this branch alone there are fewer holes on a weak line than
-before, but longer ones, for his voice is still plain sound.
+Each is one call with four lines, 28 seconds of his voice, begun four seconds after the page had loaded. The first numbers in this table were taken
+without a microphone, because the test had opened the page under an address for which a browser gives none.
+
+**What listens in a loud room is a quarter of a megabyte, and it comes during the call.** The same calls without those files and with them, three each:
+
+| The line | Holes without them | Holes with them |
+| --- | --- | --- |
+| 300 ms, 2 % lost, 1.5 Mbit/s | none | none |
+| 200 ms, 750 kbit/s | none | none |
+| 120 ms, 500 kbit/s | none | none |
+| 120 ms, 330 kbit/s | none | none, but once the connection was lost for a moment |
+| 120 ms, 250 kbit/s | none | 1, 0, 1 (0.4, 0, 0.9 s) |
+| 120 ms, 180 kbit/s | 4, 4, 5 (8.2, 8.7, 8.5 s) | 6, 5, 4 (10.3, 14.1, 8.3 s) |
+
+So they come only where the page itself or his hello arrived at 45 kB a second or more. In the 27 calls on lines of 500 kbit/s and more that was
+always so, and in the 9 on thinner ones never.
 
 ## Proven
 
