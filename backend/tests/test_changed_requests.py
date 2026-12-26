@@ -59,6 +59,10 @@ TO_MARIA = "send $50 to Maria Gonzalez in Panama"
     ((PANAMA, "yes", "Send 50 USDT to Maria", "Make it 80 instead"), "send 80 USDT"),
     ((PANAMA, "yes", "Send 90 dollars to Priya Shah in India", "No, don't send it."), ALL_RIGHT),
     ((PANAMA, "yes", "Buy 100 dollars of bitcoin", "Forget it."), ALL_RIGHT),
+    ((PANAMA, "yes", "Yes, one more time please."), "Yes, it's sent, and only once: 50 dollars to Maria Gonzalez in Panama"),
+    ((PANAMA, "yes", PANAMA, "yes", "Did you send it twice?"), "Yes, it's sent, twice: 50 dollars to Maria Gonzalez in Panama"),
+    ((PANAMA, "yes", PANAMA, "yes", "Yes, one more time."), "Yes, it's sent, twice: 50 dollars to Maria Gonzalez in Panama"),
+    ((PANAMA, "yes", "Send 20 to Juan Perez in Colombia", "yes", "Did you send it twice?"), "Yes, it's sent, and only once: 20 dollars to Juan Perez in Colombia"),
     ((PANAMA, "yes", "do the same again"), "This would be a second one. Please confirm: send $50 to Maria Gonzalez in Panama"),
     ((PANAMA, "yes", "That's wrong. Send 20 to Juan Perez in Colombia"), "send $20 to Juan Perez in Colombia"),
     # Inside the United States.

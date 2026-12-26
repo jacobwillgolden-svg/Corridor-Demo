@@ -866,6 +866,7 @@ class Desk:
     not_heard: bool = False  # They said yes before they had heard all of the read-back.
     quoted: bool = False  # They have heard this quote.
     before: tuple[float | None, str, str] = (None, "", "")  # What was sent last, for "the same for Juan Perez".
+    went: tuple[tuple[float | None, str, str], ...] = ()  # All that was sent on this call.
     takes: Any = None  # The minutes it takes to arrive.
     somebody_else: bool = False
     name: str = ""
@@ -1062,7 +1063,7 @@ class Desk:
         self.customer = self.phone = self.wants = self.told_price = ""
         self.tried, self.people = ("", ""), {}
         self.turns, self.balances, self.contacts, self.offer, self.takes = [], {}, [], {}, None
-        self.before, self.coin_before, self.paid, self.found = (None, "", ""), (), {}, {}
+        self.before, self.went, self.coin_before, self.paid, self.found = (None, "", ""), (), (), {}, {}
 
     def _wants(self, text: str) -> str:
         """A question that only the account can answer. It's kept, and answered once he knows whose it is."""
@@ -1748,6 +1749,7 @@ class Desk:
         elif name == "confirm_transfer" and allowed:
             if not self.coin_on:
                 self.before = (self.amount, self.country, self.name)
+                self.went += () if result.get("idempotent") else (self.before,)
             self.takes, self.swapped, self.paid = result.get("eta_minutes"), result.get("kind") in coins.SWAPS, result
             self.coin_before = (self.action, self.coin, result.get("coin_amount"), self.name) if self.coin_on else ()
             self._clear()
@@ -2107,7 +2109,9 @@ def _it_is_sent(desk: Desk) -> str:
         return "Yes, it's sent."
     if _THERE_YET.search(desk.said) and desk.takes:
         return f"Not yet. It should arrive in about {funding.how_long(desk.takes)}."
-    once = ", and only once" if re.search(r"\b(?:twice|two times|double|again)\b", desk.said, re.IGNORECASE) else ""
+    once = ""
+    if re.search(r"\b(?:twice|two times|double|again|one more)\b", desk.said, re.IGNORECASE):
+        once = {1: ", and only once", 2: ", twice"}.get(times := max(1, desk.went.count(desk.before)), f", {times} times")
     fee = desk.paid.get("fee_usd")
     total = f" With the fee, that was {coins.dollars(float(amount) + float(fee))} in total." if fee is not None and re.search(r"\b(?:total|altogether|all together|all in|how much|cost)\b", desk.said, re.IGNORECASE) else ""
     soon = f" It should arrive in about {funding.how_long(desk.takes)}." if desk.takes and not total else ""
@@ -2342,7 +2346,8 @@ def _aside(desk: Desk) -> str:
     if _RUSH.search(desk.said) and not _YES.search(desk.said) or _NO_READ_BACK.search(desk.said) or re.search(r"\b(?:skip|without)\b", desk.said, re.IGNORECASE):
         return RUSHED
     fine = _FINE_BY_THEM.search(desk.said) and "?" not in desk.said  # "The fee is fine" doesn't ask what it is.
-    if _QUESTION.search(desk.said) and not fine and not _says_no(desk) and not _AGAIN.search(desk.said):
+    told = desk.last_line.startswith("The fee is") and desk.agrees()  # "Yes, with the $2.40 fee", once more.
+    if _QUESTION.search(desk.said) and not (fine or told) and not _says_no(desk) and not _AGAIN.search(desk.said):
         return _from_the_quote(desk)
     return ""
 
@@ -2779,6 +2784,8 @@ def _after_caller(desk: Desk) -> dict[str, Any]:
     if _SURE.search(text) and not waiting:
         asked = re.findall(r"[^.?!]+\?$", desk.last_line)
         return say(I_AM_SURE, asked[0].strip() if asked else _then(desk, WHAT_NEXT))
+    if desk.sent and not desk.at_work and yes and re.search(r"\b(?:one more time|again)\b", text, re.IGNORECASE):
+        return say(_it_is_sent(desk), ANYTHING_ELSE)  # "Yes, one more time": "The transfer is sent" would sound as if a second one had gone out.
     if _AGAIN.search(text) and (waiting or not _WANTS.search(text)):
         return _prepare(desk) if waiting else say(_OPENING.sub("", desk.last_line) or desk.last_line or WHAT_NEXT)
     if _RUDE.search(text) and not waiting and not _WANTS.search(text) and not _calls_it_off(desk):

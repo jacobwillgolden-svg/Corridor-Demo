@@ -325,6 +325,8 @@ _NOT_MONEY = re.compile(
     rf"\b(?:(?:he|she|they|i|who)(?:'s|'m|'re| is| am| are| was| were| will be|'ll be)|(?:my|our|his|her) \w+(?:'s| is| was| will be)) (?:only |just |about |almost |nearly |already |turning |over |under |"
     rf"now )*{_NUM}\b{_NO_MONEY}(?: years?(?: old)?| yrs?)?|"
     rf"\b(?:turning|aged?|turns) {_NUM}\b{_NO_MONEY}|"
+    # What they think the fee is: "with the 5 dollar fee".
+    rf"(?:\$\s?|\b){_NUM}(?:[\s-](?:dollars?|cents?|bucks?))?[\s-]fees?\b(?! (?:free|included))|"
     # How long, how often, how many of something.
     rf"\b{_NUM}[\s-]+(?:business |working |calendar |more |other |different |whole |full |last |of (?:the|those|these|my|your) )*(?:ways?|options?|routes?|times?|days?|weeks?|months?|years?|hours?|minutes?|"
     rf"mins?|seconds?|secs?|moments?|"

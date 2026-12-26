@@ -209,6 +209,20 @@ def test_a_figure_he_has_read_out_changes_nothing(asks, reply, sends):
     assert [payment[1] for payment in sent] == [sends], said
 
 
+def test_a_yes_with_the_fee_counts_once_he_has_told_it():
+    """He told the fee again each time, and no yes counted as long as it was in it."""
+    said, sent = _call(ID, TO_MARIA, "Yes, with the 1.20 fee.", "Yes, with the 1.20 fee.")
+    assert said[2].startswith("The fee is $1.20.") and len(sent) == 1, said
+
+
+@pytest.mark.parametrize("words", ["Yes, with the 5 dollar fee.", "Yes, with a $5 fee.", "Okay, plus the five dollar fee."])
+def test_another_fee_than_he_has_told_is_no_yes_and_no_amount(words):
+    """ "The 5 dollar fee" was read out as a transfer of $5."""
+    said, sent = _call(ID, TO_MARIA, words, words)
+    assert not sent and "send $100 to Maria Gonzalez" in said[2] and "send $100 to Maria Gonzalez" in said[3], said
+    assert [payment[1] for payment in _call(ID, TO_MARIA, words, "Yes, send it.")[1]] == [100]
+
+
 @pytest.mark.parametrize("asks, reply, sent", [
     ("send 333.33 dollars to Priya Shah in India", "Yes, send $333.33.", ("dollars", 333.33)),  # With its full stop it was no amount, and no yes.
 ])

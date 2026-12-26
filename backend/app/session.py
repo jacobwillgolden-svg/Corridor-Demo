@@ -567,7 +567,7 @@ class CallSession:
             return
         transcription_ms = round((self.clock() - stopped_at) * 1000, 1)
         backup.worked()
-        text = " ".join((text or "").split())
+        text = " ".join((text or "").replace("\u2019", "'").split())  # "Don’t" stops him like "don't".
         if over:
             left = float(left) if turn == self.turn_index else MORE_TO_COME  # By now he may be saying the next line, and this is no answer to it.
             whole, text = text, _the_callers(text, self.line, left)

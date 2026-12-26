@@ -72,13 +72,13 @@ async def _asked_what():
     return caller
 
 
-@pytest.mark.parametrize("words", ["Stop.", "No.", "Wait, wait.", "Cancel."])
+@pytest.mark.parametrize("words", ["Stop.", "No.", "Wait, wait.", "Cancel.", "Don\u2019t send it."])
 async def test_a_short_stop_still_stops_him(google, hears, words):  # noqa: F811
     caller = await _at_the_read_back()
     flushed = len(caller.seen("flush"))
     await _aside(caller, hears, words)
     assert len(caller.seen("flush")) > flushed and not caller.session.state.transfers()
-    assert caller.seen("you")[-1]["text"] == words
+    assert caller.seen("you")[-1]["text"] == words.replace("\u2019", "'")
     await caller.hang_up()
 
 

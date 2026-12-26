@@ -220,6 +220,23 @@ async def test_a_song_that_was_there_before_doesnt_take_a_tapped_yes_back(google
     await caller.hang_up()
 
 
+@pytest.mark.parametrize("words", ["Don\u2019t send it.", "Leave it.", "Half of it.", "To my sister, please.", "To Juan Perez, please.", "Let me check first.", "Oh baby the night is young."])
+async def test_but_what_is_written_down_of_it_does(google, hears, words):  # noqa: F811
+    """In a loud room too: nobody can tell a line of a song from "Leave it." or "Half of it." He reads it out again, and the next tap counts."""
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+    for _ in range(4):
+        await caller.transport.inbox.put(SCRAP)
+    await asyncio.sleep(1.0)
+    await caller.transport.inbox.put({"type": "text", "text": "Yes, send it."})
+    await asyncio.sleep(0.4)
+    hears["text"] = words
+    await caller.transport.inbox.put({"type": "speech_end", "noisy": True})
+    await asyncio.sleep(3.5)
+    assert not caller.session.state.transfers()
+    await caller.hang_up()
+
+
 async def test_a_tap_in_the_middle_of_a_sentence_waits_for_its_end(google, hears):  # noqa: F811
     """ "Hmm, is that the right Maria?", a tap, and "No, stop."."""
     caller = await _at_the_read_back()
