@@ -1198,9 +1198,10 @@ class PolicyEngine:
         if not self.prepared:
             return False
         sent = self.prepared
+        amounts = coins.yes_amounts(turn, sent.kind, sent.amount_usd, sent.fee_usd)
         if sent.coin:
             turn = coins.yes_words(coins.yes_on(turn, sent.network), sent.kind, sent.coin, sent.coin_amount, sent.give)
-        return clear_yes(turn, sent.amount_usd, sent.fee_usd, sent.recipient_name, sent.destination_name)
+        return any(clear_yes(turn, usd, sent.fee_usd, sent.recipient_name, sent.destination_name) for usd in amounts)
 
     def _asked_for_another(self, turns: list[str], only: str = "") -> bool:
         """"Make it 300" needs a new transfer, even after the old one is read again. "70 or 75?" was only a question.
@@ -1577,7 +1578,7 @@ def _caller_said_identity(turns: list[str], customer_id: str, phone_last4: str) 
 
 _COIN_FACTS = (
     "kind", "coin", "coin_name", "coin_amount", "network", "network_asked", "address_end", "new_address", "place", "from_coin", "from_amount",
-    "pay_from", "route", "keeps", "why_this_way",
+    "pay_from", "route", "keeps", "why_this_way", "receive_amount", "receive_currency",
 )  # fmt: skip
 
 
@@ -1616,10 +1617,10 @@ def _coin_readback(quote: dict[str, Any], recipient: str, lead: str = "") -> str
             f"{lead}Please confirm: send {coin}, worth {usd}, to {where} on the {quote['network']} network. "
             f"The fee is {fee}, and it can't be called back. Shall I send it?"
         )
-    give, get = (usd, coin) if quote["kind"] == coins.BUY else (coin, usd)
-    if quote["kind"] == coins.SWAP:
-        give, get = coins.named(quote["from_coin"], quote["from_amount"]), coin
-    return f"Please confirm: swap {give} for {get}, and the fee is {fee}. Shall I swap it?"
+    if quote["kind"] == coins.SELL:
+        return f"Please confirm: swap {coin} for {usd}, less a fee of {fee}, so you get {_dollars(quote['receive_amount'])}. Shall I swap it?"
+    give = usd if quote["kind"] == coins.BUY else coins.named(quote["from_coin"], quote["from_amount"])
+    return f"Please confirm: swap {give} for {coin}, and the fee is {fee}. Shall I swap it?"
 
 
 def _plain_amount(amount: float) -> str:

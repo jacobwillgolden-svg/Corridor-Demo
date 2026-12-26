@@ -115,6 +115,7 @@ def test_a_yes_as_people_type_it():
     ("sell 0.01 bitcoin", ["send money", "send bitcoin", "send it in bitcoin", "send", "send it", "transfer it", "sell bitcoin", "sell my bitcoin", "sell 0.01 bitcoin", "swap bitcoin", "please confirm"]),
     ("buy 100 dollars of bitcoin", ["send money", "send bitcoin", "buy bitcoin", "buy some bitcoin", "buy 100 dollars of bitcoin", "please confirm"]),
     ("sell half my ether", ["sell my ether", "sell ether", "sell all my ether"]),
+    ("sell 0.01 bitcoin", ["yes, 990 dollars", "yes, 995 bitcoin", "995 dollars"]),
     ("send 50 USDC to Maria Gonzalez", ["send USDC", "send 50 USDC", "send money", "send 50 USDC to Maria Gonzalez", "please confirm"]),
 ])
 def test_a_request_is_no_yes_to_a_coin(asks, answers):
@@ -125,6 +126,7 @@ def test_a_request_is_no_yes_to_a_coin(asks, answers):
 @pytest.mark.parametrize("asks, answers", [
     ("sell 0.01 bitcoin", ["yes", "swap it", "sell it", "do it", "go ahead", "yes, sell it", "yes, sell my bitcoin", "yes, send it", "confirm", "go ahead and send it"]), ("buy 100 dollars of bitcoin", ["yes", "buy it", "yes, buy the bitcoin", "ok, buy it"]),
     ("send 50 USDC to Maria Gonzalez", ["yes", "send it", "yes, send the USDC", "yes, 50 USDC", "send it to Maria"]),
+    ("sell 0.01 bitcoin", ["yes, 995 dollars", "yes, swap it for 995"]),  # "So you get $995", he had read out.
 ])
 def test_and_these_are(asks, answers):
     for answer in answers:

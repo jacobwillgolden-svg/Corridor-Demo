@@ -28,7 +28,8 @@ _SCHEMAS = {
             "Quote one thing the caller wants to do, once they are verified, or before that when they only ask what it costs. "
             "kind send_dollars: dollars to a person, needs destination "
             f"({DESTINATION_LIST}) and amount_usd. kind send_coin: a coin to a person, saved or new. kind buy_coin: swap dollars for a coin. "
-            "kind sell_coin: swap a coin for dollars. kind swap_coin: swap from_coin for coin. The coin kinds need coin, and one amount, "
+            "kind sell_coin: swap a coin for dollars. The fee comes off them, and receive_amount is what the caller gets. "
+            "kind swap_coin: swap from_coin for coin. The coin kinds need coin, and one amount, "
             "whichever the caller said: amount_usd, coin_amount, or for swap_coin from_amount. pay_from is for send_dollars only: bank "
             "when the caller asked to pay from their bank or by ACH, or said yes to it."
         ),

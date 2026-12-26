@@ -3,7 +3,9 @@ import json
 import pytest
 
 from app.calls import drop_call, last_word, register_call, run_payment_tool
+from app.coins import dollars
 from app.config import HELLO, SCAM
+from app.guard import SpokenClaimsGuard
 from app.script import answer
 from app.routes import pick
 from tests.test_policy import engine, play_readback
@@ -56,6 +58,35 @@ def test_swap(kind, direction, coin, quantity):
     assert policy.confirm_transfer(prepared.data['transfer_id']).allowed
     assert balances(policy) == pytest.approx({**before, coin: before[coin] + direction * quantity,
                                              'USD': before['USD'] - direction * 100 - .50})
+
+
+@pytest.mark.parametrize(('coin', 'asked', 'swaps', 'gets'), [
+    ('BTC', {'coin_amount': .01}, '0.01 bitcoin for $1,000, less a fee of $5.00', 995),
+    ('BTC', {'amount_usd': 200}, '0.002 bitcoin for $200, less a fee of $1.00', 199),
+    ('ETH', {'coin_amount': .5}, '0.5 ether for $1,250, less a fee of $6.25', 1243.75),
+    ('USDT', {'amount_usd': 50}, '50 USDT for $50, less a fee of $0.25', 49.75),
+    ('USDC', {'coin_amount': 75.5}, '75.50 USDC for $75.50, less a fee of $0.38', 75.12),
+])
+def test_the_fee_comes_off_what_is_sold(coin, asked, swaps, gets):
+    """$995 came in for 0.01 bitcoin. He read out $1,000, said "$1,005 in total", and the guard stopped the $995."""
+    policy, guard = verified(), SpokenClaimsGuard()
+    before = balances(policy).copy()
+    quote = policy.get_quote(kind='sell_coin', coin=coin, **asked).data
+    prepared = policy.prepare_transfer(quote['quote_id'], '')
+    assert quote['receive_amount'] == gets == pytest.approx(quote['amount_usd'] - quote['fee_usd'])  # The card takes it off too.
+    assert prepared.data['readback'] == f'Please confirm: swap {swaps}, so you get {dollars(gets)}. Shall I swap it?'
+    play_readback(policy, prepared)
+    policy.record_caller_turn('Yes.')
+    sold = policy.confirm_transfer(prepared.data['transfer_id'])
+    assert sold.allowed
+    assert balances(policy) == pytest.approx({**before, coin: before[coin] - quote['coin_amount'], 'USD': before['USD'] + gets})
+    worth, on_top = dollars(quote['amount_usd']), dollars(quote['amount_usd'] + quote['fee_usd'])
+    for result in (prepared, sold, policy.get_quote('Panama', 30)):  # At the read-back, once it's done, and over the next quote.
+        guard.learned(result.as_tool_payload())
+        for line in (f'You get {dollars(gets)}.', f'You got {dollars(gets)}.', f"That's {dollars(gets)} in total."):
+            assert guard.problem(line) is None, line
+        for line in (f'You get {worth}.', f'You got {worth}.', f"That's {on_top} in total.", f'You pay {on_top}.'):
+            assert guard.problem(line), line
 
 
 @pytest.mark.parametrize(('coin', 'amount', 'recipient', 'reason'), [

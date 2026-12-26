@@ -40,6 +40,7 @@ CAN_YOU = re.compile(
     r"^\W*(?:can|could|do|does|may|is it possible to) (?:you|i|we|one|this desk|people)?\b(?![^?]*(?:\b(?:my|mine|enough|have|got|left|limits?|account|hold|balance|more|over|above|under|than|everything|all|half|afford|allowed|okay|ok|wrong|right|saved|address|bank|it|that|this|"
     r"[A-Z][a-z]+'s)\b|\d))[^?]*\b(?:send|sell|buy|swap|do|handle|take|trade|bitcoins?|btc|ether|ethereum|eth|usd[tc]|tether|stablecoins?|crypto|coins?)\b[^?]*\?", re.IGNORECASE
 )
+_SELLS_SO_MUCH = re.compile(r"\b(?:make|change|instead)\b|\b(?:sell|swap) \$?\d|(?:\d|dollars|bucks) (?:worth|of)\b", re.IGNORECASE)
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
 AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
@@ -114,6 +115,9 @@ def hear(desk: Desk, text: str) -> None:
         desk.action = BUY
     if said.usd is not None and said.usd < coins.LEAST_COIN_USD and desk.coin in ("BTC", "ETH") and not coins.DOLLARS.search(text):
         said.amount, said.usd = said.usd, None  # "1", of ether.
+    same_sale = desk.action == SELL and (desk.quote.get("kind"), desk.quote.get("coin")) == (SELL, desk.coin) and not asked_amount
+    if same_sale and said.usd in (desk.quote["receive_amount"], desk.quote["fee_usd"]) and not _SELLS_SO_MUCH.search(text):
+        said.usd = None  # "995 dollars, right?" "So the 5 dollars come out of that?" That's no other amount to sell.
     if said.amount is not None:
         desk.coin_amount, desk.amount, desk.share = said.amount, None, 0.0
     elif said.usd is not None:
@@ -230,7 +234,8 @@ def says_yes(desk: Desk) -> bool:
     quote = desk.quote
     give = (quote["from_coin"], quote["from_amount"]) if quote.get("from_coin") else None
     turn = coins.yes_words(coins.yes_on(desk.said, quote.get("network", "")), quote["kind"], quote["coin"], quote["coin_amount"], give)
-    return clear_yes(turn, quote["amount_usd"], quote["fee_usd"], desk.name if quote["kind"] == SEND else "", "")
+    amounts = coins.yes_amounts(desk.said, quote["kind"], quote["amount_usd"], quote["fee_usd"])
+    return any(clear_yes(turn, usd, quote["fee_usd"], desk.name if quote["kind"] == SEND else "", "") for usd in amounts)
 
 
 def quote_line(quote: dict[str, Any]) -> str:
@@ -246,7 +251,7 @@ def quote_line(quote: dict[str, Any]) -> str:
         return f"{usd} buys {coin}, and the fee is {fee}."
     if quote["kind"] == SWAP:
         return f"{coins.named(quote['from_coin'], quote['from_amount'])} swaps for {coin}, and the fee is {fee}."
-    return f"{coin} sells for {usd}, and the fee is {fee}."
+    return f"{coin} sells for {usd}, less a fee of {fee}, so you get {coins.dollars(quote['receive_amount'])}."
 
 
 def about_the_quote(desk: Desk) -> str:

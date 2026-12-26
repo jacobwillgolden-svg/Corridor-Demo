@@ -147,10 +147,34 @@ def test_when_something_in_it_is_wrong(reply, answer):
 @pytest.mark.parametrize("what, reply, answer", [
     (COIN, "what does that mean, it can't be called back?", NO_WAY_BACK), (COIN, "she has a new address", OLD_ADDRESS), (COIN, "whose address is that?", SAVED_ADDRESS), (COIN, "is that in dollars?", "It's 0.001 bitcoin, worth $100."),
     ("send 100 dollars of ether to Maria Gonzalez", "I never gave you an address", NEW_ADDRESS), (COIN, "what about 80?", "Please confirm: send 0.0008 bitcoin, worth $80"), (SWAP, "it should be 90", "Please confirm: swap $90"),
-    ("sell 0.01 bitcoin", "what do I get?", "0.01 bitcoin sells for $1,000, and the fee is $5.00."), (COIN, "can she pick it up in cash?", CANT_ANSWER), (COIN, "wrong name", NOTHING_MOVES), (SWAP, "is that right?", RIGHT), (COIN, "half of that", "Please confirm: send 0.0005 bitcoin"),
+    (COIN, "can she pick it up in cash?", CANT_ANSWER), (COIN, "wrong name", NOTHING_MOVES), (SWAP, "is that right?", RIGHT), (COIN, "half of that", "Please confirm: send 0.0005 bitcoin"),
 ])
 def test_when_it_is_coins(what, reply, answer):
     assert last(ID, what, reply).startswith(answer)
+
+
+SELLS_FOR, COMES_OFF = "0.01 bitcoin sells for $1,000, less a fee of $5.00, so you get $995.", "The fee comes off, so you get $995."
+
+
+# He said "With the fee that's $1,005 in total" to most of these, and "That's right" to the $1,000.
+@pytest.mark.parametrize("reply, answer", [
+    ("what do I get?", SELLS_FOR), ("how much do I get?", SELLS_FOR), ("how much is that in total?", COMES_OFF), ("so 1,005 altogether?", COMES_OFF),
+    ("does the fee come out of that?", COMES_OFF), ("so the 5 dollars come out of the 1,000?", COMES_OFF), ("so I get 1,000 dollars?", COMES_OFF),
+    ("so 995 altogether?", "Yes, the fee comes off, so you get $995."), ("so I get 995 dollars?", RIGHT), ("995 dollars.", RIGHT),
+    ("that's 995 dollars for me, right?", RIGHT), ("make it 500 dollars", "Please confirm: swap 0.005 bitcoin for $500, less a fee of $2.50"),
+])
+def test_what_a_sale_brings(reply, answer):
+    said, sent = _call(ID, "sell 0.01 bitcoin", reply, "yes")
+    assert said[2].startswith(answer) and len(sent) == 1, said
+
+
+def test_another_amount_that_is_the_fee_too():
+    assert "swap 0.0002 bitcoin for $20" in last(ID, "sell 0.04 bitcoin", "no", "20 dollars")
+
+
+def test_how_much_they_get_is_no_total():
+    assert last(ID, SWAP, "how much do I get?").startswith("$100 buys 0.001 bitcoin, and the fee is $0.50.")
+    assert last(ID, "swap 0.01 bitcoin for ether", "how much do I get?").startswith("0.01 bitcoin swaps for 0.4 ether, and the fee is $5.00.")
 
 
 # "Would you like to send less?" "Shall I use the bank?"

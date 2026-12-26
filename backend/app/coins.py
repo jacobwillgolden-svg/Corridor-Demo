@@ -3,7 +3,7 @@
 The way it works follows what wallets such as Exodus do: the amount in dollars or in the coin, what you give, what you
 get and the fee before you say yes, a smallest swap, and no way back once it's sent. Two things differ because this is a
 voice call. Coins go to a person by name, to their saved address or a new one made up on the spot, so nobody reads an address out
-loud. The fee is always in dollars.
+loud. The fee is always in dollars: it comes off what a coin is sold for, and on top of everything else.
 """
 
 from __future__ import annotations
@@ -592,6 +592,11 @@ def yes_words(turn: str, kind: str, coin: str, amount: float, give: tuple[str, f
         return text
     text = re.sub(r"\b(?:do|make|confirm) the (?:swap|trade|exchange)\b|\b(?:swap|convert|exchange|trade|buy|sell) (?:it|that)\b", "do it", text, flags=re.I)
     return re.sub(r"\b(?:swap|buy|sell|convert)\b", "send", text, flags=re.IGNORECASE)
+
+
+def yes_amounts(turn: str, kind: str, usd: float, fee: float) -> tuple[float, ...]:
+    """The dollars that a yes may name. "Yes, 995 dollars" agrees to $1,000 less the fee. "Yes, 995 bitcoin" is another amount to sell."""
+    return (usd, round(usd - fee, 2)) if kind == SELL and not which(turn) else (usd,)
 
 
 def _without(text: str, coin: str, amount: float) -> str:

@@ -234,6 +234,7 @@ _NO_WAY_BACK = re.compile(  # True here of any transfer.
     re.IGNORECASE,
 )
 _AFTER_FEE = re.compile(r",? (?:after|before|minus|less|including|on top of) (?:the|our) fee\b(?! of\b)", re.IGNORECASE)
+_YOU_GET = re.compile(r"\byou(?:'re|'ll| are| will)? (?:be )?(?:getting|got|end(?:ed)? up with) (?=\$?\d|(?:[\w-]+ ){1,6}dollars\b)", re.IGNORECASE)
 _TIME_TO_DECIDE = re.compile(
     r"\b(?:you (?:have|'ve got) )?([\w-]+ (?:seconds(?= (?:to|left|remaining)\b)|minutes(?= to\b))) (?:to (?:decide|confirm|say yes|answer|accept)|left|remaining)\b",
     re.IGNORECASE,
@@ -666,7 +667,8 @@ class SpokenClaimsGuard:
         if fee is None:
             fee = next((fact.value for fact in self.facts if fact.kind == "fee"), None)
         if send is not None and fee is not None:
-            self._replace_or_add("total", send + fee, result.get("send_currency") or "USD")
+            total = send - fee if result.get("kind") == coins.SELL else send + fee
+            self._replace_or_add("total", total, result.get("send_currency") or "USD")
         self._learn_limits(result)
 
     def hear(self, text: str) -> None:
@@ -711,6 +713,7 @@ class SpokenClaimsGuard:
             text = _NOT_ARRIVED.sub("", text).strip()  # True of everything that hasn't been delivered, and no claim about when.
         text = _NO_WAY_BACK.sub("", text)
         text = _AFTER_FEE.sub("", text)
+        text = _YOU_GET.sub("you get ", text)  # For a coin that they sold.
         text = _TIME_TO_DECIDE.sub(r"the quote is good for \1", text)
         if self.destination:  # "Juan gets 2,000,000 pesos in Colombia" isn't "it's there".
             text = re.sub(rf"\b(gets?|getting|receives?|receiving)\b([^.?!]*?) in (?:the )?{self.destination}\b", r"\1\2", text, flags=re.IGNORECASE)
@@ -1147,7 +1150,7 @@ class SpokenClaimsGuard:
         return bool(re.search(r"\b(please|confirm|question)\b", text, re.IGNORECASE)) and not extract_numbers(text)
 
     def _has_matching_cost(self, text: str) -> bool:
-        wants_total = bool(re.search(r"\b(total|pay|altogether)\b", text, re.IGNORECASE))
+        wants_total = bool(re.search(r"\b(total|pay|altogether|get)\b", text, re.IGNORECASE))
         values = [item["value"] for item in scan_money(text)] + extract_numbers(text)
         if re.search(r"\btwo forty\b", text, re.IGNORECASE):
             values.append(2.4)

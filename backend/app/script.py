@@ -2160,8 +2160,10 @@ def restated(desk: Desk) -> str:
     quote = desk.quote
     parts = [*desk.name.lower().split(), str(quote.get("destination_name") or desk.country).lower(), coins.NAMES.get(desk.coin, "")]
     theirs = any(part and re.search(rf"\b{re.escape(_plain_letters(part))}\b", text) for part in parts)
-    amounts = [quote.get("amount_usd"), quote.get("coin_amount"), quote.get("from_amount")]
+    amounts = [quote.get("amount_usd"), quote.get("coin_amount"), quote.get("from_amount"), quote.get("receive_amount")]
     heard = [*amounts_heard(desk.said), *extract_numbers(desk.said)]
+    if quote.get("kind") == coins.SELL and any(close_enough(said, quote["amount_usd"]) for said in heard):
+        return _in_total(desk)  # "So I get 1,000 dollars?"
     theirs = theirs or bool(heard) and all(any(close_enough(said, amount) for amount in amounts if amount) for said in heard)
     fine = _FINE_BY_THEM.search(text)
     if not theirs and not fine:
@@ -2186,9 +2188,12 @@ def _not_clear(desk: Desk, almost: bool) -> str:
 
 
 def _in_total(desk: Desk) -> str:
-    """Whether the fee is on top. He said the fee six times to a caller who asked what leaves the account."""
-    total = float(desk.quote["amount_usd"]) + float(desk.quote["fee_usd"])
+    """Whether the fee is on top, or comes off a sale. He said the fee six times to a caller who asked what leaves the account."""
+    sold = desk.quote.get("kind") == coins.SELL
+    total = float(desk.quote["receive_amount"]) if sold else float(desk.quote["amount_usd"]) + float(desk.quote["fee_usd"])
     right = any(close_enough(said, total) for said in extract_numbers(desk.said))
+    if sold:
+        return f"{'Yes, the' if right else 'The'} fee comes off, so you get {coins.dollars(total)}."
     lead = "Yes, with the fee" if right else "It's on top, so with the fee" if re.search(r"\b(?:on top|extra|out of|off)\b", desk.said, re.IGNORECASE) else "With the fee"
     return f"{lead} that's {coins.dollars(total)} in total."
 
@@ -2238,10 +2243,10 @@ def _of_this_transfer(desk: Desk) -> str:
         return desk.on_file("bank")
     if funding.ASKS_FROM_WHERE.search(text):
         return FROM_BANK if desk.pay_from == funding.BANK else FROM_BALANCE
-    if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text):
-        return _in_total(desk)
     if desk.action in coins.SWAPS and _WHAT_I_GET.search(text):
         return _quote_line(desk.quote)
+    if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text):
+        return _in_total(desk)
     if desk.action in coins.SWAPS and re.search(r"\bwhere (?:does|do|will|would|is) (?:it|they|that|the \w+)\b[^.!]*\?", text, re.IGNORECASE):
         return STAYS_WITH_YOU
     if _A_NOTE.search(text):

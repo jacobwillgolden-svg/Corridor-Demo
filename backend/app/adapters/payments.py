@@ -122,6 +122,7 @@ class MemoryPaymentsAdapter:
         side = "mid" if kind == SEND else "desk_buy" if kind == SELL else "desk_sell"
         amount = rounded(coin, coin_amount if coin_amount is not None else float(amount_usd or 0) / price)
         usd = round(float(amount_usd) if coin_amount is None and amount_usd is not None else amount * price, 2)
+        fee = 0.0 if kind == SEND else round(usd * SWAP_FEE_BPS / 10_000, 2)
         now = self._clock.now()
         quote = {
             "quote_id": f"Q-{uuid4().hex[:8].upper()}",
@@ -136,8 +137,8 @@ class MemoryPaymentsAdapter:
             "receive_currency": "USD",
             **_locked_rate(prices[coin], side),
             # A send's fee, time and network are those of the network picked for it, filled in by with_the_pick.
-            "fee_usd": 0.0 if kind == SEND else round(usd * SWAP_FEE_BPS / 10_000, 2),
-            "receive_amount": usd,
+            "fee_usd": fee,
+            "receive_amount": round(usd - fee, 2) if kind == SELL else usd,  # Everywhere else the fee is on top.
             "network": "",
             "eta_minutes": 0,
             "created_at": now,
