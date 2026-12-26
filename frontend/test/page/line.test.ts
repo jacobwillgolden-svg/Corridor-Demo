@@ -83,6 +83,24 @@ inBrowser("somebody who says yes and hangs up before the answer isn't told that 
   }
 });
 
+inBrowser("and somebody who hasn't said yes to him before hanging up is told nothing of the kind", async (open) => {
+  const page = await open();
+  for (const text of ["No, don't send it.", "What's the fee?", "Yes, send it."]) {
+    await startCall(page);
+    for (const n of [0, 1, 2]) await says(page, part(n));
+    if (/Yes/.test(text)) await says(page, [{ type: "agent", text: "Please confirm." }, { type: "state", state: "speaking" }]);
+    if (/Yes/.test(text)) await desk(page, (desk) => desk.speaks(5)); // It waits on the page until he has finished.
+    await typed(page, text);
+    await pause(300);
+    assert.equal(await yeses(page), 0);
+    await page.click(".end");
+    await over(page);
+    assert.equal(await page.evaluate(() => document.querySelector(".notice")?.textContent), undefined, text);
+    await moved(page, "No");
+    await pause(600);
+  }
+});
+
 inBrowser("a transfer that was sent before, and is named again, doesn't put \"Sent\" on the one that waits", async (open) => {
   const page = await open();
   await startCall(page);

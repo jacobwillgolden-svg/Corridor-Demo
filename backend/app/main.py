@@ -153,6 +153,7 @@ async def _serve_call(socket: WebSocket) -> None:
         return
     hang_up(start.get("after"))  # The call this page had before, if its connection broke for good.
     address = _address(socket)
+    account = _account(start, address)
     if not hermes_runtime.CALLS_ALLOWED:
         await socket.send_json({"type": "denied", "text": "The desk is closed for a moment. Try again soon."})
         await socket.close()
@@ -162,7 +163,7 @@ async def _serve_call(socket: WebSocket) -> None:
         await socket.close()
         return
     try:
-        await _take_call(socket, address, start)
+        await _take_call(socket, address, account, start)
     finally:
         end_call(address)
 
@@ -202,14 +203,14 @@ def _account(start: dict, address: str) -> str:
     return whose
 
 
-async def _take_call(socket: WebSocket, address: str, start: dict) -> None:
+async def _take_call(socket: WebSocket, address: str, account: str, start: dict) -> None:
     configured = not use_fake_model()
     transport = BrowserAudioTransport(socket, key=start.get("line"))
     if configured and await _on_another_call(address):
         await transport.send_event({"type": "denied", "text": ONE_EACH})
         await transport.close()
         return
-    session = CallSession(transport, call_seconds=CALL_SECONDS, address=address, account=_account(start, address))
+    session = CallSession(transport, call_seconds=CALL_SECONDS, address=address, account=account)
     wants_live = _next_is_live()  # Nothing is waited for from here to begin_live, so two calls can't both find it free.
     if wants_live:
         begin_live(address, session)

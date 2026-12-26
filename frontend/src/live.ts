@@ -199,7 +199,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     const now = performance.now();
     waitsSince ||= now;
     const waited = now - waitsSince;
-    if (typedYes ? askedAt && now - askedAt > HOLD_MS : waited > HOLD_MS) return forgetYes(); // A tap waits for as long as they are loud, and then for his answer.
+    if (typedYes ? askedAt && now - Math.max(askedAt, waitsSince) > HOLD_MS : waited > HOLD_MS) return forgetYes(); // A tap waits for as long as they are loud, and then for his answer.
     // What came after it may be a "no", or only a cough. The server will say. A drum is loud again and again, and never sent.
     const quiet = now - loudAt >= GOES_ON_MS || (typedYes && waited >= 2 * GOES_ON_MS);
     if (talking || askedAt || !quiet || (typedYes && waited < GOES_ON_MS)) return void (passing = window.setTimeout(sayYes, GOES_ON_MS));
@@ -445,6 +445,7 @@ export function startCall(events: CallEvents, talk = true): Call {
           else echo.right();
         }
         if (said.k === undefined || said.k === asked) askedAt = 0;
+        if (said.forget) forgetYes(); // Something came after it. He goes on, and asks for it when he has finished.
         if (said.yes) [keptYes, typedYes] = [String(said.yes), false]; // Said over his last words, so it's passed on once he has finished.
         carryOn();
         if (!voice.busy() && !awaitingPlayed) sayYes();

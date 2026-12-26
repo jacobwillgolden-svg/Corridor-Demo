@@ -67,7 +67,7 @@ _ASKS_TO_SEND = re.compile(
     r"\b(?:want|like|ready for|okay for|ok for) (?:me|us) to (?:send|swap|go ahead|proceed)\b[^.?!]*\?|\bready to (?:send|swap|proceed)\b[^.?!]*\?",
     re.IGNORECASE,
 )
-_TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|hold (?:on|it|up)|hang on|never mind|forget it|change|wrong|instead|actually|later)\b", re.IGNORECASE)
+_TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|hold (?:on|it|up)|hang on|never ?mind|forget it|change|wrong|instead|actually|later)\b", re.IGNORECASE)
 
 _ASKS_LANGUAGE = re.compile(r"\b(?:speak|talk in|language)\b|\b(?:spanish|hindi|english|french|portuguese|arabic|hebrew)\W*\?", re.IGNORECASE)
 
@@ -474,8 +474,8 @@ class CallSession:
             elif kind == "barge_in":
                 await self._barge_in()
             elif kind == "no_sound":
-                if message.get("lost") is True:
-                    self._not_read_out()  # There may have been a "no" in it, and a yes from before it is right behind this.
+                if message.get("lost") is True or self.pcm_buf:
+                    self._not_read_out()  # There may have been a "no" in what is lost with it, and the yes before that counts no more.
                 await self._go_on_in_writing()
             elif kind == "caught_up":
                 self.catching_up = False
@@ -683,8 +683,14 @@ class CallSession:
             # A yes near the end of his question is an answer, once he has asked it. So is one to what he had read out before this line.
             answers = at_the_end or self._sends_it(text) and not (how.noisy or how.aside)
             await self._carry_on(how, "listening", text if answers and _A_YES.fullmatch(text) else "")
+        elif (self.kept_yes or how.kept) and how.aside and not _TURNS_DOWN.search(own):
+            # A yes of theirs waits until he has finished. "Leave it." after it may take it back, and it may be a syllable of his own. So he
+            # goes on, that yes doesn't count any more, and he asks for it once he has finished.
+            self.kept_yes = False
+            await self._carry_on(how, "something after a yes", forget=True)
+            self._ask_whether_yes(how.noisy)
         elif self.kept_yes or how.kept:
-            return False  # A yes of theirs waits until he has finished. Whatever they say after it may take it back: "Hold it!", "Leave it."
+            return False
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
             await self._carry_on(how, "are you there")
         elif how.aside and not _TURNS_DOWN.search(own) and not (at_the_end and _A_YES.fullmatch(own)):
@@ -700,13 +706,13 @@ class CallSession:
         else:
             self._start(self._ask_again(loud.BE_CERTAIN, "something like a yes was heard over his last words", noisy))
 
-    async def _carry_on(self, how: loud.How, why: str, kept: str = "") -> None:
+    async def _carry_on(self, how: loud.How, why: str, kept: str = "", forget: bool = False) -> None:
         """Nobody took the floor, so he goes on where he stopped. On a live call from a phone on 2026-12-20 his own voice
         cut him off, and he hardly finished a sentence."""
         self.kept_yes = self.kept_yes or bool(kept)
         self.trace.note("carry_on", why=why)
         self.log.add(self.call_id, "carry_on", {"turn": self.turn_index, "why": why})
-        await self.transport.send_event({"type": "carry_on", "nobody": why == "a noise", "yes": kept, **({"k": how.k} if how.k else {})})
+        await self.transport.send_event({"type": "carry_on", "nobody": why == "a noise", "yes": kept, **({"forget": True} if forget else {}), **({"k": how.k} if how.k else {})})
         await self._state("speaking" if self.speaking else "listening")
 
     async def _no_words(self, noisy: bool) -> None:

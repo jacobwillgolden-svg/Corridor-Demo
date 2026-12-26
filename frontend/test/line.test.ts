@@ -271,7 +271,8 @@ test("when he has forgotten the call it's over, and one he never heard of is beg
   last().opens().breaks(); // Before any answer: the start may never have arrived.
   last().opens().hears({ type: "gone" });
   last().breaks();
-  assert.equal((last().opens().said[0] as Said).type, "start");
+  const { type, line: key } = last().opens().said[0] as Said;
+  assert.equal(type, "start");
   assert.equal(another.closed(), 0);
   another.line.close();
 
@@ -280,6 +281,7 @@ test("when he has forgotten the call it's over, and one he never heard of is beg
   last().opens().hears({ type: "gone" });
   last().breaks();
   assert.deepEqual(kinds(last().opens()), ["start", "small"], "with all that went with it, or his voice comes in full size over a weak line");
+  assert.equal((last().said[0] as Said).after, key, "and with the call before it, whose balance the next one goes on with");
 });
 
 test("the page tries for as long as he waits, and then says so", () => {

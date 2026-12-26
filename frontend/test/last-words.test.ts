@@ -236,6 +236,19 @@ test("a sound over him says that a tap waits, so that a short \"What?\" can take
   assert.deepEqual([await kept([TAP]), await kept([])], [[true], [false]]);
 });
 
+test("a short word over him, and he is told to forget the tap: it isn't passed on, and he is asked again by voice", async () => {
+  const said = await call({ lines: [6], answer: [{ type: "carry_on", nobody: false, yes: "", forget: true }], says: [TAP, { line: 1, left: 1, sound: word(0.3) }] });
+  assert.ok(said.ends.length === 1 && !yeses(said).length && said.sent.some(({ type }) => type === "played"), JSON.stringify(said.sent));
+});
+
+for (const left of [4, 2.5]) {
+  test(`a tap outlives an answer that takes seven seconds, about a cough ${left} s before he has finished`, async () => {
+    const says = [TAP, { line: 1, left, sound: word(0.25) }, { line: 1, after: 6, tells: { type: "pong" } }];
+    const slow = await call({ lines: [12], answer: [{ type: "carry_on", nobody: true, yes: "", ms: 7000 }], says });
+    assert.equal(yeses(slow).length, 1, JSON.stringify(slow.sent));
+  });
+}
+
 const NOISE = { type: "state", state: "listening" };
 for (const after of [0.2, 0.3, 0.4]) {
   test(`a tap while he reads outlives a cough ${after} s after him`, async () => {

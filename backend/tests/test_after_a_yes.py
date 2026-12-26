@@ -31,15 +31,67 @@ def _speech_to_text_fails(monkeypatch):
     monkeypatch.setattr("app.session.transcribe", fails)
 
 
-@pytest.mark.parametrize("words", ["Hold it!", "Hold up.", "What?", "Hello?", "Three hundred.", "Maria Lopez."])
-async def test_a_short_word_after_a_yes_that_waits_stops_him(google, hears, words):  # noqa: F811
-    """The page keeps "Yes, send it." until he has finished. "Hold it!" was then taken for a scrap of sound, and the money went out."""
+async def _a_yes_waits(caller, hears, tapped):  # noqa: F811
+    """The page keeps it until he has finished. Of one that was tapped the server hears only with the next sound."""
+    if not tapped:
+        await _over_his_last_words(caller, hears, "Yes, send it.", 1.6)
+        assert caller.seen("carry_on")[-1]["yes"] == "Yes, send it."
+    return {"kept": True} if tapped else {}
+
+
+@pytest.mark.parametrize("tapped", [False, True])
+@pytest.mark.parametrize("words", ["Hold it!", "Hold up.", "Nevermind.", "Don\u2019t."])
+async def test_a_short_no_after_a_yes_that_waits_stops_him(google, hears, words, tapped):  # noqa: F811
+    """"Hold it!" was taken for a scrap of sound, and the money went out."""
     caller = await _at_the_read_back()
-    await _over_his_last_words(caller, hears, "Yes, send it.", 1.6)
-    assert caller.seen("carry_on")[-1]["yes"] == "Yes, send it."
+    kept, hears["text"] = await _a_yes_waits(caller, hears, tapped), words
     flushed = len(caller.seen("flush"))
-    await _aside(caller, hears, words, left=0.6)
+    for message in (SCRAP, {"type": "speech_end", "left": 0.6, "aside": True, **kept}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.5)
     assert len(caller.seen("flush")) > flushed and not caller.session.state.transfers(), "the page forgets the yes with that"
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("tapped, noisy", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("words", ["What?", "Three hundred.", "Maria Lopez.", "Leave it.", "Hello.", "$100."])
+async def test_after_any_other_short_word_he_goes_on_and_asks_for_the_yes_again(google, hears, words, tapped, noisy):  # noqa: F811
+    """It can be a syllable of his own voice or of a song, and then he mustn't begin all over again. It can be the caller too, who wants
+    something else by now, and the money went out."""
+    caller = await _at_the_read_back()
+    _speaks_on(caller)
+    kept, hears["text"] = await _a_yes_waits(caller, hears, tapped), words
+    flushed = len(caller.seen("flush"))
+    for message in (SCRAP, {"type": "speech_end", "left": 0.6, "aside": True, "noisy": noisy, **kept}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.5)
+    assert caller.seen("carry_on")[-1]["forget"] is True and len(caller.seen("flush")) == flushed
+    await _played_and_asks(caller)
+    await caller.transport.inbox.put({"type": "text", "text": "Yes, send it."})
+    await _until(lambda: caller.session.state.transfers())
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words", ["Mm-hm.", ""])
+async def test_somebody_who_only_listens_takes_no_tap_back(google, hears, words):  # noqa: F811
+    caller = await _at_the_read_back()
+    flushed, hears["text"] = len(caller.seen("flush")), words
+    for message in (SCRAP, {"type": "speech_end", "left": 2.0, "aside": True, "kept": True}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.5)
+    assert len(caller.seen("flush")) == flushed and not caller.seen("carry_on")[-1].get("forget")
+    await caller.hang_up()
+
+
+async def test_a_no_that_is_cut_in_two_when_the_sound_is_given_up(google, hears):  # noqa: F811
+    """The first half of "No, wait" was here, and the page gave up the sound. Nobody heard it, and the yes before it sent the money."""
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+    for message in ({"type": "text", "text": "Yes, send it."}, *(SCRAP,) * 3, {"type": "no_sound"}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(3)
+    assert not caller.session.state.transfers()
     await caller.hang_up()
 
 
@@ -51,21 +103,6 @@ async def test_and_so_do_words_that_nobody_wrote_down(google, hears, monkeypatch
     await _over_his_last_words(caller, hears, "", 0.8)
     await _until(lambda: caller.seen("agent")[-1]["text"] == MISHEARD)
     assert len(caller.seen("flush")) > flushed and caller.seen("agent")[-1]["text"] == MISHEARD
-    await caller.hang_up()
-
-
-@pytest.mark.parametrize(
-    "words, noisy, stops", [("What?", False, True), ("Three hundred.", False, True), ("Hold it!", True, True), ("Leave it.", True, True), ("Mm-hm.", True, False), ("", False, False), ("", True, False)]
-)
-async def test_after_a_tap_too(google, hears, words, noisy, stops):  # noqa: F811
-    """A tap on "Yes, send it" waits on the page until he has finished. The server didn't know of it: "What?" was a scrap of sound, and the
-    money went out. In a loud room too, where that word may be the song's: he rather reads it out again."""
-    caller = await _at_the_read_back()
-    flushed, hears["text"] = len(caller.seen("flush")), words
-    for message in (SCRAP, {"type": "speech_end", "left": 2.0, "aside": True, "kept": True, "noisy": noisy}):
-        await caller.transport.inbox.put(message)
-    await asyncio.sleep(0.5)
-    assert (len(caller.seen("flush")) > flushed) is stops
     await caller.hang_up()
 
 

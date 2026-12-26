@@ -378,6 +378,21 @@ def test_the_next_call_over_another_network_knows_what_was_sent(client, address,
         assert again.until("tool", name="verify_caller")["result"]["balances"]["USD"] == dollars
 
 
+def test_also_when_a_call_in_between_was_never_taken(client, monkeypatch):
+    with Page(client) as page, Page(client, address=TRAIN) as refused, Page(client, address=TRAIN) as again:
+        _read_back(page)
+        page.types("Yes, send it.")
+        page.until("tool", name="confirm_transfer")
+        page.his_turn_ends()
+        with monkeypatch.context() as full:
+            full.setattr(desk, "begin_call", lambda _: False)
+            assert refused.start(after=page.key)["type"] == "denied"
+        again.start(after=refused.key)
+        again.his_turn_ends()
+        again.types(WHO)
+        assert again.until("tool", name="verify_caller")["result"]["balances"]["USD"] == 2747.60
+
+
 def test_a_page_that_has_been_away_for_long_doesn_t_keep_the_line(live, monkeypatch):
     monkeypatch.setattr(desk, "STILL_THERE_SECONDS", 1.5)
     with Page(live) as page, Page(live) as other:

@@ -121,6 +121,7 @@ const CUT_OFF: Partial<Record<Ending, Notice>> = {
 };
 /** The line dropped or they hung up while a yes would have sent it, so the page can't know whether he had one. */
 const NOT_ANSWERED: Notice = { text: "The line dropped before he could answer.", next: "If you had already said yes, it may have been sent. Call again and ask for your balance." };
+const SENDS_NOTHING = /^\W*(?:no|nope|nah|don['’]?t|do not|cancel|stop|wait|hold|never ?mind)\b|\?\W*$/i; // Of what is typed.
 const HUNG_UP_FIRST: Notice = { ...NOT_ANSWERED, text: "You hung up before he could answer." };
 /** After a gap the news of it can come together with the end of the call. */
 const JUST_SENT: Notice = { text: "It was sent, and then the line dropped.", next: "Check your connection, then start a call again." };
@@ -346,7 +347,10 @@ export default function App() {
           heldBack: (on) => setNotice((now) => (on ? HELD_BACK : now === HELD_BACK ? null : now)),
           lost: (noisy) => setNotice(lostNotice(noisy)),
           record: setHisVoice,
-          kept: (on) => setNotice((now) => (on ? KEPT : now === KEPT ? null : now)),
+          kept: (on) => {
+            unanswered.current = !on; // It hasn't gone out as long as it waits here.
+            setNotice((now) => (on ? KEPT : now === KEPT ? null : now));
+          },
           you: (text) => {
             setOffered(false);
             setNotice((now) => (now?.typeInstead ? null : now));
@@ -509,8 +513,8 @@ export default function App() {
     const cents = (_: string, make: string, whole: string, rest: string) => `${make}${whole.replace(/[.,]/g, "")}.${rest}`;
     const line = text.replace(/^(Make it )([\d.,]*\d)[.,](\d\d?)(?!\d)/, cents).trim();
     if (!line || !callRef.current) return;
+    unanswered.current ||= !SENDS_NOTHING.test(line);
     callRef.current.sendText(line);
-    unanswered.current = true;
     setDraft("");
     // The suggestion that was pressed is about to go. On a phone, focus would open the keyboard.
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });

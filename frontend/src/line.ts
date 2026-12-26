@@ -56,7 +56,7 @@ export function warmLine() {
   }
 }
 
-let before = ""; // The key of this page's last call. He may not have heard that it's over.
+let before = ""; // The key of this page's last call. He may not have heard that it's over, and what was sent on it is gone from the balance.
 
 export class Line {
   readyState = CONNECTING;
@@ -68,6 +68,7 @@ export class Line {
   private trip: number;
   private weak: boolean; // The page found it so, or it has shown itself so since.
   private key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  private after = before;
   private socket: WebSocket | null = null;
   private trying: WebSocket | null = null; // A connection that isn't open yet. Never two, since browsers let the second wait for the first.
   private triedAt = 0;
@@ -196,7 +197,7 @@ export class Line {
   }
 
   private start() {
-    this.socket?.send(JSON.stringify({ type: "start", line: this.key, ...(before && before !== this.key ? { after: before } : {}) }));
+    this.socket?.send(JSON.stringify({ type: "start", line: this.key, after: this.after || undefined }));
     before = this.key;
     this.begun = this.settled = true;
     if (this.weak || this.trip > FAR_MS) this.askSmall();
