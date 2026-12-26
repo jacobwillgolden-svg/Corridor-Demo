@@ -485,7 +485,8 @@ def test_a_yes_from_the_gap_counts_if_the_read_back_was_heard_before_it(client):
         assert page.steps()[-1] == ("confirm_transfer", True)
 
 
-def test_a_yes_from_the_gap_is_no_answer_to_a_read_back_that_came_after_it(client):
+@pytest.mark.parametrize("order, yes", [(SEND, "Yes, send it."), ("Swap 100 dollars to USDC.", "Yes, swap it.")])
+def test_a_yes_from_the_gap_is_no_answer_to_a_read_back_that_came_after_it(client, order, yes):
     with Page(client) as page:
         page.start()
         page.his_turn_ends()
@@ -493,15 +494,43 @@ def test_a_yes_from_the_gap_is_no_answer_to_a_read_back_that_came_after_it(clien
         page.until("tool", name="verify_caller")
         page.his_turn_ends()
         page.breaks()
-        page.ours += [{"type": "text", "text": SEND}, {"type": "text", "text": "Yes, send it."}]
+        page.ours += [{"type": "text", "text": order}, {"type": "text", "text": yes}]
         page.back()
         page.until("tool", name="prepare_transfer")
         page.his_turn_ends()
         page.his_turn_ends()
         assert ("confirm_transfer", True) not in page.steps()
-        page.types("Yes, send it.")
+        page.types(yes)
         page.until("tool", name="confirm_transfer")
         assert page.steps()[-1] == ("confirm_transfer", True), "he has asked again, and this one counts"
+
+
+@pytest.mark.parametrize("before, after", [([], ["Yes.", "Yes, send it."]), (["Yes."], ["Yes, send it."])])
+def test_a_yes_to_the_read_back_counts_whatever_other_yes_is_there(client, before, after):
+    """In a gap nobody answers, so they say it twice. The second was more that they had said, and he refused the first. A yes from before the
+    read-back had him read it out again. Either way the good one was too early for that, he refused it as well, and read it out a third time."""
+    with Page(client) as page:
+        page.start()
+        page.his_turn_ends()
+        page.types(WHO)
+        page.until("tool", name="verify_caller")
+        page.his_turn_ends()
+        page.breaks()
+        page.ours += [{"type": "text", "text": text} for text in (SEND, *before)]
+        page.plays = False
+        page.back()
+        page.until("tool", name="prepare_transfer")
+        turn = page.until("turn")
+        page.breaks()
+        page.ours += [{"type": "played", "n": turn["n"]}, *({"type": "text", "text": text} for text in after)]
+        page.plays = True
+        page.back()
+        page.until("tool", name="confirm_transfer")
+        assert page.steps()[-1] == ("confirm_transfer", True)
+        page.his_turn_ends()
+        page.types("What's my balance?")
+        page.his_turn_ends()
+        assert page.steps().count(("confirm_transfer", True)) == 1
 
 
 def test_the_end_of_another_line_isn_t_the_end_of_the_read_back(client):

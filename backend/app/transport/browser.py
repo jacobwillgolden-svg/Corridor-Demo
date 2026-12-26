@@ -49,7 +49,7 @@ class BrowserAudioTransport:
     the messages they take. When the connection breaks, the call waits here, and the page comes on a new one with its key and its
     count: {"type": "again", "line": key, "got": 41}. It hears the count of this end ({"type": "line", "got": 12}), and each sends what
     the other hasn't had. So everything arrives once and in its order, a yes too, and who is calling doesn't have to be checked again.
-    Not counted: start, again, line, ping and pong. What was said while the page was away is marked as `late`.
+    Not counted: start, again, line, ping and pong.
 
     From a {"type": "small"} on, the sound of whoever sent it is a quarter of the size (small_sound.py). After a {"type": "no_sound"} the
     page wants none.
@@ -67,7 +67,6 @@ class BrowserAudioTransport:
         self._taking = asyncio.Lock()  # One message after the other, also while two connections change places.
         self._taken = 0  # Messages from the page.
         self._small_in = False
-        self._late = False  # What comes now has waited on the phone while the connection was gone.
 
         self._waiting: deque[tuple[str, Any]] = deque()  # Not sent yet.
         self._unsure: deque[tuple[str, Any]] = deque(maxlen=KEPT)  # Sent, and not confirmed.
@@ -146,7 +145,7 @@ class BrowserAudioTransport:
         self._sent -= len(self._unsure)
         self._waiting.extendleft(reversed(self._unsure))
         self._unsure.clear()
-        self.socket, self.away_since, self._late = socket, 0.0, True
+        self.socket, self.away_since = socket, 0.0
         self._writer = asyncio.create_task(self._write(socket))
         if not self._closing:
             await self._inbox.put({"type": "came_back", "seconds": gone_for})
@@ -175,10 +174,8 @@ class BrowserAudioTransport:
                 said = self._understood(message)
                 if said.get("type") == "ping":
                     self._confirm(said.get("got"))
-                    self._late = False
                 else:
                     self._taken += 1
-                    said["late"] = self._late
                 if said.get("type") == "small" and not self._small_in:
                     self._small_in = True
                     self._send("small", {"type": "small"})

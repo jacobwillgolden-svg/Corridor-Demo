@@ -561,3 +561,45 @@ async def test_a_yes_typed_before_he_has_read_it_out_gets_it_read_out_again(goog
     await caller.says("yes")
     assert len(caller.session.state.transfers()) == 1
     await caller.hang_up()
+
+
+@pytest.mark.parametrize("seconds", [0, 0.5])
+async def test_unless_they_say_yes_to_it_now(google, seconds):  # noqa: F811
+    """One that was tapped while he read it out comes right behind his last word. The early one came first and had him read it all out again,
+    the good one was too early for that, and he read it out a third time."""
+    caller = Caller()
+    await caller.turn()
+    await caller.says(ID)
+    _speaks_on(caller)
+    turns = len(caller.seen("turn"))
+    for words in (SEND, "yes"):
+        await caller.transport.inbox.put({"type": "text", "text": words})
+    await _until(lambda: len(caller.seen("turn")) > turns)
+    await caller.transport.inbox.put({"type": "played"})
+    await asyncio.sleep(seconds)
+    await caller.transport.inbox.put({"type": "text", "text": "Yes, send it."})
+    await _until(lambda: caller.session.state.transfers(), 4)
+    assert len(caller.session.state.transfers()) == 1 and str(caller.seen("agent")).count("Please confirm") == 1
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("more, sent", [(["Yes, send it."], 1), (["Thank you."], 1), (["Yes.", "No, wait."], 0)])
+async def test_one_more_yes_takes_nothing_back(google, more, sent):  # noqa: F811
+    """Two taps on the button. "The caller said more", so he refused the first one, read it all out again, and refused the second as well."""
+    caller = await _at_the_read_back()
+    for message in ({"type": "played"}, *({"type": "text", "text": words} for words in ("Yes, send it.", *more))):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: caller.session.state.transfers() or "wait" in str(caller.seen("you")), 12)
+    assert len(caller.session.state.transfers()) == sent and str(caller.seen("agent")).count("Please confirm") == 2 - sent
+    await caller.hang_up()
+
+
+async def test_a_tap_and_a_word_at_once_are_one_yes(google, hears):  # noqa: F811
+    """The word, right after his last one, cut off his answer to the tap."""
+    caller = await _at_the_read_back()
+    hears.update(text="Yes.", seconds=0.2)
+    for message in ({"type": "played"}, {"type": "text", "text": "Yes, send it."}, SCRAP, {"type": "speech_end", "left": 0}):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: "is sent" in caller.seen("agent")[-1]["text"])
+    assert len(caller.session.state.transfers()) == 1 and "is sent" in caller.seen("agent")[-1]["text"]
+    await caller.hang_up()

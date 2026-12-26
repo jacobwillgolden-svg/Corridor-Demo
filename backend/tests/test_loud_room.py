@@ -225,6 +225,40 @@ async def test_nor_is_one_from_before_he_has_read_the_same_out_again(google, ear
     await caller.hang_up()
 
 
+@pytest.mark.parametrize("typed", [True, False])
+async def test_nor_is_a_stuttered_one(google, ear, monkeypatch, typed):  # noqa: F811
+    """The money rules get "Y-yes" as "yes", so whatever asks when a yes came has to see one in it as well."""
+    caller = Caller()
+    await caller.turn()
+    await caller.says(ID)
+    monkeypatch.setattr(caller.session, "_agrees", lambda text: False)  # "First name Maria, last name Gonzalez.": the model gets that, the script doesn't.
+    ear[:] = ["Y-yes, send it."]
+    yes = [{"type": "text", "text": "Y-yes, send it."}] if typed else [LOUD_SOUND[0], {"type": "speech_end"}]
+    await caller.turn({"type": "text", "text": SEND}, *yes)
+    assert caller.seen("agent")[-1]["text"].endswith("Shall I send it?")
+    await asyncio.sleep(1)
+    assert not caller.session.state.transfers()
+    await caller.says("Y-yes, send it.")
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("noisy", [True, False])
+async def test_he_asks_about_one_that_began_before_he_had_read_it_out(google, ear, noisy):  # noqa: F811
+    """The sound came in while he was still thinking, and its end only once he had read it all out. Nobody knows when in it the yes was."""
+    caller = Caller()
+    await caller.turn()
+    await caller.says(ID)
+    ear[:] = ["Yes, send it.", "Yes, send it."]
+    await caller.transport.inbox.put(LOUD_SOUND[0])
+    await caller.says(SEND)
+    await caller.turn({"type": "speech_end", **({"noisy": True} if noisy else {})})
+    assert caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN and not caller.session.state.transfers()
+    await caller.says("Yes, send it.")
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
 async def test_a_whole_yes_right_after_his_last_word_is_heard_twice_and_counts(google, ear):  # noqa: F811
     """The page says that the end of his line can be in it. He asked for a yes again and again, and from the third time on he said nothing."""
     caller = await _waiting_for_a_yes()
@@ -263,6 +297,26 @@ async def test_a_yes_that_goes_on_isnt_one(google, monkeypatch):  # noqa: F811
     await _until(lambda: not caller.session.turn_lock.locked())
     assert not caller.session.state.transfers()
     assert [event["text"] for event in caller.seen("you")][-2:] == ["Yes, send it.", "No, wait."], "in the order they were said"
+    await caller.hang_up()
+
+
+async def test_a_tap_counts_though_he_isnt_sure_of_the_words(google, monkeypatch):  # noqa: F811
+    """They said it and tapped. He listened to it a second time, heard something else and asked, and for that he refused the tap."""
+    tries = ["Yes, send it.", "Guess who's sending it."]
+
+    def slowly(pcm, live=False):
+        words = tries.pop(0)
+        time.sleep(0.5)
+        return words
+
+    monkeypatch.setattr("app.session.transcribe", slowly)
+    monkeypatch.setattr("app.session.transcribe_again", slowly)
+    caller = await _waiting_for_a_yes()
+    for message in LOUD_SOUND:
+        await caller.transport.inbox.put(message)
+    await _until(lambda: not tries)
+    await caller.says("Yes, send it.")
+    assert len(caller.session.state.transfers()) == 1
     await caller.hang_up()
 
 
