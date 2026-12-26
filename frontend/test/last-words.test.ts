@@ -19,7 +19,7 @@ const word = (seconds: number, loud = 0.2) =>
   Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => loud * (Math.sin((2 * Math.PI * 210 * i) / RATE) + 0.5 * Math.sin((2 * Math.PI * 420 * i) / RATE)));
 
 /** When it's said: so long before he has finished, into his line, or after it. */
-type Says = { line: number; left?: number; into?: number; after?: number; sound: Float32Array };
+type Says = { line: number; left?: number; into?: number; after?: number; sound?: Float32Array; taps?: string };
 type Sent = { type: string; time: number; heard: number; aside?: boolean; left?: number; text?: string; k?: number };
 type Answer = Record<string, unknown> & { ms?: number };
 
@@ -86,9 +86,10 @@ async function call({ lines, says, hello = 1, far = 0, late = 0, answer = { type
       const until = Math.max(...world.played.filter(({ to }) => to === Infinity).map(({ from, samples, rate }) => from + samples.length / rate)); // As it stands. After a pause it's later.
       const due = one.into !== undefined ? began + one.into : one.left !== undefined ? until - one.left : ended + one.after!;
       if (world.seconds < due) continue;
-      if (one.left !== undefined && (world.seconds < began + 1 || (left.length < says.length && world.seconds < (sent.findLast(({ type }) => type === "speech_end")?.time ?? Infinity) + 0.5))) continue;
+      if (one.left !== undefined && (world.seconds < began + 1 || (sounds.length && world.seconds < (sent.findLast(({ type }) => type === "speech_end")?.time ?? Infinity) + 0.5))) continue;
       left.splice(left.indexOf(one), 1);
-      sounds.push({ from: world.at + 128, sound: one.sound });
+      if (one.taps) talk.sendText(one.taps);
+      if (one.sound) sounds.push({ from: world.at + 128, sound: one.sound });
       at.push(world.seconds);
     }
   }
@@ -186,3 +187,24 @@ for (const left of [0.6, 0.45, 0.3, 0.15]) {
     assert.equal(await passedOn({ type: "flush" }), 0);
   });
 }
+
+const TAP = { line: 1, into: 1.5, taps: "Yes, send it." };
+const yeses = ({ sent }: { sent: Sent[] }) => sent.filter(({ type }) => type === "text");
+
+for (const when of [{ left: 0.5 }, { left: 0.3 }, { left: 0.1 }, { left: 0.02 }, { after: 0 }, { after: 0.1 }, { after: 0.3 }]) {
+  test(`a tap on "Yes, send it" while he reads doesn't count if they say "No, wait.", ${JSON.stringify(when)}`, async () => {
+    // It went out in the moment he had finished, and the money with it, before their first word had come through.
+    assert.deepEqual(yeses(await call({ lines: [6], says: [TAP, { line: 1, ...when, sound: word(0.9) }] })), []);
+  });
+}
+
+test("a tap while he reads is passed on when he has finished and nobody speaks, and also after a cough", async () => {
+  const quiet = await call({ lines: [6], says: [TAP] });
+  const played = quiet.sent.find(({ type }) => type === "played")!;
+  assert.ok(yeses(quiet).length === 1 && yeses(quiet)[0].time >= played.time && yeses(quiet)[0].time < played.time + 0.8, JSON.stringify(yeses(quiet)));
+  assert.equal(yeses(await call({ lines: [6], answer: [{ type: "carry_on", nobody: true, yes: "" }], says: [TAP, { line: 1, left: 0.3, sound: word(0.25) }] })).length, 1);
+});
+
+test("a tap while he reads is given up when somebody goes on speaking after him, whatever that is", async () => {
+  assert.deepEqual(yeses(await call({ lines: [6], says: [TAP, { line: 1, after: 0.05, sound: voice(14, 0.3, RATE, 210) }] })), []);
+});

@@ -155,6 +155,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   let keptYes = "";
   let typedYes = false;
   let passing = 0;
+  let waitsSince = 0; // Since when it could go out, and waits for what they may still say.
   let loudAt = -Infinity; // When the caller was last heard.
   let hisToo = false; // They began over his voice, or right after it, so the end of his own line can be in what is sent.
   let sounds = 0; // That have begun so far. The server's answer to one over him names it.
@@ -188,16 +189,16 @@ export function startCall(events: CallEvents, talk = true): Call {
   }
   voice.onIdle(sendPlayed);
 
-  /** A yes said over his last words, unless they go on: then those words count. One that was typed or tapped always does. */
+  /** A yes from before he had finished, said, typed or tapped, unless they go on: then what they said last counts. */
   function sayYes() {
     window.clearTimeout(passing);
     if (!keptYes) return;
-    if (!typedYes) {
-      if (talking && !hisToo) return forgetYes();
-      if (askedAt && performance.now() - askedAt > HOLD_MS) return forgetYes();
-      // What came after it over his last words may be a "no", or only a cough. The server will say.
-      if (talking || askedAt || performance.now() - loudAt < GOES_ON_MS) return void (passing = window.setTimeout(sayYes, GOES_ON_MS));
-    }
+    if (talking && !hisToo) return forgetYes();
+    const now = performance.now();
+    waitsSince ||= now;
+    if (now - waitsSince > HOLD_MS) return forgetYes();
+    // What came after it over his last words may be a "no", or only a cough. The server will say.
+    if (talking || askedAt || now - loudAt < GOES_ON_MS || (typedYes && now - waitsSince < GOES_ON_MS)) return void (passing = window.setTimeout(sayYes, GOES_ON_MS));
     send({ type: "text", text: keptYes });
     forgetYes();
   }
@@ -206,6 +207,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     window.clearTimeout(passing);
     if (keptYes) events.kept(false);
     keptYes = "";
+    waitsSince = 0;
   }
 
   function hold() {
