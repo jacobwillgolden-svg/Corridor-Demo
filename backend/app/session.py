@@ -51,6 +51,7 @@ from app.manners import filthy
 from app.redaction import redact, redact_value
 from app.coins import SWAPS
 from app.numbers import extract_numbers
+from app.policy import _AMOUNT_WORD
 from app.script import ASK_PHONE, NO_DOMESTIC, SENT_ALREADY, SWAPPED_ALREADY, WHAT_NEXT, Desk, out_of_place, read_call, signs_off, speaks_another_language, what_to_change
 from app.stranger import fits_a_stranger
 from app.transport.protocol import AudioTransport
@@ -307,7 +308,7 @@ class CallSession:
 
     def _caller_is_talking(self) -> bool:
         """Another line is waiting for its turn, or enough sound has come in for a word."""
-        there_before = self.sound_from < self.typed_at - THERE_BEFORE_SECONDS
+        there_before = self.sound_from < self.typed_at - THERE_BEFORE_SECONDS and self.clock() > self.typed_at + SETTLE_SECONDS  # Unless it ends by then: words.
         return sum(not task.done() for task in list(self.tasks)) > 1 or len(self.pcm_buf) > TALKING_BYTES and not there_before
 
     async def _or_misheard(self, work) -> None:
@@ -560,8 +561,8 @@ class CallSession:
         text = " ".join((text or "").split())
         if over:
             left = float(left) if turn == self.turn_index else MORE_TO_COME  # By now he may be saying the next line, and this is no answer to it.
-            text = _the_callers(text, self.line, left)
-            if await self._still_his_turn(text, left, how):
+            whole, text = text, _the_callers(text, self.line, left)
+            if await self._still_his_turn(text, left, how, whole):
                 return
             await self._barge_in()
             if how.aside and not self._room_for_a_turn():
@@ -635,7 +636,8 @@ class CallSession:
 
     def _says_what_to_do(self, text: str) -> bool:
         """"Tell me in a few words what to do." "Send 50 USDT to Maria." That's the yes he asked for, if it is what he has read out."""
-        return self.line.strip() == loud.BE_CERTAIN and loud.whole_yes(text) and not self._sends_it(text) and self._sends_it(f"Yes, {text}")
+        asked = self.line.strip() == loud.BE_CERTAIN and loud.whole_yes(text) and not _AMOUNT_WORD.search(text)  # "Send all of it" is another amount.
+        return asked and not self._sends_it(text) and self._sends_it(f"Yes, {text}")
 
     async def _ask_again(self, line: str, why: str, noisy: bool = True) -> None:
         """He says so once, and the page offers typing for as long as he can't make it out."""
@@ -646,7 +648,7 @@ class CallSession:
         elif not self.turn_lock.locked():
             await self._state("listening")
 
-    async def _still_his_turn(self, text: str, left: float, how: loud.How) -> bool:
+    async def _still_his_turn(self, text: str, left: float, how: loud.How, whole: str = "") -> bool:
         """Whether what was said over him leaves him the floor: a noise, his own voice, "mhm", or a yes before he has read it all."""
         reading_back = self.policy.prepared and not self.policy.readback_played
         # With a transfer waiting, no word of his own is the caller's yes, or his "Shall I send it?" would send it.
@@ -654,7 +656,8 @@ class CallSession:
         sure = not how.aside and (not self.policy.prepared or _TURNS_DOWN.search(text))
         own = text if sure else " ".join(text.split()[_his_words(text, _just_said(self.line, left), least=1):])
         at_the_end = left <= NEARLY_DONE_SECONDS
-        clear = not (how.aside or how.noisy) and self.policy._clear_yes(hearing.clean(own))  # "That's right."
+        # "That's right." But "250 balboas, that's right" says that of the balboas, and those are taken off as his.
+        clear = not (how.aside or how.noisy) and own == (whole or text) and self.policy._clear_yes(hearing.clean(own))
         over_him = self.speaking or left > 0  # If he has finished before this was written down, the page went on without an answer.
         if self._said_already(text):
             await self._carry_on(how, "a yes that he has")
@@ -669,7 +672,7 @@ class CallSession:
             await self._carry_on(how, "a yes over the read-back", own if at_the_end and (_A_YES.fullmatch(own) or clear) else "")
         elif (self.speaking or not at_the_end) and (_LISTENING.fullmatch(text) or _A_YES.fullmatch(text)):
             # A yes near the end of his question is an answer, once he has asked it. So is one to what he had read out before this line.
-            answers = at_the_end or self._sends_it(text) and not how.noisy
+            answers = at_the_end or self._sends_it(text) and not (how.noisy or how.aside)
             await self._carry_on(how, "listening", text if answers and _A_YES.fullmatch(text) else "")
         elif self.kept_yes:
             return False  # A yes of theirs waits until he has finished. Whatever they say after it may take it back: "Hold it!"
@@ -1075,8 +1078,11 @@ class CallSession:
             line = wrong[1] or FIXED_LINE
             await self._stopped(wrong[0], line, text)
             passed = [line]
-        if len(passed) > MOST_SENTENCES:  # What he asks stays whole: the last sentence, or all of a read-back.
+        if len(passed) > MOST_SENTENCES:  # What he asks stays whole: the last sentence, or all of a read-back and his warnings before it.
             asks = next((at for at, line in enumerate(passed) if line.startswith("Please confirm")), len(passed) - 1)
+            ready = next((item["result"] for item in reversed(self.state.tool_events) if item["name"] == "prepare_transfer"), {})
+            while asks and passed[asks - 1] in f"{ready.get('heads_up')} {ready.get('readback')}":
+                asks -= 1
             passed = [*passed[: max(0, MOST_SENTENCES - len(passed) + asks)], *passed[asks:]]
         passed = passed or [FAIL_LINE]
         for line in [" ".join(passed)] if self.google_voice else passed:

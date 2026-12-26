@@ -12,7 +12,7 @@ const MOST = {
   // It was 9,000 before he could tell the caller from his own voice and from a loud room, and before a tapped yes waited for a "No, wait".
   // That code has to be there when the microphone opens, and takes 20 ms at 1.5 Mbit/s. The networks behind it come later, and only where the
   // line has room for them.
-  "what a call needs besides": 12_900,
+  "what a call needs besides": 13_000,
   "the rest of the first screen": 90_000,
   "the page below the call": 25_000,
 };

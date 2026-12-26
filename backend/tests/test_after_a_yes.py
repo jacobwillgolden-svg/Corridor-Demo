@@ -116,6 +116,28 @@ async def test_send_it_please_right_after_his_question(google, hears, words):  #
     await caller.hang_up()
 
 
+@pytest.mark.parametrize("words", ["Yes.", "Yeah.", "Sure.", "Send it."])
+async def test_a_scrap_of_sound_over_that_question_sends_nothing(google, hears, words):  # noqa: F811
+    """It may be a song's "yeah", or a syllable of his own that was written down as any word at all."""
+    caller = await _at_the_read_back()
+    _speaks_on(caller)
+    await _aside(caller, hears, "Yes.", left=0.9)
+    await _played_and_asks(caller)
+    for left in (3.5, 60):
+        await _aside(caller, hears, words, left=left)
+        assert caller.seen("carry_on")[-1]["yes"] == ""
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words", ["The network fee, that's right.", "The Tron network, that's correct.", "It can't be called back, correct."])
+async def test_a_detail_said_back_is_no_yes(google, hears, words):  # noqa: F811
+    """With his own words taken off the front, "that's right" was left, and that sent the money before he had asked."""
+    caller = await _at_the_read_back()
+    await _over_his_last_words(caller, hears, words, 1.0)
+    assert not [event for event in caller.seen("carry_on") if event["yes"]] and not caller.session.state.transfers()
+    await caller.hang_up()
+
+
 async def _read_out_and_heard(caller):
     await caller.transport.inbox.put({"type": "played"})
     await asyncio.sleep(0.1)
@@ -130,6 +152,22 @@ async def test_a_song_that_was_there_before_doesnt_take_a_tapped_yes_back(google
     await asyncio.sleep(1.0)
     await caller.says("Yes, send it.")
     assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
+async def test_a_tap_in_the_middle_of_a_sentence_waits_for_its_end(google, hears):  # noqa: F811
+    """ "Hmm, is that the right Maria?", a tap, and "No, stop."."""
+    caller = await _at_the_read_back()
+    await _read_out_and_heard(caller)
+    for _ in range(4):
+        await caller.transport.inbox.put(SCRAP)
+    await asyncio.sleep(1.2)
+    await caller.transport.inbox.put({"type": "text", "text": "Yes, send it."})
+    await asyncio.sleep(0.8)
+    hears["text"] = "Hmm, is that the right Maria? No, stop."
+    await caller.transport.inbox.put({"type": "speech_end"})
+    await asyncio.sleep(3.5)
+    assert not caller.session.state.transfers()
     await caller.hang_up()
 
 

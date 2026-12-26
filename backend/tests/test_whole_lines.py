@@ -503,6 +503,19 @@ async def test_a_long_answer_still_ends_with_all_he_asks(google, monkeypatch, en
     await caller.hang_up()
 
 
+async def test_nor_does_it_leave_out_a_warning():
+    """ "Check the zeros: you usually send Ada about $120" was cut for the answers before it, and the page said that he had said it."""
+    caller = Caller(live=False)
+    await caller.turn()
+    await caller.says(ID)
+    await caller.says("How long does it take? What's the rate? Send 2000 dollars of ether to Ada.")
+    said = " ".join(event["text"] for event in caller.seen("agent"))
+    assert "Check the zeros" in said and "Please confirm: send 0.8 ether" in said and said.endswith("Shall I send it?"), said
+    await caller.says("Yes.")
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
 def test_two_pieces_of_sound_in_one_message():
     import base64
 

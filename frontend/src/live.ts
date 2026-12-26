@@ -161,6 +161,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   let hisToo = false; // They began over his voice, or right after it, so the end of his own line can be in what is sent.
   let sounds = 0; // That have begun so far. The server's answer to one over him names it.
   let askedAt = 0; // When the last of them went out, until it's answered.
+  let asked = 0; // Which one that was. 0 if it came after him, and then the answer is "you" or "listening".
   let allHere = false; // His greeting has come.
   let speaking = false; // By the server: between two sentences the page has nothing to play.
   let greeted = false; // Until then it's his turn, whatever the server calls it.
@@ -190,16 +191,18 @@ export function startCall(events: CallEvents, talk = true): Call {
   }
   voice.onIdle(sendPlayed);
 
-  /** A yes from before he had finished, said, typed or tapped, unless they go on: then what they said last counts. */
+  /** A yes from before he had finished, said, typed or tapped, unless they go on: then what they said last counts. A noise takes no tap back. */
   function sayYes() {
     window.clearTimeout(passing);
     if (!keptYes) return;
-    if (talking && !hisToo) return forgetYes();
+    if (talking && !hisToo && !typedYes) return forgetYes();
     const now = performance.now();
     waitsSince ||= now;
-    if (now - waitsSince > HOLD_MS) return forgetYes();
-    // What came after it over his last words may be a "no", or only a cough. The server will say.
-    if (talking || askedAt || now - loudAt < GOES_ON_MS || (typedYes && now - waitsSince < GOES_ON_MS)) return void (passing = window.setTimeout(sayYes, GOES_ON_MS));
+    const waited = now - waitsSince;
+    if (waited > HOLD_MS) return forgetYes();
+    // What came after it may be a "no", or only a cough. The server will say. A drum is loud again and again, and never sent.
+    const quiet = now - loudAt >= GOES_ON_MS || (typedYes && waited >= 2 * GOES_ON_MS);
+    if (talking || askedAt || !quiet || (typedYes && waited < GOES_ON_MS)) return void (passing = window.setTimeout(sayYes, GOES_ON_MS));
     send({ type: "text", text: keptYes });
     forgetYes();
   }
@@ -393,6 +396,7 @@ export function startCall(events: CallEvents, talk = true): Call {
       case "mode":
         events.mode(asMode(said.mode));
         if (said.mode !== "live") {
+          if (talking) forgetYes(); // The end of what they are saying is never heard. It may be a "no".
           stopMic();
           carryOn(); // Nobody is over him any more.
           events.mic("off");
@@ -408,6 +412,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         events.closed(asClosed(said.closed) || "off", String(said.opens ?? ""));
         break;
       case "you":
+        forgetYes();
         events.you(text);
         break;
       case "lost":
@@ -438,8 +443,8 @@ export function startCall(events: CallEvents, talk = true): Call {
         if (said.k === undefined || said.k === sounds) {
           if (said.nobody) echo.wrong(); // Not if they have spoken since: that sound was as loud as they are, and not as he is.
           else echo.right();
-          askedAt = 0;
         }
+        if (said.k === undefined || said.k === asked) askedAt = 0;
         if (said.yes) [keptYes, typedYes] = [String(said.yes), false]; // Said over his last words, so it's passed on once he has finished.
         carryOn();
         if (!voice.busy() && !awaitingPlayed) sayYes();
@@ -470,6 +475,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         if (greeted && STATES.includes(String(said.state))) events.state(said.state as CallState);
         speaking = said.state === "speaking";
         if (said.state !== "listening") break;
+        if (!asked) askedAt = 0;
         if (sound.state !== "running") {
           // The phone stopped the sound, and the server stopped waiting for it. What's left of it isn't an answer now.
           letGo();
@@ -630,14 +636,17 @@ export function startCall(events: CallEvents, talk = true): Call {
       overHimEnds(awaitingPlayed ? voice.rest() : saidAll ? 0 : MORE_TO_COME, { aside: true });
     };
     const overHimEnds = (left: number, more = {}) => {
-      askedAt = performance.now();
+      [askedAt, asked] = [performance.now(), sounds];
       send({ type: "speech_end", left, k: sounds, ...(near.noisy() ? { noisy: true } : {}), ...more });
     };
 
     const endOfSpeech = () => {
       if (held) overHimEnds(awaitingPlayed ? voice.left() : MORE_TO_COME);
       else if (hisToo) overHimEnds(0);
-      else send({ type: "speech_end", ...(near.noisy() ? { noisy: true } : {}) });
+      else {
+        if (keptYes) [askedAt, asked] = [performance.now(), 0];
+        send({ type: "speech_end", ...(near.noisy() ? { noisy: true } : {}) });
+      }
       tooLong = held && sentFrames >= LONGEST_FRAMES;
       if (held) {
         window.clearTimeout(holding);

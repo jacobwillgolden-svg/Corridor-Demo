@@ -63,7 +63,7 @@ async def test_a_songs_yeah_sends_no_money(google, ear, sung):  # noqa: F811
     await caller.hang_up()
 
 
-@pytest.mark.parametrize("words, sent", [("Send 50 USDT to Maria.", 1), ("Send it to Maria, please.", 1), ("Send 60 USDT to Maria.", 0), ("Send 50 USDT to Priya.", 0)])
+@pytest.mark.parametrize("words, sent", [("Send 50 USDT to Maria.", 1), ("Send it to Maria, please.", 1), ("Send 60 USDT to Maria.", 0), ("Send 50 USDT to Priya.", 0), ("Send all of it.", 0)])
 async def test_the_few_words_he_asks_for_count(google, ear, words, sent):  # noqa: F811
     """ "Tell me in a few words what to do." "Send 50 USDT to Maria." "A clear yes is all I need." "Yes." And so on, round and round."""
     caller = await _waiting_for_a_yes()
