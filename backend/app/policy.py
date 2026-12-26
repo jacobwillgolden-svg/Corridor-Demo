@@ -102,7 +102,7 @@ _ASKS_CHANGE = re.compile(  # "She pays 900 a month" and "we're from Nigeria" as
     r"increase|up|down|reduce|cut|name|goes|go|to|wait)\b|\bit'?s (?!her |his |my |the |a )", re.IGNORECASE
 )
 _SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make it 248" is another amount.
-    r"\W*(?:so|yes|yeah|right|that's|i get)\b(?:\W+(?:i get|that's|about|dollars|bucks|and change|right|then|\d[\d,]*))+\W*", re.IGNORECASE
+    r"\W*(?:so|yes|yeah|right|that's|i get)\b(?:\W+(?:i get|that's|about|dollars|bucks|and change|right|then|\d[\d,]*(?:\.\d+)?))+\W*", re.IGNORECASE
 )
 AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: that is a second one, and it doesn't change the first.
     rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
@@ -1278,7 +1278,7 @@ class PolicyEngine:
         gets = float(quote.get("receive_amount") or 0)
         for turn in later_turns:
             if self.prepared.kind == coins.SELL and _SAYS_BACK.fullmatch(turn or ""):
-                turn = re.sub(rf"\b(?:{math.floor(gets)}|{math.ceil(gets)})\b", f"{gets:g}", turn.replace(",", ""))  # Without the cents.
+                turn = re.sub(rf"\b(?:{math.floor(gets)}|{math.ceil(gets)})\b(?!\.\d)", f"{gets:.2f}", turn.replace(",", ""))  # Without the cents.
             money = re.search(r"\$|\b(?:dollars?|bucks|usd)\b", turn or "", re.IGNORECASE)
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if not money and f"{value:g}" in ours:

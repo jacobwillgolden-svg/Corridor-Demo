@@ -98,7 +98,7 @@ def test_the_fee_comes_off_what_is_sold(coin, asked, swaps, gets):
 
 
 @pytest.mark.parametrize(('turn', 'counts'), [
-    ('So 248 then.', True), ('Yes, 248 dollars.', True), ('So I get 249 dollars.', True), ('250 less the fee.', True),
+    ('So 248 then.', True), ('Yes, 248.75.', True), ('Right, $248.75.', True), ('Yes, 248 dollars.', True), ('So I get 249 dollars.', True), ('250 less the fee.', True),
     ('Make it 249 dollars.', False), ('Actually 249.', False), ('No, 249 dollars.', False), ('So make it 248.', False), ('249 dollars of bitcoin.', False), ('So 247 then.', False),
 ])
 def test_a_yes_counts_once_the_sale_was_said_back(turn, counts):
