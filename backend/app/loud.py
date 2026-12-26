@@ -22,7 +22,7 @@ BE_CERTAIN = "I want to be certain I heard you. Tell me in a few words what to d
 WHICH_NUMBER = "The noise got into that number. Say it once more, or type it to me."
 TYPE_IT = "I still can't make it out. Type it to me, and I'll carry on."
 
-_WHAT_TO_DO = re.compile(r"\b(?:send|swap|confirm|transfer)\b", re.IGNORECASE)
+_WHAT_TO_DO = re.compile(r"\b(?:send|swap|sell|buy|confirm|transfer)\b", re.IGNORECASE)
 _AN_AMOUNT = re.compile(r"[$€£]|\d\.\d|\d\s?k\b|\b(?:hundred|thousand|grand|million|half|quarter|point|dollars?|bucks|cents?|usd[tc]?|btc|eth|bitcoins?|ether|coins?)\b", re.IGNORECASE)
 _GO_AHEAD = re.compile(r"\b(?:yes|yeah|yep|yup|sure|okay|ok)\b.*\bgo ahead\b", re.IGNORECASE)
 

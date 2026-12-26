@@ -60,6 +60,7 @@ log = logging.getLogger("corridor.session")
 
 BYTES_A_SECOND = 16_000 * 2
 TALKING_BYTES = BYTES_A_SECOND * 8 // 10  # 0.8 s: the half second kept from before he spoke, and a short word.
+THERE_BEFORE_SECONDS = 0.8  # Sound that began so long before a tap or a typed line is no answer to it. A song, mostly.
 _ASKS_TO_SEND = re.compile(
     r"\b(?:shall|should|can|may) (?:I|we)\b[^.?!]*\b(?:send|swap|go ahead|proceed)\b[^.?!]*\?|"
     r"\b(?:want|like|ready for|okay for|ok for) (?:me|us) to (?:send|swap|go ahead|proceed)\b[^.?!]*\?|\bready to (?:send|swap|proceed)\b[^.?!]*\?",
@@ -185,6 +186,7 @@ class CallSession:
         self.kept_yes = False  # The page has a yes that was said over his last words, and hands it over once he has finished.
         self.heard_out_at = self.read_out_at = 0.0  # When they had heard his last line to its end, and the last read-back.
         self.sound_from = 0.0  # When the sound that is in `pcm_buf` began to come in.
+        self.typed_at = 0.0  # When the line he is answering was typed or tapped. 0 if it was spoken.
         self.has_a_yes = False  # He is acting on one. Until he speaks, one more takes nothing back.
         self.heard_lines = 0
         self.ears = Ears()
@@ -302,7 +304,8 @@ class CallSession:
 
     def _caller_is_talking(self) -> bool:
         """Another line is waiting for its turn, or enough sound has come in for a word."""
-        return sum(not task.done() for task in list(self.tasks)) > 1 or len(self.pcm_buf) > TALKING_BYTES
+        there_before = self.sound_from < self.typed_at - THERE_BEFORE_SECONDS
+        return sum(not task.done() for task in list(self.tasks)) > 1 or len(self.pcm_buf) > TALKING_BYTES and not there_before
 
     async def _or_misheard(self, work) -> None:
         """Whatever breaks in a turn, the caller is answered and can go on."""
@@ -330,6 +333,7 @@ class CallSession:
             await self._stop_listening("off")
             return
         self.live = self.hears = False
+        self.pcm_buf.clear()  # The page puts its microphone away, and the end of what is in here never comes.
         self._replace_agent()
         self.ears.close()
         self.trace.note("backup")
@@ -534,15 +538,19 @@ class CallSession:
                     asyncio.to_thread(transcribe, pcm, self.hears), timeout=TURN_TIMEOUT_SECONDS
                 )
         except Exception as exc:
-            if backup.gemini_out():
-                if over:
-                    await self._barge_in()
-                await self._go_to_backup()
-                await self._say_fixed(CANT_HEAR)
-            else:
+            out = backup.gemini_out()
+            if not out:
                 self.trace.note("failed", what="speech to text", error=type(exc).__name__)
                 log.warning("speech to text failed: %s", type(exc).__name__)
-                await (self._carry_on(how, "not written down") if over else self._say_fixed(MISHEARD))
+                if over and not self.kept_yes:
+                    await self._carry_on(how, "not written down")
+                    return
+            if over:
+                await self._barge_in()
+            self._not_read_out()  # What they said to it may have been a "no", and "Sure" to "Say it once more?" sends nothing.
+            if out:
+                await self._go_to_backup()
+            await self._say_fixed(CANT_HEAR if out else MISHEARD)
             return
         transcription_ms = round((self.clock() - stopped_at) * 1000, 1)
         backup.worked()
@@ -652,6 +660,8 @@ class CallSession:
         elif (self.speaking or not at_the_end) and (_LISTENING.fullmatch(text) or _A_YES.fullmatch(text)):
             # A yes near the end of his question is an answer, once he has asked it.
             await self._carry_on(how, "listening", text if at_the_end and _A_YES.fullmatch(text) else "")
+        elif self.kept_yes:
+            return False  # A yes of theirs waits until he has finished. Whatever they say after it may take it back: "Hold it!"
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
             await self._carry_on(how, "are you there")
         elif how.aside and not _TURNS_DOWN.search(own) and not (at_the_end and _A_YES.fullmatch(own)):
@@ -749,7 +759,7 @@ class CallSession:
                     await self._state("listening")
                     return
                 self._not_read_out()  # What is typed gets an answer: he reads it out again.
-            self.has_a_yes = yes
+            self.has_a_yes, self.typed_at = yes, typed_at or 0.0
             self.muted, stranger = False, False
             if record:
                 known = self.policy.verified
