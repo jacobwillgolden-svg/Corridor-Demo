@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from app import coins, explainers, funding, hearing, routes
 from app.coins import BUY, SELL, SEND, SWAP
+from app.policy import NEW_AMOUNT
 
 if TYPE_CHECKING:
     from app.script import Desk
@@ -71,6 +72,8 @@ def hear(desk: Desk, text: str) -> None:
     asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
     asked_amount = asked_amount or desk.last_line.endswith(funding.SET_THAT_UP)  # "Or a smaller amount", he had said.
     said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
+    if desk.quote and not asked_amount and said.usd == desk.quote["fee_usd"] and not NEW_AMOUNT.search(text):
+        said.usd = None  # "25 cents is fine."
     if desk.quote and desk.says_yes() or desk.coin_on and (not asked_amount and _says_it_back(desk, said, text) or _more_or_less(desk, text)):
         return
     if desk.coin_on and not desk.prepared and hearing.ANOTHER_AMOUNT.search(text) and "?" not in text and said.amount is None and said.usd is None:

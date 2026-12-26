@@ -101,6 +101,10 @@ _ASKS_CHANGE = re.compile(  # "She pays 900 a month" and "we're from Nigeria" as
     r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|sorry|wrong|should|meant|mean|rather|use|only|just|send|say|"
     r"increase|up|down|reduce|cut|name|goes|go|to|wait)\b|\bit'?s (?!her |his |my |the |a )", re.IGNORECASE
 )
+NEW_AMOUNT = re.compile(  # "Make it 252.33." Without one of these it is the total he has told them: "So 252.33 altogether."
+    r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|wrong|should|meant|rather|only|just)\b|\bsend (?:(?:her|him|them) )?\$?\d", re.IGNORECASE
+)
+THEY_GET = re.compile(r"\b(?:she|he|they) (?:should |must |will |has to |have to |needs? to )?(?:gets?|receives?|end up with)\b", re.IGNORECASE)
 _SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make it 248" is another amount.
     r"\W*(?:so|yes|yeah|right|that's|i get)\b(?:\W+(?:i get|that's|about|dollars|bucks|and change|right|then|\d[\d,]*(?:\.\d+)?))+\W*", re.IGNORECASE
 )
@@ -1219,7 +1223,7 @@ class PolicyEngine:
         What the caller said last about the amount, the country or the name is what counts."""
         assert self.prepared is not None
         if self.prepared.coin:
-            if any(coins.another(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in turns):
+            if any(coins.another(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give, self.prepared.fee_usd) for turn in turns):
                 return True
             turns = [coins.yes_words(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in turns]
         ours = _plain_words(self.prepared.recipient_name).split()
@@ -1277,20 +1281,24 @@ class PolicyEngine:
         if self.prepared.pay_from == funding.BANK:
             known.add(float(funding.ACH_DAYS))
         if self.prepared.coin:
-            if any(coins.another(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in later_turns):
+            if any(coins.another(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give, self.prepared.fee_usd) for turn in later_turns):
                 return True
             later_turns = [coins.yes_words(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in later_turns]
             known |= {self.prepared.coin_amount, float(COINS[self.prepared.coin]["price_usd"])}
         ours = {_digits_of(str((self.customer or {}).get("customer_id") or "")), str((self.customer or {}).get("phone_last4") or "")}
-        gets = float(quote.get("receive_amount") or 0)
+        gets, rate, total = float(quote.get("receive_amount") or 0), float(quote.get("rate") or 0), expected + float(self.prepared.fee_usd)
         for turn in later_turns:
             if self.prepared.kind == coins.SELL and _SAYS_BACK.fullmatch(turn or ""):
                 turn = re.sub(rf"\b(?:{math.floor(gets)}|{math.ceil(gets)})\b(?!\.\d)", f"{gets:.2f}", turn.replace(",", ""))  # Without the cents.
             money = re.search(r"\$|\b(?:dollars?|bucks|usd)\b", turn or "", re.IGNORECASE)
+            dollars = extract_numbers(hearing.without_other_money(turn or ""))
+            fine = known if NEW_AMOUNT.search(turn or "") else known | {total}
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if not money and f"{value:g}" in ours:
                     continue  # "4412", once more. That's who they are, and no amount.
-                if value >= 1 and not any(abs(value - item) <= 0.021 for item in known):
+                if (value not in dollars or not money and THEY_GET.search(turn)) and (abs(value - gets) < 1 or value == rate):
+                    continue  # "27,772 rupees", of the 27,772.20 that arrive.
+                if value >= 1 and not any(abs(value - item) <= 0.021 for item in fine):
                     return True
         return False
 

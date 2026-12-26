@@ -192,6 +192,20 @@ def test_a_part_of_what_they_hold(line, reads):
     assert reads in last(ID, line)
 
 
+INDIA, TOM = "send 333 dollars to Priya Shah in India", "send 50 USDC to Tom Baker"  # He has read out 27,772.20 rupees, and a fee of $0.25.
+
+
+@pytest.mark.parametrize("asks, reply, sends", [
+    (TO_MARIA, "yes, 101.20 in total", 100), (TO_MARIA, "so 101.20 altogether", 100), (TO_MARIA, "okay, $101.20", 100), (TO_MARIA, "make it 101.20", 101.2),
+    (INDIA, "so she gets 27,772 rupees", 333), (INDIA, "yes, 27,772 rupees", 333), (INDIA, "she gets 27,772", 333),
+    (TOM, "so 50.25 altogether", 50), (TOM, "the fee is 25 cents, okay", 50), (TOM, "25 cents is fine", 50),
+])
+def test_a_figure_he_has_read_out_changes_nothing(asks, reply, sends):
+    """The total became the new amount, "27,772 rupees" threw the transfer away, and after the fee no yes counted."""
+    said, sent = _call(ID, asks, reply, "yes")
+    assert [payment[1] for payment in sent] == [sends], said
+
+
 def test_what_came_in_once_it_is_sold():
     assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
 

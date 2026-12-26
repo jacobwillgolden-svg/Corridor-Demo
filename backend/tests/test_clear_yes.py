@@ -8,7 +8,9 @@ must stay refused; a line in YES that is refused is a nuisance, marked with its 
 import pytest
 
 from app.policy import clear_yes
+from tests.test_coins import verified
 from tests.test_corrections import _call
+from tests.test_policy import play_readback
 
 AMOUNT, FEE, RECIPIENT, COUNTRY = 250.0, 2.4, "Maria Gonzalez", "Panama"
 
@@ -141,3 +143,17 @@ def test_a_firm_no_is_a_no(line):
         said, sent = _call(asks, line)
         assert not sent and "Then nothing moves." in said[-1] and "Please confirm" not in said[-1], said[-1]
 
+
+@pytest.mark.parametrize("line, goes", [
+    ("So that's 335.51 altogether.", True), ("So she gets 27,772 rupees.", True), ("83.40 rupees to the dollar, okay.", True),
+    ("Okay, 300.", False), ("Make it 335.51.", False), ("She should get 27,000 rupees.", False), ("27,772 dollars.", False), ("Actually, only 27,772 rupees.", True),
+])
+def test_only_a_figure_he_has_read_out_may_come_before_the_yes(line, goes):
+    policy = verified()
+    policy.record_caller_turn("Send 333 dollars to Priya Shah in India.")
+    quote = policy.get_quote("India", 333).data["quote_id"]
+    for said in (line, "Yes."):  # He reads it out again after the first.
+        prepared = policy.prepare_transfer(quote, "Priya Shah")
+        play_readback(policy, prepared)
+        policy.record_caller_turn(said)
+    assert policy.confirm_transfer(prepared.data["transfer_id"]).allowed is goes

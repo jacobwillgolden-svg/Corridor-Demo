@@ -619,7 +619,7 @@ def _without(text: str, coin: str, amount: float) -> str:
     return re.sub(rf"(?:\b(?:my|the|some)\s+)?\b(?:{_WORDS[coin]})\b", " ", text, flags=re.IGNORECASE)
 
 
-def another(turn: str, kind: str, coin: str, amount: float, give: tuple[str, float] | None = None) -> bool:
+def another(turn: str, kind: str, coin: str, amount: float, give: tuple[str, float] | None = None, fee: float = 0.0) -> bool:
     """The caller named another coin, another amount of this one, or the other way round."""
     text = plain(turn)
     if give:
@@ -634,5 +634,5 @@ def another(turn: str, kind: str, coin: str, amount: float, give: tuple[str, flo
         return True
     if any(not _same(coin, value, amount) for name, value, _, _ in counted(text) if name == coin):
         return True
-    small = [value for value in extract_numbers(text) if 0 < value < 1]
+    small = [value for value in extract_numbers(text) if 0 < value < 1 and not (value == fee and value in extract_money(text))]  # "The fee is 25 cents, okay."
     return any(not _same(coin, value, amount) for value in small)

@@ -20,7 +20,7 @@ from app.first_names import FIRST_NAMES
 from app.guard import amounts_heard
 from app.numbers import close_enough, extract_money, extract_numbers
 from app.seed import DESTINATIONS, SPOKEN_CURRENCY
-from app.policy import _FEES, AND_ANOTHER, CHANGED, WHO_FIRST, asks_what_it_costs, clear_yes, objection
+from app.policy import _FEES, AND_ANOTHER, CHANGED, NEW_AMOUNT, THEY_GET, WHO_FIRST, asks_what_it_costs, clear_yes, objection
 from app.who import CUST as _CUST, ID as _ID, IN_PAIRS as _IN_PAIRS, LIKE_AN_ID as _LIKE_AN_ID, ONLY_ID as _ONLY_ID, PAYMENT as _PAYMENT, PHONE as _PHONE, write_digits as _write_digits
 
 
@@ -561,7 +561,6 @@ _YOU_HAVE_IT = re.compile(
     r"\bthe number (?:you have|on file)\b", re.IGNORECASE
 )
 _ONLY_MY_NAME = re.compile(r"\b(?:just|only|can i|could i|instead)\b[^.?!]*\bmy name\b|\bname (?:is|be) (?:enough|ok|okay|fine)\b|\bisn't my name\b", re.IGNORECASE)
-_THEY_GET = re.compile(r"\b(?:she|he|they) (?:should |must |will |has to |have to |needs? to )?(?:gets?|receives?|end up with)\b", re.IGNORECASE)
 _THE_RATE = re.compile(r"\brate\b|\b(?:to|for|per|against) (?:the|a|one) dollar\b|\bhow (?:many|much)\b[^.?!]*\b(?:a|one|1|the|per) dollar\b", re.IGNORECASE)
 _NOT_ALOUD = re.compile(
     r"\btype (?:it|them|that|in)\b|\bcan i type\b|\b(?:someone|somebody|people|everyone|everybody)(?:'s| is| are| can)? (?:\w+ )?(?:listening|around|here|hear)\b|\b(?:say|read|give) (?:it|them|that|those) out loud\b|"
@@ -1311,14 +1310,14 @@ class Desk:
         if re.search(r"(?<![\w-])-\s?\$?\d|\b(?:minus|negative)\s+\$?[\w]", text, re.IGNORECASE):
             self.amount, self.bad_amount = None, True
             return
-        if self.quote.get("receive_currency", "USD") != "USD" and _THEY_GET.search(text) and extract_numbers(text) and not extract_money(text):
+        if self.quote.get("receive_currency", "USD") != "USD" and THEY_GET.search(text) and not all(self._arrives(value) for value in extract_numbers(text)) and not extract_money(text):
             self.amount, self.other_money = None, True  # "She should get 16,000", of rupees.
             return
         if _THE_RATE.search(text) and not extract_money(hearing.without_other_money(text)):
             return  # "How many rupees is a dollar?"
         ours = hearing.without_other_money(text)  # "15,000 rupees" isn't 15,000 dollars.
         if ours != text:
-            theirs = [value for value in extract_numbers(text) if value not in (self.quote.get("receive_amount"), *extract_numbers(ours))]
+            theirs = [value for value in extract_numbers(text) if not self._arrives(value) and value not in extract_numbers(ours)]
             if theirs and not extract_numbers(ours):
                 self.amount, self.other_money = None, True
                 return
@@ -1365,12 +1364,18 @@ class Desk:
             self.amount, self.rough = None, True
             return
         known = [self.quote.get(part) for part in ("fee_usd", "receive_amount")] if self.amount is not None else []  # In Panama they get as many balboas.
-        money = [value for value in money if value == self.amount or value not in known]  # "Yes, with the 2.40 fee."
+        if self.amount is not None and self.quote and not NEW_AMOUNT.search(text):
+            known.append(round(self.quote["amount_usd"] + self.quote["fee_usd"], 2))  # "So 101.20 altogether."
+        money = [value for value in money if value == self.amount or value not in known and not (THEY_GET.search(text) and self._arrives(value))]  # "Yes, with the 2.40 fee."
         if len(set(money)) > 1 and re.search(r"\bor\b", text, re.IGNORECASE) or money and self.amount and re.match(r"\W*or\b", text, re.I):
             if self.amount not in money or len(set(money)) > 1 and not ("?" in self.said or _QUESTION.search(self.said)):  # "Is it ninety or ninety-nine?", and 99 is what he has.
                 self.amount, self.rough = None, True  # "One hundred or one fifty."
         elif money and self._means_another_amount(text, money[-1]):
             self.amount = money[-1]
+
+    def _arrives(self, value: float) -> bool:
+        """What they receive, as he has read it out or without its cents: "27,772 rupees", of 27,772.20."""
+        return bool(self.quote) and abs(value - self.quote["receive_amount"]) < (1 if self.quote["receive_currency"] != "USD" else 0.01)
 
     def _means_another_amount(self, text: str, amount: float) -> bool:
         """Once he has an amount, a number changes it only when they say so. "What three ways?" and "so 302.50 altogether?" don't."""
