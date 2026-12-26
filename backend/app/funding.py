@@ -27,7 +27,7 @@ NAMES_BANK = re.compile(
 )
 NAMES_ANOTHER_SOURCE = re.compile(rf"{NAMES_BANK.pattern}|\b(?:my|the|a) (?:\w+ )?(?:card|visa|mastercard)\b|\bmy (?!dollar\b|own\b)\w+ account\b", re.IGNORECASE)  # Not the balance.
 _BANK = (  # "My business checking account", but not "my bank statement".
-    r"(?:(?:(?:my |the |our |linked )(?:(?!balance)\w+ )?|own )?(?:bank|checking|savings)(?: account| transfer)?(?! (?:statement|cards?|details?|number|balance|manager|app)\b)|(?:my |the )linked account)"
+    r"(?:(?:(?:my |the |our |linked )(?:(?!balance)\w+ )?|own )?(?:bank|checking|savings)(?: account| transfer)?(?! (?:statement|cards?|details?|number|balance|manager|app)\b)|(?:my |the )(?:linked account|account (?:at|with) (?:my |the )bank))"
 )
 _BALANCE = r"(?:my |the )?(?:dollar |usd )?balance"
 

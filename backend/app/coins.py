@@ -316,7 +316,7 @@ def _amount_first(match: re.Match[str]) -> str:
     return f"{match[2]} dollars of {match[1]}" if many else f"{match[2]} {match[1]}"  # Nobody has a hundred bitcoin.
 
 
-_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of (?:my |the )?)?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of (?:my |the )?)?({_ANY})\b(?! contacts?\b)", re.IGNORECASE)
+_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of (?:my |the )?)?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of (?:my |the )?)?({_ANY})\b(?! (?:contacts?|address(?:es)?)\b)", re.IGNORECASE)
 
 
 def counted(text: str) -> list[tuple[str, float, int, int]]:
