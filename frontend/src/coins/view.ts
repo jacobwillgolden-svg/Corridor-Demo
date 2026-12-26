@@ -14,6 +14,7 @@ import {
   type Texture,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { rest as breathe } from "../ui/room";
 
 export type CoinView = {
   /** Once round, when money moves. */
@@ -31,7 +32,7 @@ const DRAG = 0.035; // Radians for each page pixel.
 const PULL = 4.6; // How briskly it comes to rest.
 const TAP = 10; // Page pixels, as far as a finger may slip on an iPhone. Who drags it further has turned it, and letting go is no tap.
 
-type Stage = { renderer: WebGLRenderer; light: Texture; users: number };
+type Stage = { renderer: WebGLRenderer; light: Texture; users: number; lost: boolean };
 let stage: Stage | null = null;
 
 /** The room the pictures were made in: an even wall, a soft box at the upper left and a strip on the right. */
@@ -57,7 +58,7 @@ function room(): Scene {
 
 /** One WebGL context draws every coin; each coin's own canvas gets a copy. Browsers allow only a few contexts. */
 function openStage(): Stage {
-  if (!stage) {
+  if (!stage || stage.lost) {
     const renderer = new WebGLRenderer({ alpha: true, antialias: true });
     renderer.setClearColor(0x000000, 0);
     const maker = new PMREMGenerator(renderer);
@@ -65,18 +66,33 @@ function openStage(): Stage {
     const light = maker.fromScene(walls, 0.02).texture;
     maker.dispose();
     free(walls);
-    stage = { renderer, light, users: 0 };
+    const made: Stage = { renderer, light, users: 0, lost: false };
+    // A phone takes the graphics away from a page in the background. They come back without the light, and a coin would be black.
+    renderer.domElement.addEventListener("webglcontextlost", () => void (made.lost = true));
+    stage = made;
   }
   stage.users++;
   return stage;
 }
 
-function closeStage() {
-  if (!stage || --stage.users > 0) return;
-  stage.light.dispose();
-  stage.renderer.dispose();
-  stage.renderer.forceContextLoss();
-  stage = null;
+function closeStage(one: Stage) {
+  if (--one.users > 0) return;
+  one.light.dispose();
+  one.renderer.dispose();
+  one.renderer.forceContextLoss();
+  if (stage === one) stage = null;
+}
+
+/** Until the graphics chip has done what it was given. Its drawing can't be copied before that, and the page would stand still, in the
+ *  middle of a call. */
+async function chipIsDone(renderer: WebGLRenderer) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!mark) return;
+  gl.flush();
+  do await new Promise((done) => setTimeout(done, 20));
+  while (gl.clientWaitSync(mark, 0, 0) === gl.TIMEOUT_EXPIRED);
+  gl.deleteSync(mark);
 }
 
 function free(root: Object3D) {
@@ -87,9 +103,10 @@ function free(root: Object3D) {
   });
 }
 
-/** Lays the model over the still picture in `holder`. Null if the coin left the page while it loaded. */
+/** Lays the model over the still picture in `holder`. Null if the coin left the page meanwhile, or the 3D did. */
 export async function showCoin(holder: HTMLElement, url: string, gone: () => boolean): Promise<CoinView | null> {
   const { scene: coin } = await new GLTFLoader().loadAsync(url);
+  await breathe();
   if (gone()) {
     free(coin);
     return null;
@@ -98,7 +115,8 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
   const canvas = document.createElement("canvas");
   const paper = canvas.getContext("2d");
   if (!paper) throw new Error("No canvas here");
-  const { renderer, light } = openStage();
+  const mine = openStage();
+  const { renderer, light } = mine;
   const scene = new Scene();
   scene.environment = light;
   scene.add(coin);
@@ -119,14 +137,19 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
   let from = { x: 0, y: 0 }; // Where it was grabbed, and how far from there it has been.
   let dragged = 0;
 
-  function draw() {
-    const size = Math.round(holder.clientWidth * Math.min(3, window.devicePixelRatio || 1));
-    // If the browser has taken the 3D away, the last drawing stays.
-    if (!size || !paper || renderer.getContext().isContextLost()) return;
-    if (canvas.width !== size) canvas.width = canvas.height = size;
+  const pixels = () => Math.round(holder.clientWidth * Math.min(3, window.devicePixelRatio || 1));
+
+  function render(size: number) {
     renderer.setSize(size, size, false);
     coin.rotation.set(PITCH + pitch, YAW + yaw, 0);
     renderer.render(scene, camera);
+  }
+
+  function draw() {
+    const size = pixels();
+    if (!size || !paper || mine.lost || renderer.getContext().isContextLost()) return;
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+    render(size);
     paper.clearRect(0, 0, size, size);
     paper.drawImage(renderer.domElement, 0, 0, size, size);
   }
@@ -191,7 +214,22 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
   canvas.addEventListener("pointerup", letGo);
   canvas.addEventListener("pointercancel", letGo);
   canvas.addEventListener("click", (event) => dragged > TAP && event.stopPropagation());
+  /** The picture stands there again. */
+  function leave() {
+    canvas.remove();
+    if (picture) picture.style.visibility = "";
+  }
+
+  renderer.domElement.addEventListener("webglcontextlost", leave);
   const sizes = new ResizeObserver(() => frame || draw());
+  await breathe();
+  render(pixels()); // Nobody sees this one. The chip builds what the next ones need.
+  await chipIsDone(renderer);
+  if (gone() || mine.lost) {
+    free(coin);
+    closeStage(mine);
+    return null;
+  }
   sizes.observe(holder);
   draw();
   holder.append(canvas);
@@ -205,10 +243,10 @@ export async function showCoin(holder: HTMLElement, url: string, gone: () => boo
     dispose() {
       cancelAnimationFrame(frame);
       sizes.disconnect();
-      canvas.remove();
-      if (picture) picture.style.visibility = "";
+      renderer.domElement.removeEventListener("webglcontextlost", leave);
+      leave();
       free(coin);
-      closeStage();
+      closeStage(mine);
     },
   };
 }

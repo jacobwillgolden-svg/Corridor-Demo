@@ -36,7 +36,7 @@ export type Page = {
   click(what: string): Promise<void>;
   fill(what: string, text: string): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
-  mouse: { move(x: number, y: number): Promise<void> };
+  mouse: { move(x: number, y: number): Promise<void>; down(): Promise<void>; up(): Promise<void> };
 };
 type Browser = { newPage(options: object): Promise<Page & { close(): Promise<void> }>; close(): Promise<void> };
 
@@ -121,15 +121,15 @@ async function launch(engine: string): Promise<Browser> {
   } catch {
     throw new Error("These tests need Playwright: npm install --no-save playwright && npx playwright install chromium webkit");
   }
-  return playwright[engine].launch();
+  return playwright[engine].launch(engine === "chromium" ? { args: ["--enable-unsafe-swiftshader"] } : {}); // It draws in 3D without a graphics chip as well.
 }
 
 /** `hold`: files that aren't sent before `until`. `half`: the page itself stops after these words until then, as when a packet is lost.
  *  `lose`: files that don't come through the first time, or with `never` until the page is loaded again. `line`: what the browser says of the connection.
- *  `slow`: the page's files come at so many kilobytes a second. `part`: the end of the address. */
+ *  `slow`: the page's files come at so many kilobytes a second. `part`: the end of the address. `draws3D`: the page keeps WebGL. */
 type Visit = {
   size?: Size; hold?: RegExp; until?: Promise<void>; half?: string; lose?: RegExp; never?: boolean; api?: Record<string, unknown>;
-  line?: { saveData?: boolean; effectiveType?: string }; slow?: number; part?: string;
+  line?: { saveData?: boolean; effectiveType?: string }; slow?: number; part?: string; draws3D?: boolean;
 };
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
@@ -140,7 +140,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {
-        await run(async ({ size = "phone", hold, until, half = "", lose, never = false, api = {}, line, slow = 0, part = "" } = {}) => {
+        await run(async ({ size = "phone", hold, until, half = "", lose, never = false, api = {}, line, slow = 0, part = "", draws3D = false } = {}) => {
           asked.length = 0;
           answers.clear();
           waiting.clear();
@@ -153,6 +153,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
           pace = slow;
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
+          if (draws3D) await page.addInitScript(() => void ((window as any).draws3D = true), undefined);
           if (line) await page.addInitScript((told) => Object.defineProperty(Navigator.prototype, "connection", { value: told, configurable: true }), line);
           await page.goto(address + part, { waitUntil: "commit" });
           return page;

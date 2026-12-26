@@ -56,7 +56,7 @@
 
   // The scenes take most of a test's time. Without WebGL the page shows its still pictures.
   const getContext = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+  if (!window.draws3D) HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
     return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);
   };
 })();

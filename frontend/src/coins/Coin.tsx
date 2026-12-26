@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isStill } from "../ui/motion";
 import { fetched, line, onceFree } from "../ui/room";
 import { ART } from "./art";
@@ -11,6 +11,10 @@ export function SmallCoin({ what }: { what: string }) {
 }
 
 const LEAST = 32; // Page pixels. Smaller than this, nobody would see it turn.
+const QUICK_MS = 350; // For a picture of 5 kB: a good line takes 100 to 200, a weak one 600 and more.
+
+/** How long the picture was on its way. Of one from its cache the browser says 0, or nothing. */
+const took = (picture: HTMLImageElement) => performance.getEntriesByName(picture.currentSrc).at(-1)?.duration ?? 0;
 
 /**
  * A coin on the price card. A still picture first. Once the page has nothing better to do its model takes the picture's
@@ -21,12 +25,13 @@ export function Coin({ what, moved, onTap }: { what: string; moved: boolean; onT
   const holder = useRef<HTMLSpanElement>(null);
   const view = useRef<CoinView | null>(null);
   const hasMoved = useRef(moved);
+  const [quick, setQuick] = useState(false); // Its picture came quickly. The line may have got weaker since the page was loaded.
   const art = ART[what];
   const model = art?.model;
 
   useEffect(() => {
     const element = holder.current;
-    if (!element || !model || isStill() || line() !== "good" || element.clientWidth < LEAST) return;
+    if (!element || !model || !quick || isStill() || line() !== "good" || element.clientWidth < LEAST) return;
     let gone = false;
     const forget = onceFree(() => {
       fetched(() => import("./view"))
@@ -43,7 +48,7 @@ export function Coin({ what, moved, onTap }: { what: string; moved: boolean; onT
       view.current?.dispose();
       view.current = null;
     };
-  }, [model]);
+  }, [model, quick]);
 
   useEffect(() => {
     if (moved && !hasMoved.current) view.current?.turn();
@@ -53,7 +58,10 @@ export function Coin({ what, moved, onTap }: { what: string; moved: boolean; onT
   if (!art) return null;
   return (
     <span className="coin" ref={holder} aria-hidden="true" onClick={onTap}>
-      <img src={art.still} alt="" width={48} height={48} draggable={false} />
+      <img
+        src={art.still} alt="" width={48} height={48} draggable={false}
+        onLoad={(event) => setQuick(took(event.currentTarget) < QUICK_MS)}
+      />
     </span>
   );
 }
