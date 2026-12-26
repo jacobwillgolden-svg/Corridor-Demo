@@ -33,6 +33,7 @@ const TELLS = 20_000; // Bytes of a line of his. Fewer say nothing about how fas
 
 const SMALL = '{"type":"small"}';
 const NO_SOUND = '{"type":"no_sound"}';
+const CAUGHT_UP = '{"type":"caught_up"}';
 /** Between the two ends of the line, and not counted. */
 const OURS = new Set(["line", "gone", "pong"]);
 
@@ -190,7 +191,7 @@ export class Line {
     if (this.readyState === CONNECTING) {
       this.readyState = OPEN;
       this.onopen?.(); // live.ts says "start".
-    } else if (this.begun) socket.send(JSON.stringify({ type: "again", line: this.key, got: this.got }));
+    } else if (this.begun) socket.send(JSON.stringify({ type: "again", line: this.key, got: this.got, more: true }));
     else this.start();
   }
 
@@ -427,6 +428,8 @@ export class Line {
     if (said.type === "gone") {
       if (this.known) return this.lost();
       this.begun = false; // He never heard our first words either, so the next connection says them again.
+      this.sent -= this.unsure.length;
+      this.waiting.unshift(...this.unsure.splice(0));
       return;
     }
     this.known = true;
@@ -442,6 +445,8 @@ export class Line {
       this.isWeak(); // A connection that has broken once isn't a good one.
       this.sent -= this.unsure.length;
       this.waiting.unshift(...this.unsure.splice(0)); // Before anything new, and in the form it had.
+      this.waiting = this.waiting.filter((item) => !("text" in item && item.text === CAUGHT_UP)); // Of a gap before this one.
+      this.waiting.push({ text: CAUGHT_UP }); // Until then he takes no yes from the gap. There may be a "no" behind it.
       this.settled = true;
     }
     this.isBack();
@@ -497,8 +502,9 @@ export class Line {
   private goSilent() {
     if (this.silent) return;
     this.silent = true;
-    this.waiting = this.waiting.filter((item) => "text" in item);
-    this.waiting.unshift({ text: NO_SOUND }); // First, or half of what the caller was saying would be taken for all of it.
+    const texts = this.waiting.filter((item) => "text" in item);
+    // First, or half of what the caller was saying would be taken for all of it.
+    this.waiting = [{ text: texts.length < this.waiting.length ? '{"type":"no_sound","lost":true}' : NO_SOUND }, ...texts];
     this.cushion.length = 0;
     if (this.talking) {
       this.unread = this.toRead = this.saying;

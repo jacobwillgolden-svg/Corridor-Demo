@@ -187,6 +187,7 @@ class CallSession:
         self.asides = 0
         self.maybe_yes = 0  # The turn in which something like a yes was heard over his last words, and it may have been he himself.
         self.kept_yes = False  # The page has a yes that was said over his last words, and hands it over once he has finished.
+        self.catching_up = False  # The page is back after a gap, and what they said in it is still coming.
         self.heard_out_at = self.read_out_at = 0.0  # When they had heard his last line to its end, and the last read-back.
         self.sound_from = 0.0  # When the sound that is in `pcm_buf` began to come in.
         self.typed_at = 0.0  # When the line he is answering was typed or tapped. 0 if it was spoken.
@@ -309,7 +310,7 @@ class CallSession:
     def _caller_is_talking(self) -> bool:
         """Another line is waiting for its turn, or enough sound has come in for a word."""
         there_before = self.sound_from < self.typed_at - THERE_BEFORE_SECONDS and self.clock() > self.typed_at + SETTLE_SECONDS  # Unless it ends by then: words.
-        return sum(not task.done() for task in list(self.tasks)) > 1 or len(self.pcm_buf) > TALKING_BYTES and not there_before
+        return self.catching_up or sum(not task.done() for task in list(self.tasks)) > 1 or len(self.pcm_buf) > TALKING_BYTES and not there_before
 
     async def _or_misheard(self, work) -> None:
         """Whatever breaks in a turn, the caller is answered and can go on."""
@@ -471,8 +472,13 @@ class CallSession:
             elif kind == "barge_in":
                 await self._barge_in()
             elif kind == "no_sound":
+                if message.get("lost") is True:
+                    self._not_read_out()  # There may have been a "no" in it, and a yes from before it is right behind this.
                 await self._go_on_in_writing()
+            elif kind == "caught_up":
+                self.catching_up = False
             elif kind == "came_back":  # From our own end of the line.
+                self.catching_up = message.get("more") is True
                 self.trace.note("came_back", seconds=message.get("seconds"))
                 self.log.add(self.call_id, "came_back", {"turn": self.turn_index, "seconds": message.get("seconds")})
         return "over"

@@ -120,9 +120,9 @@ test("after a break the page comes back with its key, and each sends what the ot
   says("three");
   const second = last().opens();
   assert.notEqual(second, first);
-  assert.deepEqual(second.said, [{ type: "again", line: start.line, got: 2 }], "nothing else before he has answered");
+  assert.deepEqual(second.said, [{ type: "again", line: start.line, got: 2, more: true }], "nothing else before he has answered");
   second.hears({ type: "line", got: 1 });
-  assert.deepEqual(kinds(second), ["again", "two", "small", "three"]);
+  assert.deepEqual(kinds(second), ["again", "two", "small", "three", "caught_up"], "and until the last of it he takes no yes: a \"no\" can be behind it");
   second.hears({ type: "you", text: "two" });
   assert.deepEqual(texts(), ["ready", "Payments desk.", "two"]);
   assert.deepEqual(states, [], "a break this short isn't worth a word");
@@ -134,13 +134,26 @@ test("what he has confirmed is never sent again", () => {
   socket.hears({ type: "ready" });
   for (let i = 0; i < 5; i++) {
     says(`line ${i}`);
-    const got = i + 2; // With the request for small sound.
+    const got = 2 * i + 2; // With the request for small sound, and the end of each gap.
     socket.hears({ type: "pong", got });
     socket.breaks();
     socket = last().opens();
     socket.hears({ type: "line", got });
-    assert.deepEqual(kinds(socket), ["again"]);
+    assert.deepEqual(kinds(socket), ["again", "caught_up"]);
   }
+});
+
+test("he is told once that the gap is over, behind the last of what waited, also when it breaks again at once", () => {
+  const { says } = call({ weak: true });
+  last().opens().hears({ type: "small" }, { type: "ready" }, { type: "line", got: 1 });
+  last().breaks();
+  says("Yes, send it.");
+  last().opens().hears({ type: "line", got: 1 });
+  assert.deepEqual(kinds(last()), ["again", "Yes, send it.", "caught_up"]);
+  last().breaks();
+  says("No, wait.");
+  last().opens().hears({ type: "line", got: 1 });
+  assert.deepEqual(kinds(last()), ["again", "Yes, send it.", "No, wait.", "caught_up"]);
 });
 
 test("a dead connection that still looks open is noticed and told, and another one is begun", () => {
@@ -261,6 +274,12 @@ test("when he has forgotten the call it's over, and one he never heard of is beg
   assert.equal((last().opens().said[0] as Said).type, "start");
   assert.equal(another.closed(), 0);
   another.line.close();
+
+  call({ weak: true });
+  last().opens().breaks();
+  last().opens().hears({ type: "gone" });
+  last().breaks();
+  assert.deepEqual(kinds(last().opens()), ["start", "small"], "with all that went with it, or his voice comes in full size over a weak line");
 });
 
 test("the page tries for as long as he waits, and then says so", () => {
@@ -460,6 +479,24 @@ test("while his voice is still being made, the line isn't blamed for it", () => 
     assert.equal(heard.at(-1) instanceof ArrayBuffer, true, "what is there is heard at once");
   }
   assert.deepEqual(kinds(socket), ["start"], "neither small sound nor none");
+});
+
+test("when the sound is given up after a gap, he is told of the words that go with it", () => {
+  for (const spoke of [false, true]) {
+    const { line, says } = call({ weak: true });
+    last().opens().hears({ type: "small" }, { type: "ready" }, { type: "agent", text: "One." }, { type: "state", state: "speaking" }, small(400));
+    for (const got of [1, 2, 3]) {
+      pass(8_000);
+      says("Yes, send it.");
+      if (spoke) line.send(new Int16Array(640).buffer);
+      last().opens().hears({ type: "line", got }, small(400));
+    }
+    const said = last().said.slice(1) as Said[];
+    assert.equal(said[0].type, "no_sound", "before anything that waited");
+    assert.equal(said[0].lost ?? false, spoke);
+    assert.ok(!said.some((one) => one instanceof ArrayBuffer));
+    line.close();
+  }
 });
 
 test("two gaps in his voice don't end the sound, and one after the other does", () => {

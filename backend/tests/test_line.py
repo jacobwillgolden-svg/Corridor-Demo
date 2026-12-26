@@ -69,15 +69,17 @@ class Page:
         self.socket.send_json({"type": "start", "line": self.key, **more})
         return self.until("ready", "denied")
 
-    def back(self, got: int | None = None, address: str | None = None) -> dict:
-        """On a new connection. Gives his answer, and sends again what he hasn't had."""
+    def back(self, got: int | None = None, address: str | None = None, each: float = 0.0) -> dict:
+        """On a new connection. Gives his answer, and sends again what he hasn't had. `each`: the seconds that the line needs for one of those."""
         self.address = address or self.address
         self._connect()
-        self.socket.send_json({"type": "again", "line": self.key, "got": self.got if got is None else got})
+        self.socket.send_json({"type": "again", "line": self.key, "got": self.got if got is None else got, "more": True})
         answer = self._next()
         if answer["type"] == "line":
             for one in self.ours[answer["got"] :]:
                 self._put(one)
+                time.sleep(each)
+            self.says({"type": "caught_up"})
         return answer
 
     def breaks(self, code: int = LOST):
@@ -184,8 +186,9 @@ def test_a_yes_at_the_moment_the_connection_breaks_sends_it_once(client, he_had_
         else:
             page.breaks()
             page.ours.append({"type": "text", "text": "Yes, send it."})  # It never left the phone.
+        ours = len(page.ours)
         answer = page.back()
-        assert answer["got"] == len(page.ours) - (0 if he_had_it else 1)
+        assert answer["got"] == ours - (0 if he_had_it else 1)
         page.until("tool", name="confirm_transfer")
         page.his_turn_ends()
         page.types("What's my balance?")
@@ -503,6 +506,38 @@ def test_a_yes_from_the_gap_is_no_answer_to_a_read_back_that_came_after_it(clien
         page.types(yes)
         page.until("tool", name="confirm_transfer")
         assert page.steps()[-1] == ("confirm_transfer", True), "he has asked again, and this one counts"
+
+
+@pytest.mark.parametrize("each", [0.1, 0.9, 1.4])
+def test_a_no_from_the_gap_comes_in_time_for_the_yes_before_it(client, each):
+    """They tapped the yes and then said "No, wait.", while the connection was gone. Over a slow line the yes was here first, and the money
+    was out before the rest had come."""
+    with Page(client) as page:
+        _read_back(page)
+        page.breaks()
+        page.ours += [{"type": "text", "text": "Yes, send it."}, {"type": "text", "text": "No, wait."}]
+        page.back(each=each)
+        while not any(one["type"] == "you" and one["text"] == "No, wait." for one in page.seen):
+            page.until("you")
+        page.his_turn_ends()
+        page.types("What's my balance?")
+        page.his_turn_ends()
+        assert ("confirm_transfer", True) not in page.steps()
+
+
+def test_a_yes_from_the_gap_doesnt_count_if_words_after_it_were_lost(client):
+    """On a line too weak for sound the page throws away what was said in the gap. It can have been a "no"."""
+    with Page(client) as page:
+        _read_back(page)
+        page.breaks()
+        page.ours += [{"type": "no_sound", "lost": True}, {"type": "text", "text": "Yes, send it."}]
+        page.back()
+        page.until("tool", name="confirm_transfer")
+        page.his_turn_ends()
+        assert ("confirm_transfer", True) not in page.steps()
+        page.types("Yes, send it.")
+        page.until("tool", name="confirm_transfer")
+        assert page.steps()[-1] == ("confirm_transfer", True), "he has read it out again, and this one counts"
 
 
 @pytest.mark.parametrize("before, after", [([], ["Yes.", "Yes, send it."]), (["Yes."], ["Yes, send it."])])

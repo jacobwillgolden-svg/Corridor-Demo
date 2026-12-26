@@ -50,10 +50,11 @@ class BrowserAudioTransport:
     the messages they take. When the connection breaks, the call waits here, and the page comes on a new one with its key and its
     count: {"type": "again", "line": key, "got": 41}. It hears the count of this end ({"type": "line", "got": 12}), and each sends what
     the other hasn't had. So everything arrives once and in its order, a yes too, and who is calling doesn't have to be checked again.
-    Not counted: start, again, line, ping and pong.
+    With `more` in its "again" the page says {"type": "caught_up"} after the last of what had waited. Until then no money goes out on a
+    yes: there may be a "no" behind it. Not counted: start, again, line, ping and pong.
 
     From a {"type": "small"} on, the sound of whoever sent it is a quarter of the size (small_sound.py). After a {"type": "no_sound"} the
-    page wants none.
+    page wants none. `lost` in it: words that the caller had said in a gap went with it.
     """
 
     def __init__(self, socket: WebSocket, key: Any = None) -> None:
@@ -125,7 +126,7 @@ class BrowserAudioTransport:
 
     # ---- The page comes back ----
 
-    async def pick_up(self, socket: WebSocket, got: Any) -> bool:
+    async def pick_up(self, socket: WebSocket, got: Any, more: bool = False) -> bool:
         """The page is here again and has had `got` messages. Runs until this connection ends too. False: it can't go on from there."""
         if self.gone or not isinstance(got, int) or not self._sent - len(self._unsure) <= got <= self._sent:
             return False
@@ -149,7 +150,7 @@ class BrowserAudioTransport:
         self.socket, self.away_since = socket, 0.0
         self._writer = asyncio.create_task(self._write(socket))
         if not self._closing:
-            await self._inbox.put({"type": "came_back", "seconds": gone_for})
+            await self._inbox.put({"type": "came_back", "seconds": gone_for, "more": more})
         await self._read(socket)
         return True
 
@@ -288,7 +289,7 @@ def _shut_soon(socket: WebSocket) -> None:
 async def come_back(socket: WebSocket, said: dict[str, Any]) -> None:
     """A page whose connection broke is here on a new one."""
     call = _CALLS.get(str(said.get("line") or ""))
-    if call is None or not await call.pick_up(socket, said.get("got")):
+    if call is None or not await call.pick_up(socket, said.get("got"), said.get("more") is True):
         with contextlib.suppress(Exception):
             await socket.send_json({"type": "gone"})
     await _shut(socket)
