@@ -123,6 +123,9 @@ _A_DOLLAR = re.compile(
 _AND_A_HALF = re.compile(rf"(?<![\w.,-])(?:(?:an?|one|1) (thousand|grand|million) and a half\b|({_WORDS}|\d+) and a half(?= (?:dollars?|bucks?|to)\b|\W*$))", re.IGNORECASE)
 _THOUSAND_FIRST = re.compile(rf"(?<![\w-])(?<!hundred )(?<!thousand )({_DIGIT})[\s-]({_DIGIT})[\s-]hundred\b{_IN_BILLS}", re.IGNORECASE)  # "Two five hundred".
 _AND_A_FIGURE = re.compile(rf"(?<![\w-])((?:(?:an?|{_SAID})(?:[\s-]| and )){{1,6}}?(hundred|thousand))(?: and)?[\s-](\d{{1,3}}){_NOTHING_COUNTED}", re.IGNORECASE)  # "Two hundred and 50".
+_AND_CENTS = re.compile(rf"(?<![\w.,-])\$?(\d[\d,]*|{_WORDS}) and (\d\d?|{'|'.join(_UNITS[1:])}|(?:{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?) cents?\b", re.IGNORECASE)  # "Two hundred fifty and fifty cents".
+_EUROPEAN = re.compile(rf"(?<![\d.,])(\d{{1,3}}(?:\.\d{{3}})+),(\d\d)(?=\s*{_OF_MONEY})", re.IGNORECASE)  # "1.000,50 USDC".
+_DOLLARS_IN_GROUPS = re.compile(r"\$(\d{1,3})((?: \d{3})+)(?=\.\d\d\b)")  # "$2 999.99".
 _WITH_CENTS = re.compile(
     rf"(?<![\w.,-])\$?((?:an? )?(?:\d[\d,]*|{_WORDS})|an?) (?:dollars?|bucks?)(?:,?(?: and)? (\d\d?|{_WORDS}) cents?\b"  # "Forty dollars fifty cents".
     rf"| (\d\d|(?:{'|'.join(_UNITS[10:])}|{'|'.join(_TENS)})(?:[\s-](?:{_DIGIT}))?){_NOTHING_COUNTED}(?!\s*(?:dollar|buck)))", re.IGNORECASE,  # "40 dollars 50".
@@ -248,6 +251,8 @@ def _in_one_number(text: str) -> str:
         return f"{_worth(match[1]) + cents / 100:,.2f} dollars" if cents < 100 else match[0]
 
     text = re.sub(r"(?<![\w.])(\$?)\.(?=\d)", r"\g<1>0.", re.sub(r"\d{16,}", lambda match: match[0][:15], text))
+    text = _EUROPEAN.sub(lambda match: f"{match[1].replace('.', ',')}.{match[2]}", _DOLLARS_IN_GROUPS.sub(lambda match: f"${match[1]}{match[2].replace(' ', ',')}", text))
+    text = _AND_CENTS.sub(lambda match: f"{_worth(match[1]) + _worth(match[2]) / 100:,.2f} dollars", text)
     text = re.sub(r"^(\W*\d\d?), (?=\d{3}\W*$)", r"\1,", text)  # "1, 200", when he asks how much.
     text = _TWICE.sub("", _AFTER_A_COMMA.sub(lambda match: f"{match[1] or match[3]},{match[2] or match[4]}", text))
     if not re.search(r"\bhow (?:many|much)\b|\brate\b", text, re.IGNORECASE):  # "How many rupees if I send a dollar?"

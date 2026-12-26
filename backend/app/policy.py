@@ -107,7 +107,7 @@ NEW_AMOUNT = re.compile(  # "Make it 252.33." Without one of these it is the tot
 )
 THEY_GET = re.compile(r"\b(?:she|he|they) (?:should |must |will |has to |have to |needs? to )?(?:gets?|receives?|end up with)\b", re.IGNORECASE)
 _SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make it 248" is another amount.
-    r"\W*(?:so|yes|yeah|right|that's|i get)\b(?:\W+(?:i get|that's|about|dollars|bucks|and change|right|then|\d[\d,]*(?:\.\d+)?))+\W*", re.IGNORECASE
+    r"\W*(?:(?:so|yes|yeah|ok|okay|right|good|great|i see|that's|i get|about|dollars|bucks|and change|then|altogether|in total|\d[\d,]*(?:\.\d+)?)\b\W*)+", re.IGNORECASE
 )
 AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: that is a second one, and it doesn't change the first.
     rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE

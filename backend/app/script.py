@@ -470,7 +470,7 @@ _A_ROUND_SUM = re.compile(  # "Actually 2500." They've given him no digits yet t
     r"\W*\d+00,? (?:actually|instead|rather|sorry)\W*", re.IGNORECASE
 )
 _ODD_AMOUNT = re.compile(  # 250,50 and 1e3 and 2 50 and 250.999: he asks, he doesn't guess.
-    r"(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}", re.IGNORECASE
+    r"(?:(?<![\d.,])\d[\d,]*|\bdollars and) (?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?: \w+)?|\w+teen)(?=\W*(?:$|\b(?:to|for|dollars?)\b))|(?<![\d,.])\d+,\d{1,2}(?![\d,])|\b\d+e\d+\b|(?<![\d-])\b\d{1,3} \d{2,3}(?=\s*(?:dollars?|bucks|usd)\b)|\d\.\d{3,}", re.IGNORECASE
 )
 _MENDED = re.compile(
     r"\b(?:no|wait|sorry|actually|i mean|i meant)\b.*?\b(?:to|for|name is|name's|it's|mean|meant|make it|no|wait|sorry|actually)[\s,]+(?=[a-z])"
@@ -2253,8 +2253,8 @@ def _of_this_transfer(desk: Desk) -> str:
         return FROM_BANK if desk.pay_from == funding.BANK else funding.FROM_BALANCE
     if desk.action in coins.SWAPS and _WHAT_I_GET.search(text):
         return _quote_line(desk.quote)
-    if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text):
-        if not re.search(r"\bhave left\b|\bleft over\b", text, re.IGNORECASE) or desk.hush or not desk.balances:
+    if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text) and not re.search(r"\brate\b", text, re.IGNORECASE):
+        if not re.search(r"\bhave left\b|\bleft over\b|\bhow much (?:will|do) i have\b(?! to\b)", text, re.IGNORECASE) or desk.hush or not desk.balances:
             return _in_total(desk)
         pays = desk.quote.get("from_coin") or (desk.quote["coin"] if desk.action == coins.SEND else "USD")  # "How much will I have left?"
         return f"{coins.balance_line(desk.balances, pays)} {FROM_BANK if desk.pay_from == funding.BANK else _in_total(desk)}"
@@ -2275,7 +2275,7 @@ def _of_this_transfer(desk: Desk) -> str:
             return f"That's the money they use in {place}."
         if theirs and re.search(r"\b(?:is|are) (?:that|it|this|those) (?:in )?(?:us )?dollars\b", text, re.IGNORECASE):
             return f"You send US dollars, and they receive {theirs}."
-        if re.search(r"\bwhere\b[^.?!]*\b(?:is|does|going|go)\b(?! i\b)", text, re.IGNORECASE):
+        if re.search(r"\bwhere\b(?![^.?!]*\brate\b)[^.?!]*\b(?:is|does|going|go)\b(?! i\b)", text, re.IGNORECASE):
             return f"It's going to {place}."
     elif desk.quote.get("coin_amount") and re.search(r"\b(?:is|are) (?:that|it|this|those) (?:in )?(?:us )?dollars\b", text, re.IGNORECASE):
         return f"It's {coins.named(desk.quote['coin'], desk.quote['coin_amount'])}, worth {coins.dollars(desk.quote['amount_usd'])}."

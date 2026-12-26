@@ -148,7 +148,8 @@ def _amounts(desk: Desk, text: str, asked: bool) -> coins.Said:
         return said
     fee, total = (desk.quote["fee_usd"], round(desk.quote["amount_usd"] + desk.quote["fee_usd"], 2)) if desk.quote else (None, None)
     the_fee = said.usd == fee and (fee < coins.LEAST_COIN_USD or re.search(r"\bfee\b", text, re.IGNORECASE))  # Of 2,000 dollars it's 10, and "10 dollars" is an amount.
-    if (the_fee or said.usd == total) and not NEW_AMOUNT.search(text) or f"{said.usd:g}" in (desk.customer, desk.phone):
+    the_total = said.usd == total and (total % 1 or re.search(r"\$|\b(?:dollars?|bucks|total|altogether|in all)\b", text, re.IGNORECASE))  # "Okay, 201." is an amount.
+    if (the_fee or the_total) and not NEW_AMOUNT.search(text) or f"{said.usd:g}" in (desk.customer, desk.phone):
         said.usd = None  # "25 cents is fine." "So 251.25 altogether." "4412, as I said."
     return said
 
@@ -162,6 +163,8 @@ def _says_it_back(desk: Desk, said: coins.Said, text: str) -> bool:
         return False
     if said.amount is not None and said.amount != quote["coin_amount"]:
         return False  # "I meant 0.02 bitcoin."
+    if said.usd and said.usd < coins.LEAST_COIN_USD and desk.coin in ("BTC", "ETH") and "?" not in text and not coins.DOLLARS.search(text):
+        return False  # "Not 0.1, 1." That's one ether, and not the fee of $1.25 without its cents.
     figures = (quote["coin_amount"], *coins.sale_figures(quote["amount_usd"], quote["fee_usd"]))
     numbers = coins.extract_numbers(text)
     return all(number in figures for number in numbers) if numbers else bool(hearing.LESS_THE_FEE.search(text))

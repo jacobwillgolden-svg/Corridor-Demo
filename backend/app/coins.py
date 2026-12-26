@@ -126,7 +126,7 @@ _PART_OF_MINE = re.compile(  # "A third of my ether", "ten percent of my USDC", 
     rf"\b(?:every (?:last |single )?(?:bit|one)|the (?:whole )?lot|the whole (?:amount|thing)) of (?:my|the) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b", re.IGNORECASE
 )
 _OF_SO_MANY = re.compile(  # "Half of my 1.2 ether", "0.2 of my 1.2 ether": 1.2 is what they hold.
-    rf"\b((?:(?:half|quarter|third|fifth|tenth|percent)s?(?: of)?|(?:{_NUMBER}|[\d.,]+%?) of) (?:my|the) )(?:\d[\d,]*(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) (?=(?:{_ANY})\b)", re.IGNORECASE
+    rf"\b((?:(?:half|quarter|third|fifth|tenth|percent)s?(?: of)?|(?:{_NUMBER}|[\d.,]+%?|some|most|part|a (?:part|bit|little)) of) (?:my|the) )(?:\d[\d,]*(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) (?=(?:{_ANY})\b)", re.IGNORECASE
 )
 _SELLS = re.compile(r"\b(?:sell\w*|sold|cash(?:ing)? (?:out|in|it)|liquidate|off-?load|get(?:ting)? rid of|dump(?:ing)?|unload)\b", re.IGNORECASE)
 _DOLLARS_FOR_MINE = re.compile(rf"(?:\$\s?\d[\d,.]*|\b(?:dollars?|bucks|cash))\b[^.?!]{{0,12}}\b(?:from|out of|for|off) (?:(?:some|a bit) of )?my (?:\w+ )?(?:{_ANY})\b", re.IGNORECASE)  # "300 dollars from my ether".

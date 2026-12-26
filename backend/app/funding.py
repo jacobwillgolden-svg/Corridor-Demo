@@ -29,7 +29,7 @@ NAMES_ANOTHER_SOURCE = re.compile(rf"{NAMES_BANK.pattern}|\b(?:my|the|a) (?:\w+ 
 _BANK = (  # "My business checking account", but not "my bank statement".
     r"(?:(?:(?:my |the |our |linked )(?:(?!balance)\w+ )?|own )?(?:bank|checking|savings)(?: account| transfer)?(?! (?:statement|cards?|details?|number|balance|manager|app)\b)|(?:my |the )(?:linked account|account (?:at|with) (?:my |the )bank))"
 )
-_BALANCE = r"(?:my |the )?(?:dollar |usd )?balance"
+_BALANCE = r"(?:my |the )?(?:dollar |usd |account )?balance"
 
 
 def _as_chosen(way: str, verbs: str = "", more: str = "") -> re.Pattern[str]:
@@ -48,7 +48,7 @@ PAYS_BY_BANK = _as_chosen(
     _BANK, "|(?:want|like|do)(?! bank transfer)", r"|(?<!no )\b(?:ach|a[ .-]c[ .-]h|direct debit|bank (?:debit|draft))\b|"
     rf"^\W*(?:(?:no(?! bank)|yes|yeah|ok|okay|um|uh|so|actually|please|nope|nah)\W+)*(?!bank transfer){_BANK}(?:,? please)?\W*$"
 )
-NAMES_BALANCE = _as_chosen(_BALANCE)  # "I'd like my balance" asks what's in it.
+NAMES_BALANCE = _as_chosen(_BALANCE, more=rf"|^\W*(?:no|nope|nah|actually|sorry|wait)\W+{_BALANCE}(?:,? please)?\W*$")  # "I'd like my balance" asks what's in it.
 # "Is that coming out of my checking account?" asks where it comes from, and chooses nothing.
 ASKS_FROM_WHERE = re.compile(
     r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|"
@@ -69,14 +69,17 @@ _ASKS = re.compile(
     re.IGNORECASE,
 )
 # What goes in front of the verb tells an order from a question: "Send it from my bank to Juan, who lives in Colombia" and "If I send it from my bank".
-_ORDER = re.compile(r"(?<!\bi )(?<!\bwe )\b(?:send|use|take|pull|charge|debit|draw|pay|wire|do it|(?<!bank )(?<!\ba )(?<!the )(?<!this )(?<!my )transfer)\b", re.IGNORECASE)
+_ORDER = re.compile(
+    r"(?<!\bi )(?<!\bwe )\b(?:send|use|take|pull|charge|debit|draw|pay|wire|do it|(?<!bank )(?<!\ba )(?<!the )(?<!this )(?<!my )transfer)\b|"
+    r"\b(?:(?:should|has to|must|needs to|(?:want|like|need) (?:it|that|this|the money) to|make it|let it) (?:come|go)|(?<!n't )get it|put it through)\b", re.IGNORECASE
+)
 _ASKED = re.compile(
     r"\b(?:if|when\w*|what\w*|how|why|where|which|who|once|after|before|suppose|say|imagine|assuming|thought|can \w+ still|(?:can|could) (?:it|this|that)|do(?! it)|(?:does|did|is|are|am|was|(?<!\bi )(?<!\bwe )will)(?:n't)?|(?:should|must) (?:i|we|you|it|the|my)|"
     r"(?<!i )would(?:n't)?|won't|(?:it|that|this|you|they)'ll|(?:you|we|they) don't)\b|\b(?:you|they|people|always|usually) (?=\w+$)",
     re.IGNORECASE,
 )
 _NOT_THAT = re.compile(r"\b(?:not|never|\w+n't|instead of|rather than|than|forget|scratch|skip)\b", re.IGNORECASE)
-_NEW_CLAUSE = re.compile(r",|\b(?:so|but|just)\b", re.IGNORECASE)
+_NEW_CLAUSE = re.compile(r",|\b(?:so|but|just|and(?= (?:i'd|i want|i need|please)\b))\b", re.IGNORECASE)
 TOP_UP = re.compile(
     r"\btop(?:ping)? (?:it |my \w+ )?up\b|\b(?:add|put|load|deposit)\w*\b[^.?!]*\b(?:to|in|into|on) (?:my|the) (?:balance|account)\b|\bdeposit (?:money|cash|funds)\b",
     re.IGNORECASE,

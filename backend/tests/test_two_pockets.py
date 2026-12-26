@@ -89,6 +89,8 @@ def test_which_way_to_pay_a_line_chooses(line, way):
     ("Don't take it from my balance if you can use my bank.", funding.BANK), ("Before you send it, do you take it from my balance?", ""), ("So when I pay by bank transfer you take it from my balance?", ""),
     ("Send 300 dollars from my business checking account to Juan Perez.", funding.BANK), ("I will pay from my bank.", funding.BANK), ("How about my bank?", funding.BANK), ("Will you take it from my bank, please?", funding.BANK),
     ("Use the money in my checking account.", funding.BANK), ("Make sure it comes from my bank.", funding.BANK), ("Make sure it doesn't come from my balance.", funding.BANK), ("Make sure it comes from my balance.", funding.BALANCE),
+    ("The money should come from my bank.", funding.BANK), ("I need it to come from my bank.", funding.BANK), ("Get it from my bank.", funding.BANK),
+    ("From my account balance, please.", funding.BALANCE), ("No, my balance.", funding.BALANCE), ("My balance?", ""), ("It comes from my bank, is that right?", ""),
     ("No bank, please.", ""), ("My bank is fine with it.", ""), ("I called my bank again.", ""), ("I want my bank statement.", ""), ("I'd like my balance first.", ""), ("What's my balance again.", ""),
     ("How do I pay from my bank?", ""), ("Can you explain how you take money from my bank?", ""), ("You take it from my balance, right?", ""), ("Do I have to use my balance?", ""),
 ])

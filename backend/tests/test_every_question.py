@@ -174,6 +174,7 @@ def test_what_a_sale_brings(reply, answer):
 
 @pytest.mark.parametrize("sale, reply, now", [
     ("sell 0.01 bitcoin", "I meant 0.02 bitcoin", "swap 0.02 bitcoin for $2,000"), ("sell 0.01 bitcoin", "0.02", "swap 0.02 bitcoin for $2,000"), ("sell 0.0714 ether", "1 ether", "swap 1 ether for $2,500"),
+    ("sell 0.1 ether", "Not 0.1, 1.", "swap 1 ether for $2,500"), ("swap 200 USDC for ether", "okay, 201", "swap 201 USDC for"),
     ("sell 200 USDC", "I meant 201 USDC", "swap 201 USDC for $201"), ("sell 200 USDC", "199 USDC", "swap 199 USDC for $199"), ("sell 0.0001 bitcoin", "0.0002 bitcoin", "swap 0.0002 bitcoin for $20"),
 ])
 def test_another_amount_of_the_coin_is_no_echo_of_the_dollars(sale, reply, now):
@@ -225,8 +226,19 @@ def test_after_such_a_line_the_next_yes_counts(asks, reply, reads):
     assert reads in said[2] and len(sent) == 1, said
 
 
+@pytest.mark.parametrize("line, reads", [
+    ("send two hundred fifty and fifty cents to Priya Shah in India", "send $250.50 to"), ("send nineteen dollars and ninety nine cents to Priya Shah in India", "send $19.99 to"), ("send $2 999.99 to Priya Shah in India", "$2,999.99"),
+    ("sell 1.000,50 USDC", "swap 1,000.50 USDC"), ("send 250 dollars to Priya Shah in India", "send $250 to"),
+])
+def test_cents_said_or_written_in_other_ways(line, reads):
+    """ "Two hundred fifty and fifty cents" was read out as $0.50."""
+    said, _ = _call(ID, line)
+    assert reads in said[-1] or "2,999.99" in reads and "more than the $3,000" in said[-1], said
+
+
 def test_how_much_will_i_have_left():
     """He told them what it costs in all."""
+    assert last(ID, TO_MARIA, "how much will I have after that?").startswith("You have $3,000. With the fee that's $101.20 in total.")
     assert last(ID, TO_MARIA, "how much will I have left?").startswith("You have $3,000. With the fee that's $101.20 in total.")
     assert last(ID, f"{TO_MARIA} from my bank", "how much will I have left?").startswith("You have $3,000. It comes from your bank, by ACH.")
     assert last(ID, TO_MARIA, "how much will I pay?").startswith("With the fee that's $101.20 in total.")
