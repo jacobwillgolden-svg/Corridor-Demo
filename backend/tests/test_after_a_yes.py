@@ -53,6 +53,32 @@ async def test_and_so_do_words_that_nobody_wrote_down(google, hears, monkeypatch
     await caller.hang_up()
 
 
+@pytest.mark.parametrize(
+    "words, noisy, stops", [("What?", False, True), ("Three hundred.", False, True), ("Hold it!", True, True), ("Leave it.", True, True), ("Mm-hm.", True, False), ("", False, False), ("", True, False)]
+)
+async def test_after_a_tap_too(google, hears, words, noisy, stops):  # noqa: F811
+    """A tap on "Yes, send it" waits on the page until he has finished. The server didn't know of it: "What?" was a scrap of sound, and the
+    money went out. In a loud room too, where that word may be the song's: he rather reads it out again."""
+    caller = await _at_the_read_back()
+    flushed, hears["text"] = len(caller.seen("flush")), words
+    for message in (SCRAP, {"type": "speech_end", "left": 2.0, "aside": True, "kept": True, "noisy": noisy}):
+        await caller.transport.inbox.put(message)
+    await asyncio.sleep(0.5)
+    assert (len(caller.seen("flush")) > flushed) is stops
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+async def test_after_a_tap_he_asks_for_what_nobody_wrote_down(google, hears, monkeypatch, noisy):  # noqa: F811
+    caller = await _at_the_read_back()
+    _speech_to_text_fails(monkeypatch)
+    for message in (SCRAP, {"type": "speech_end", "left": 2.0, "kept": True, "noisy": noisy}):
+        await caller.transport.inbox.put(message)
+    await _until(lambda: caller.seen("agent")[-1]["text"] == MISHEARD)
+    assert caller.seen("flush") and caller.seen("agent")[-1]["text"] == MISHEARD
+    await caller.hang_up()
+
+
 @pytest.mark.parametrize("answer", ["Sure.", "Yes.", "Yes, of course."])
 async def test_a_yes_to_say_it_once_more_sends_nothing(google, hears, monkeypatch, answer):  # noqa: F811
     """He had read it out, and what they said to it was lost. "I didn't catch that. Say it once more?" "Sure." """
@@ -61,9 +87,10 @@ async def test_a_yes_to_say_it_once_more_sends_nothing(google, hears, monkeypatc
     await asyncio.sleep(0.1)
     with monkeypatch.context() as lost:
         _speech_to_text_fails(lost)
+        turns = len(caller.seen("turn"))
         for message in (SCRAP, {"type": "speech_end"}):
             await caller.transport.inbox.put(message)
-        await _until(lambda: caller.seen("agent")[-1]["text"] == MISHEARD)
+        await _until(lambda: caller.seen("agent")[-1]["text"] == MISHEARD and len(caller.seen("turn")) > turns)
     caller.turns = len(caller.seen("turn"))
     await caller.says(answer)
     assert not caller.session.state.transfers() and caller.seen("agent")[-1]["text"].endswith("Shall I send it?"), "he reads it out again"

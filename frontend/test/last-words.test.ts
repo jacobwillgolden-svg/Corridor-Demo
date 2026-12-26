@@ -20,7 +20,7 @@ const word = (seconds: number, loud = 0.2) =>
 
 /** When it's said: so long before he has finished, into his line, or after it. */
 type Says = { line: number; left?: number; into?: number; after?: number; sound?: Float32Array; taps?: string; tells?: Record<string, unknown> };
-type Sent = { type: string; time: number; heard: number; aside?: boolean; left?: number; text?: string; k?: number };
+type Sent = { type: string; time: number; heard: number; aside?: boolean; left?: number; text?: string; k?: number; kept?: boolean };
 type Answer = Record<string, unknown> & { ms?: number };
 
 /** He says lines of so many seconds, one after the other. `answer`: what the server says to words over him, and to a
@@ -214,6 +214,11 @@ test("so is any other clear yes that is typed while he reads", async () => {
   }
   const { sent } = await call({ lines: [6], says: [{ ...TAP, taps: "Yes, but make it 300" }] });
   assert.ok(sent.findIndex(({ type }) => type === "barge_in") >= 0, "and anything else cuts in");
+});
+
+test("a sound over him says that a tap waits, so that a short \"What?\" can take it back", async () => {
+  const kept = async (says: Says[]) => (await call({ lines: [6], says: [...says, { line: 1, left: 1, sound: word(0.3) }] })).ends.map((end) => end.kept ?? false);
+  assert.deepEqual([await kept([TAP]), await kept([])], [[true], [false]]);
 });
 
 const NOISE = { type: "state", state: "listening" };

@@ -67,7 +67,7 @@ _ASKS_TO_SEND = re.compile(
     r"\b(?:want|like|ready for|okay for|ok for) (?:me|us) to (?:send|swap|go ahead|proceed)\b[^.?!]*\?|\bready to (?:send|swap|proceed)\b[^.?!]*\?",
     re.IGNORECASE,
 )
-_TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|hold on|never mind|forget it|change|wrong|instead|actually|later)\b", re.IGNORECASE)
+_TURNS_DOWN = re.compile(r"\b(?:no|nope|nah|not|stop|cancel|don't|do not|wait|hold (?:on|it|up)|hang on|never mind|forget it|change|wrong|instead|actually|later)\b", re.IGNORECASE)
 
 _ASKS_LANGUAGE = re.compile(r"\b(?:speak|talk in|language)\b|\b(?:spanish|hindi|english|french|portuguese|arabic|hebrew)\W*\?", re.IGNORECASE)
 
@@ -437,7 +437,7 @@ class CallSession:
                 continue
             if kind == "speech_end":
                 aside, k = message.get("aside") is True and len(self.pcm_buf) <= ASIDE_BYTES, message.get("k")
-                self.how = loud.How(message.get("noisy") is True, aside, k if isinstance(k, int) and 0 < k < 10_000 else 0)
+                self.how = loud.How(message.get("noisy") is True, aside, k if isinstance(k, int) and 0 < k < 10_000 else 0, message.get("kept") is True)
                 if self.how.aside and self.asides < MOST_ASIDES:
                     self._aside(message.get("left"))
                     continue
@@ -546,7 +546,7 @@ class CallSession:
             if not out:
                 self.trace.note("failed", what="speech to text", error=type(exc).__name__)
                 log.warning("speech to text failed: %s", type(exc).__name__)
-                if over and not self.kept_yes:
+                if over and not (self.kept_yes or how.kept):
                     await self._carry_on(how, "not written down")
                     return
             if over:
@@ -674,8 +674,8 @@ class CallSession:
             # A yes near the end of his question is an answer, once he has asked it. So is one to what he had read out before this line.
             answers = at_the_end or self._sends_it(text) and not (how.noisy or how.aside)
             await self._carry_on(how, "listening", text if answers and _A_YES.fullmatch(text) else "")
-        elif self.kept_yes:
-            return False  # A yes of theirs waits until he has finished. Whatever they say after it may take it back: "Hold it!"
+        elif self.kept_yes or how.kept:
+            return False  # A yes of theirs waits until he has finished. Whatever they say after it may take it back: "Hold it!", "Leave it."
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
             await self._carry_on(how, "are you there")
         elif how.aside and not _TURNS_DOWN.search(own) and not (at_the_end and _A_YES.fullmatch(own)):

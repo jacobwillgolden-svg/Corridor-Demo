@@ -33,6 +33,7 @@ class How(NamedTuple):
     noisy: bool = False  # With music or voices around them that aren't much quieter than they are.
     aside: bool = False  # A short sound, and he went on over it.
     k: int = 0  # Which of the sounds over him it is. The answer to it says so too, for they may have spoken again by then.
+    kept: bool = False  # A yes that was tapped waits on the page until he has finished.
 
 
 def whole_yes(text: str) -> bool:

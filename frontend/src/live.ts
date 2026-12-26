@@ -637,7 +637,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     };
     const overHimEnds = (left: number, more = {}) => {
       [askedAt, asked] = [performance.now(), sounds];
-      send({ type: "speech_end", left, k: sounds, ...(near.noisy() ? { noisy: true } : {}), ...more });
+      send({ type: "speech_end", left, k: sounds, ...(near.noisy() ? { noisy: true } : {}), ...(keptYes ? { kept: true } : {}), ...more });
     };
 
     const endOfSpeech = () => {
