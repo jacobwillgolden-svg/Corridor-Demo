@@ -40,6 +40,11 @@ def test_each_step_needs_its_own_yes(turns, sent):
     (("send 300 dollars to Elena Torres in Colombia", "can you take it from my bank by ACH instead?"), True),
     (("send 300 dollars to Elena Torres in Colombia by ACH", "use my balance"), False),
     (("send 300 dollars to Elena Torres in Colombia by ACH", "no, from my balance"), False),
+    (("send 300 dollars to Elena Torres in Colombia by ACH", "switch back to my balance"), False),
+    (("send 300 dollars to Elena Torres in Colombia", "switch it to my bank"), True),
+    (("send 300 dollars to Elena Torres in Colombia", "from my bank, not my balance"), True),
+    (("send 300 dollars to Elena Torres in Colombia", "use the bank, not the balance"), True),
+    (("send 300 dollars to Elena Torres in Colombia", "take it from my savings account"), True),
 ])
 def test_the_read_back_says_when_the_bank_pays(turns, bank):
     lines, _ = _call(*turns)
@@ -75,6 +80,30 @@ def test_a_question_about_a_way_to_pay_chooses_none(question, answer, by_bank):
 ])
 def test_which_way_to_pay_a_line_chooses(line, way):
     assert funding.chosen(line) == way
+
+
+@pytest.mark.parametrize("line, way", [
+    ("Send 250 dollars from my bank to Juan Perez, who lives in Colombia.", funding.BANK), ("Send 250 dollars to Juan Perez, who lives in Colombia, from my bank. What's the fee?", funding.BANK),
+    ("Can you send 250 dollars to Juan Perez by ACH, how much is the fee?", funding.BANK), ("If it's okay, I'd like to pay by bank transfer, when you have a minute.", funding.BANK),
+    ("Listen, my mother needs it, so take it from my bank, whatever it costs.", funding.BANK), ("Take it from my balance, I know what's in there.", funding.BALANCE),
+    ("Don't take it from my balance if you can use my bank.", funding.BANK), ("Before you send it, do you take it from my balance?", ""), ("So when I pay by bank transfer you take it from my balance?", ""),
+    ("How do I pay from my bank?", ""), ("Can you explain how you take money from my bank?", ""), ("You take it from my balance, right?", ""), ("Do I have to use my balance?", ""),
+])
+def test_an_order_is_an_order_whatever_else_the_line_says(line, way):
+    """"Who lives in Colombia" made a question of the whole line, and the balance paid."""
+    assert funding.chosen(line) == way
+
+
+def test_who_has_named_the_bank_hears_which_pocket_pays():
+    """A choice he hears wrongly mustn't stay unsaid."""
+    ours = "It comes out of your dollar balance. Shall I send it?"
+    assert _call("Is this the bank?", TO_ELENA)[0][-1].endswith(ours)
+    assert ours not in _call(TO_ELENA)[0][-1]
+    assert ours not in _call(f"{TO_ELENA} from my bank")[0][-1]
+    lines, moved = _call(f"{TO_ELENA} from my bank", "yes", TO_ELENA.replace("300", "200"), "yes")
+    assert ours not in lines[-2] and len(moved) == 2  # What was said before the last transfer is about that one.
+    assert _call("buy 100 dollars of bitcoin from my bank")[0][-1].endswith("It comes out of your dollar balance. Shall I swap it?")
+    assert "dollar balance" not in _call("buy 100 dollars of bitcoin")[0][-1]
 
 
 def test_the_bank_leaves_the_balance_alone():

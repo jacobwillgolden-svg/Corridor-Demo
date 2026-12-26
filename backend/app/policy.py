@@ -786,9 +786,9 @@ class PolicyEngine:
         readback = (
             f"Please confirm: send {_dollars(quote['amount_usd'])} to {recipient} in {countries.spoken(quote['destination_name'])}, "
             f"the fee is ${quote['fee_usd']:,.2f}, and they receive {_plain_amount(quote['receive_amount'])} "
-            f"{SPOKEN_CURRENCY.get(quote['receive_currency'], quote['receive_currency'])}. {_from_the_bank(quote)}Shall I send it?"
+            f"{SPOKEN_CURRENCY.get(quote['receive_currency'], quote['receive_currency'])}. {self._which_pocket(quote)}Shall I send it?"
             if not quote.get("kind")
-            else _coin_readback(quote, recipient, self._address_line(quote, recipient))
+            else _coin_readback(quote, recipient, self._address_line(quote, recipient), self._which_pocket(quote))
         )
         self.prepared = PreparedTransfer(
             transfer_id=transfer_id,
@@ -843,6 +843,13 @@ class PolicyEngine:
             },
             stage=self.stage,
         )
+
+    def _which_pocket(self, quote: dict[str, Any]) -> str:
+        """Said when the bank pays, and when the balance does and the caller has named the bank: a choice heard wrongly mustn't stay unsaid."""
+        if quote.get("pay_from") == funding.BANK:
+            return f"It comes from your bank by ACH, and takes about {funding.how_long(quote['eta_minutes'])}. "
+        named = any(funding.NAMES_BANK.search(turn) and not funding.ASKS_FROM_WHERE.search(turn) for turn in self.caller_turns[self.sent_at_turn :])
+        return f"{funding.FROM_BALANCE} " if named and quote.get("kind", "") in ("", coins.BUY) else ""
 
     def _coin_destination_gate(self, supplied: str, person: dict[str, Any] | None = None) -> PolicyResult | None:
         """Check independent evidence. A tool argument can't override the caller or the address book."""
@@ -1605,13 +1612,7 @@ def _changes(quote: dict[str, Any]) -> dict[str, float]:
     return {"USD": -(usd + fee)}
 
 
-def _from_the_bank(quote: dict[str, Any]) -> str:
-    if quote.get("pay_from") != funding.BANK:
-        return ""
-    return f"It comes from your bank by ACH, and takes about {funding.how_long(quote['eta_minutes'])}. "
-
-
-def _coin_readback(quote: dict[str, Any], recipient: str, lead: str = "") -> str:
+def _coin_readback(quote: dict[str, Any], recipient: str, lead: str = "", pocket: str = "") -> str:
     coin, usd, fee = coins.named(quote["coin"], quote["coin_amount"]), _dollars(quote["amount_usd"]), f"${quote['fee_usd']:,.2f}"
     if quote["kind"] == coins.SEND:
         where = f"{recipient}, at a new {quote['coin_name']} address" if quote.get("new_address") else f"{recipient}'s saved {quote['coin_name']} address"
@@ -1627,7 +1628,7 @@ def _coin_readback(quote: dict[str, Any], recipient: str, lead: str = "") -> str
     if quote["kind"] == coins.SELL:
         return f"Please confirm: swap {coin} for {usd}, less a fee of {fee}, so you get {_dollars(quote['receive_amount'])}. Shall I swap it?"
     give = usd if quote["kind"] == coins.BUY else coins.named(quote["from_coin"], quote["from_amount"])
-    return f"Please confirm: swap {give} for {coin}, and the fee is {fee}. Shall I swap it?"
+    return f"Please confirm: swap {give} for {coin}, and the fee is {fee}. {pocket}Shall I swap it?"
 
 
 def _plain_amount(amount: float) -> str:

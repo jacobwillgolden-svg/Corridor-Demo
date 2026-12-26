@@ -18,43 +18,61 @@ ACH_DAYS = 3
 ACH_MINUTES = ACH_DAYS * 24 * 60  # Everything else here is timed in minutes.
 USE_THE_BANK = "Shall I use the bank?"
 SET_THAT_UP = "Shall I set that up?"
+FROM_BALANCE = "It comes out of your dollar balance."
 
 _DAYS = re.compile(rf"\b(?:{ACH_DAYS}|three) (?:business|working) days\b", re.IGNORECASE)
 NAMES_BANK = re.compile(
     r"\bach\b|\ba[ .-]c[ .-]h\b|\b(?:my|the|linked) (?:linked )?(?:bank|checking|savings)\b(?: account)?|\bbank (?:account|transfer|debit)\b|\bdirect debit\b",
     re.IGNORECASE,
 )
-# "Is this the bank?" and "to her bank account" pay nothing by ACH.
-PAYS_BY_BANK = re.compile(
-    r"(?<!no )\b(?:ach|a[ .-]c[ .-]h)\b|\bdirect debit\b|\bbank (?:debit|draft)\b|\b(?:by|via|as a|with a|through a) bank transfer\b|"
-    r"(?<!calling )(?<!call )\b(?:from|use|using|with|through|via|out of|off|pull|take|charge|debit|draw)\b(?:(?!balance)[^.?!]){0,25}?\b(?:my|the|our|linked) (?:\w+ )?(?:bank|checking|savings)\b(?: account)?|"
-    r"^\W*(?:(?:no|yes|yeah|actually|please)\W+)*(?:my |the )(?:bank|checking|savings)(?: account)?(?:,? (?:please|instead|then))?\W*$",
-    re.IGNORECASE,
+_BANK = r"(?:(?:my |the |our )?(?:linked |own )?(?:bank|checking|savings)(?: account| transfer)?|(?:my |the )linked account)"
+_BALANCE = r"(?:my |the )?(?:dollar |usd )?balance"
+
+
+def _as_chosen(way: str, more: str = "") -> re.Pattern[str]:
+    """A way to pay as people name it who choose it: "from my bank", "charge the balance", "the bank is fine"."""
+    return re.compile(
+        r"(?<!call )(?<!calling )\b(?:(?:from|use|using|with|through|via|by|as|out of|off(?: of)?|against|charge|debit|hit|draw|take|pull|prefer|(?:charge|bill|put) (?:it|this|that) (?:to|on)|"
+        r"(?:switch|change|go back|set)(?: (?:it|this|that))?(?: back)? to|make (?:it|this|that))(?: a(?= bank transfer))?|(?:want|like|do)(?! bank transfer))(?: just)? "
+        rf"{way}\b|(?<!no )\b{way}(?:(?: is|'s)? (?:fine|ok|okay|good|better|alright|all right)| works| it is|,? (?:then|instead|of course|after all|again))\b{more}",
+        re.IGNORECASE,
+    )
+
+
+# "Is this the bank?" and "to her bank account" pay nothing by ACH, and "I'd like to do a bank transfer" only means sending.
+PAYS_BY_BANK = _as_chosen(
+    _BANK, r"|(?<!no )\b(?:ach|a[ .-]c[ .-]h|direct debit|bank (?:debit|draft))\b|"
+    rf"^\W*(?:(?:no|yes|yeah|ok|okay|um|uh|so|actually|please|nope|nah)\W+)*(?!bank transfer){_BANK}(?:,? please)?\W*$"
 )
+NAMES_BALANCE = _as_chosen(_BALANCE)
 # "Is that coming out of my checking account?" asks where it comes from, and chooses nothing.
 ASKS_FROM_WHERE = re.compile(
     r"\b(?:is|does|will|did|are|do) (?:it|that|this|the money|they|you)\b[^.!]*\b(?:from|out of|using)\b[^.!]*\b(?:account|bank|balance|checking|savings|card)\b[^.!]*\?|"
     r"\b(?:which|what) (?:account|pocket)\b[^.!]*\?|\bwhere (?:does|is|will) (?:it|that|the money|this) com(?:e|ing) from\b",
     re.IGNORECASE,
 )
-NAMES_BALANCE = re.compile(r"\b(?:from|use|using|with|out of) (?:my |the )?(?:dollar )?balance\b|\bbalance instead\b", re.IGNORECASE)
 # A question about a way to pay chooses none. "Can you take it from my bank?" asks for it, but not "Can you tell me if it comes from my bank?"
 _ASKS_FOR_IT = re.compile(
-    r"\b(?:(?:can|could|may|shall) (?:you|i|we)|would you)\b(?! (?:still|lose|be)\b)|\b(?:can't|couldn't) (?:you|we)\b|\bwhy (?:not|don't)\b|\bhow about\b|\bwhat about (?=(?:from|using)\b)|"
-    r"\b(?:can|could) (?:it|this|that)(?: one)? (?:come|be|go)\b|\b(?:wondering if|any chance) (?:you|i|we) (?:can|could)\b|\bis there a way to\b|"
-    r"\b(?:mind|please|instead)\b|\b(?:ok|okay|all right|alright|fine|possible) (?:to|if)\b",
+    r"(?<!how )(?<!why )\b(?:(?:can|could|may|shall) (?:you|i|we)|would you)\b(?! (?:still|lose|be)\b)|\b(?:can't|couldn't) (?:you|i|we)\b|\bwhy (?:not|don't)\b|\bhow about\b|"
+    r"\bwhat about (?=(?:from|using)\b)|\b(?:can|could) (?:it|this|that)(?: one)? (?:come|be|go)\b|\b(?:wondering if|any chance) (?:you|i|we) (?:can|could)\b|\bis there a way to\b|"
+    r"\b(?:(?:don't )?mind|please|instead)\b|\b(?:ok|okay|all right|alright|fine|possible) (?:to|if)\b",
     re.IGNORECASE,
 )
-_WANTS_TO_KNOW = re.compile(r"\b(?:whether|tell me|explain|confirm|check|ask|know about)\b", re.IGNORECASE)
+_WANTS_TO_KNOW = re.compile(r"\b(?:whether|tell me|told me|heard|explain|understand|confirm|check|ask(?:ing)?|know (?:about|if|what|how))\b", re.IGNORECASE)
 _ASKS = re.compile(
-    r"\?|\b(?:if(?! possible)|what\w*|how|why|which|where|when|who|i thought)\b|^\W*(?:(?:so|and|but|okay|ok|wait|yes|yeah|no|sorry)\W+)*"
-    r"(?:does|do(?! it)|will|would|is|are|am|did|should|must|(?:it|this|that)(?! (?:should|has to|must|needs to))|the|suppose|say)\b",
+    r"\?|\b(?:if(?! (?:(?:that|it)'s )?(?:possible|ok|okay|fine)\b)|what\w*|how|why|which|where|when|who|i thought|comes|goes|takes|uses|leaves|isn't|doesn't|won't)\b|"
+    r"^\W*(?:(?:so|and|but|okay|ok|wait|yes|yeah|no|sorry)\W+)*(?:does|do(?! it)|will|would|is|are|am|did|should|must|suppose|say)\b",
     re.IGNORECASE,
 )
-# "Use my bank, does that take longer?" is an order and a question. "If I use my bank, does that take longer?" is only a question.
-_PARTS = re.compile(r"(?<=[.?!])\s+|(?<=,)\s+(?=(?:does|is|will|would|that|how)\b)", re.IGNORECASE)
-_ORDERS = re.compile(r"\W*(?:(?:ok|okay|yes|yeah|no|then|please|actually)\W+)*(?:use|take|pull|charge|pay|i want|i'd|i'll|let's)\b", re.IGNORECASE)
-_NOT_THAT = re.compile(r"\b(?:not|never|\w+n't|instead of|rather than|than)\b", re.IGNORECASE)
+# What goes in front of the verb tells an order from a question: "Send it from my bank to Juan, who lives in Colombia" and "If I send it from my bank".
+_ORDER = re.compile(r"(?<!\bi )(?<!\bwe )\b(?:send|use|take|pull|charge|debit|draw|pay|wire|do it|(?<!bank )(?<!\ba )(?<!the )(?<!this )(?<!my )transfer)\b", re.IGNORECASE)
+_ASKED = re.compile(
+    r"\b(?:if|when\w*|what\w*|how|why|where|which|who|once|after|before|suppose|say|imagine|assuming|thought|can \w+ still|(?:can|could) (?:it|this|that)|do(?! it)|(?:does|did|is|are|am|was|will)(?:n't)?|(?:should|must) (?:i|we|you|it|the|my)|"
+    r"(?<!i )would(?:n't)?|won't|(?:it|that|this|you|they)'ll|(?:you|we|they) don't)\b|\b(?:you|they|people|always|usually) (?=\w+$)",
+    re.IGNORECASE,
+)
+_NOT_THAT = re.compile(r"\b(?:not|never|\w+n't|instead of|rather than|than|forget|scratch|skip)\b", re.IGNORECASE)
+_NEW_CLAUSE = re.compile(r",|\b(?:so|but|just)\b", re.IGNORECASE)
 TOP_UP = re.compile(
     r"\btop(?:ping)? (?:it |my \w+ )?up\b|\b(?:add|put|load|deposit)\w*\b[^.?!]*\b(?:to|in|into|on) (?:my|the) (?:balance|account)\b|\bdeposit (?:money|cash|funds)\b",
     re.IGNORECASE,
@@ -66,22 +84,36 @@ NO_TOP_UP = "I can't top up your balance on a call, but I can pay a transfer str
 NO_TOP_UP_HERE = "Nobody can top up a balance on a call here."  # To somebody without a bank on file, or whose account he doesn't know yet.
 
 
-def _only_asks(sentence: str) -> bool:
-    if sentence.endswith(",") and not _ORDERS.match(sentence):
-        return True
-    return bool(_WANTS_TO_KNOW.search(sentence) or _ASKS.search(sentence) and not _ASKS_FOR_IT.search(sentence))
+def _only_asks(text: str) -> bool:
+    return bool(_WANTS_TO_KNOW.search(text) or _ASKS.search(text) and not _ASKS_FOR_IT.search(text))
+
+
+def _clause(sentence: str, at: int) -> int:
+    """Where the clause begins that has this in it."""
+    return max((mark.end() for mark in _NEW_CLAUSE.finditer(sentence, 0, at)), default=0)
+
+
+def _only_asked(sentence: str, at: int) -> bool:
+    """Whether the sentence asks about the way to pay named there, and doesn't choose it."""
+    verbs = [verb for verb in _ORDER.finditer(sentence) if verb.start() <= at]
+    if not verbs:
+        return _only_asks(sentence)
+    start = _clause(sentence, verbs[-1].start())
+    lead = sentence[start : verbs[-1].end()]
+    return bool(_WANTS_TO_KNOW.search(sentence, start, at) or _ASKED.search(lead) and not _ASKS_FOR_IT.search(lead))
 
 
 def chosen(text: str) -> str:
     """The way to pay that a line chooses, or nothing. The last one counts. There are two, so "not from my balance" is the bank."""
     way = ""
-    for sentence in _PARTS.split(text.replace("\u2019", "'")):
-        if _only_asks(sentence) or TOP_UP.search(sentence):
+    for sentence in re.split(r"(?<=[.?!])\s+", text.replace("\u2019", "'")):
+        if TOP_UP.search(sentence):
             continue
-        sentence, before = _ASKS_FOR_IT.sub(" ", sentence), 0
-        named = [(said.start(), BANK, BALANCE) for said in PAYS_BY_BANK.finditer(sentence)] + [(said.start(), BALANCE, BANK) for said in NAMES_BALANCE.finditer(sentence)]
+        said, before = _ASKS_FOR_IT.sub(lambda asks: " " * len(asks[0]), sentence), 0  # "Can't you" is no "not".
+        named = [(found.start(), BANK, BALANCE) for found in PAYS_BY_BANK.finditer(sentence)] + [(found.start(), BALANCE, BANK) for found in NAMES_BALANCE.finditer(sentence)]
         for at, this, other in sorted(named):
-            way = other if _NOT_THAT.search(sentence, max(before, sentence.rfind(",", 0, at)), at) else this
+            if not _only_asked(sentence, at):
+                way = other if _NOT_THAT.search(said, max(before, _clause(sentence, at)), at) else this
             before = at
     return way
 

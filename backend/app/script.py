@@ -103,7 +103,6 @@ NO_WAY_BACK = "It means that nobody can get it back once it's sent, not even me.
 NEW_ADDRESS = "There's no saved one for that coin, so I make a new one. It's made up, like everything in this demo."
 SAVED_ADDRESS = "It's the address that's saved with the contact."
 OLD_ADDRESS = "This can only go to the saved address, and I can't change that on a call. If it's out of date, say no."
-FROM_BALANCE = "It comes out of your dollar balance."
 FROM_BANK = "It comes from your bank, by ACH."
 CANT_ANSWER = "That one I can't answer from here."
 ONCE_MORE = "Let me say it once more."
@@ -616,7 +615,7 @@ _STOLEN = re.compile(
 )
 _DRIVING = re.compile(r"\b(?:i'm|i am|im|while|currently|right now) (?:\w+ )?driving\b|\bbehind the wheel\b", re.IGNORECASE)
 _HUSH = re.compile(
-    r"\b(?:no|not (?:the|my)) balance\b|\bkeep (?:my|the|that|it) (?:balance )?(?:to yourself|private|quiet)\b|"
+    r"\b(?:no|(?<!bank )(?<!bank, )(?<!ach )(?<!ach, )(?<!account )(?<!account, )not (?:the|my)) balance\b|\bkeep (?:my|the|that|it) (?:balance )?(?:to yourself|private|quiet)\b|"
     r"\b(?:don't|do not|dont|didn't|not to|rather (?:you )?(?:not|don't|didn't)|without|no need to|stop|never) (?:\w+ ){0,2}(?:say|saying|read|reading|tell|telling|mention\w*|announc\w+|"
     r"repeat\w*)\b[^.?!]*\b(?:balance|money|out loud|aloud|how much|amounts?|that|it)\b", re.IGNORECASE
 )
@@ -956,7 +955,7 @@ class Desk:
             return "dollars"
         offered = coin_script.COINS_DO in self.last_line and len(text.split()) < 5
         talk = coins.talk(coins.without_the_refused(text)) or offered and bool(re.search(r"\b(?:yes|yeah|sure|ok|okay|please|send|buy|sell)\b", text, re.IGNORECASE))
-        if not (talk or self.coin_on) and (funding.NAMES_BALANCE.search(text) or _ALL_OF_IT.search(text) and where.asks_to_send(text)) and "?" not in text:
+        if not (talk or self.coin_on) and (funding.NAMES_BALANCE.search(text) or funding.chosen(text) or _ALL_OF_IT.search(text) and where.asks_to_send(text)) and "?" not in text:
             return ""  # "Use my balance" says what to pay with, and "send half of my balance" how much.
         advice = bool(coins.ADVICE.search(text) and (talk or coins.which(self.last_line)))
         asks = advice or bool(coins.PHRASE.search(text) or coins.BALANCE.search(text) or coins.CONTACTS.search(text))
@@ -2022,7 +2021,7 @@ def _is_outside(text: str) -> bool:
     if coins.talk(text):
         text = re.sub(r"\binvest\w*\b", " ", text, flags=re.IGNORECASE)  # "I want to invest 100 dollars in bitcoin" only asks to buy some.
     sends = re.search(r"\b(?:send|transfer|wire)\b", text, re.IGNORECASE) and (extract_numbers(text) or _WHERE_NAMED.search(text))
-    if _OTHER_BUSINESS.search(text) and not (sends or _PAYMENT.search(text) or coins.talk(text)):
+    if _OTHER_BUSINESS.search(text) and not (sends or _PAYMENT.search(text) or coins.talk(text) or funding.chosen(text)):  # "From my savings account."
         return True
     if _PAYMENT.search(text) or not _OUTSIDE.search(text):
         return False
@@ -2244,7 +2243,7 @@ def _of_this_transfer(desk: Desk) -> str:
     if _BANK_ON_FILE.search(text):
         return desk.on_file("bank")
     if funding.ASKS_FROM_WHERE.search(text):
-        return FROM_BANK if desk.pay_from == funding.BANK else FROM_BALANCE
+        return FROM_BANK if desk.pay_from == funding.BANK else funding.FROM_BALANCE
     if desk.action in coins.SWAPS and _WHAT_I_GET.search(text):
         return _quote_line(desk.quote)
     if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text):

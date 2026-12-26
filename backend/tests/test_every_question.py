@@ -8,9 +8,10 @@ import pytest
 
 from app import chat, coin_script, coins
 from app.config import AFTER_NO, CLEAR_YES, ENGLISH, GOODBYE, LIMITS, OVER_LIMIT
+from app.funding import FROM_BALANCE
 from app.script import (
     ALL_OF_THE_NAME, ANYTHING_ELSE, AS_ON_THEIR_ID, ASK_AMOUNT, ASK_AMOUNT_AGAIN, ASK_FIRST_NAME, ASK_ID_AGAIN, ASK_LAST_NAME, ASK_NAME, ASK_NAME_AGAIN, ASK_PHONE, ASK_WHERE, ASK_WHERE_AGAIN, BANK_AGAIN, BANK_LINKED, BOTH_AGAIN,
-    BOTH_ONCE_MORE, BUT_NOT_THERE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FIRST_ONE, FROM_BALANCE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
+    BOTH_ONCE_MORE, BUT_NOT_THERE, CAN_DO, CANCEL_LATER, CANCELLED, CANT_ANSWER, CANT_RING, CANT_SEE_IT, DOLLARS, EXACT, FIRST_ONE, HOLD, HOLD_AGAIN, ITS_FULL_NAME, JUST_SAY_YES, LAST_TIME, LISTENING, LOOK_IT_UP, LOOK_UP_LATER, NAME_WONT_DO, NEW_ADDRESS, NOT_YET,
     NO_DOMESTIC, NO_HOLD, NO_MINIMUM, NO_RAISE, NO_RECEIPT, NO_RUSH, NO_WAY_BACK, NOT_ME, NOT_THAT_NUMBER, NOTHING_MOVES, OLD_ADDRESS, ON_THE_PAGE, ON_THIS_PAGE, ON_YOUR_SCREEN, ONCE_MORE, ONE_AT_A_TIME, ONE_WORD,
     ONLY_HERE, ONLY_LAST_FOUR, ONLY_NOW, OWNER_ONLY, OWNER_ONLY_AGAIN, PAID_FROM, PARKED, RATE_LATER, READ_OUT, RIGHT, RIGHT_AGAIN, RING_THE_CARD, SAVED_ADDRESS, SCREEN_READER, SIMULATED, STILL_DRIVING, STOLEN, TAKE_YOUR_TIME, THE_NEXT_ONE, THIS_ONE_FIRST,
     THEIR_OWN_MONEY, TO_MYSELF, TO_YOURSELF, TYPE_AWAY, TYPE_THEM, WHAT_NEXT, WHICH_IS_THAT, WHICH_PAYMENT, WHY_A_LIMIT, WHY_A_NAME, WHY_A_PERSON, WHY_AN_ID, WHY_HOW_MUCH, WHY_THE_FEE, WHY_WHERE, YOUR_CARD,
@@ -171,7 +172,6 @@ def test_what_a_sale_brings(reply, answer):
     assert said[2].startswith(answer) and len(sent) == 1, said
 
 
-def test_what_came_in_once_it_is_sold():
 @pytest.mark.parametrize("sale, reply, now", [
     ("sell 0.01 bitcoin", "I meant 0.02 bitcoin", "swap 0.02 bitcoin for $2,000"), ("sell 0.01 bitcoin", "0.02", "swap 0.02 bitcoin for $2,000"), ("sell 0.0714 ether", "1 ether", "swap 1 ether for $2,500"),
     ("sell 200 USDC", "I meant 201 USDC", "swap 201 USDC for $201"), ("sell 200 USDC", "199 USDC", "swap 199 USDC for $199"), ("sell 0.0001 bitcoin", "0.0002 bitcoin", "swap 0.0002 bitcoin for $20"),
@@ -182,6 +182,7 @@ def test_another_amount_of_the_coin_is_no_echo_of_the_dollars(sale, reply, now):
     assert now in said[2] and len(sent) == 1, said
 
 
+def test_what_came_in_once_it_is_sold():
     assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
 
 
@@ -264,7 +265,7 @@ def test_he_comes_back_to_what_they_asked(asks, after):
 
 def test_and_the_same_once_he_knows_them():
     assert last(ID, "is my bank linked?").startswith(BANK_LINKED) and last(ID, "is my account blocked?").startswith(NO_HOLD)
-    assert last(ID, TO_MARIA, "is my bank linked?") == f"{BANK_LINKED} {READ_BACK}"
+    assert last(ID, TO_MARIA, "is my bank linked?") == f"{BANK_LINKED} {READ_BACK}".replace("Shall I", f"{FROM_BALANCE} Shall I")
 
 
 # "Who's calling?"
