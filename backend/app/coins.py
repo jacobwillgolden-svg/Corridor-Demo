@@ -267,7 +267,7 @@ def near_the_price(value: float, coin: str) -> bool:
 def price_line(coin: str) -> str:
     """He once said that bitcoin is $100,000, and then quoted it at what the market had."""
     name, now = NAMES[coin], price(coin)
-    return f"{name[0].upper() + name[1:]} is about {dollars(round(now) if now >= 100 else round(now, 2))} right now. The quote has the exact price."
+    return f"{name[0].upper() + name[1:]} is about {dollars(round(now) if now >= 100 else round(now, 2))} at this desk. The quote has the exact price."
 
 
 def plain(text: str) -> str:

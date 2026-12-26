@@ -348,5 +348,5 @@ def test_the_price_he_says_is_the_one_he_quotes(monkeypatch):
 
     real = ticker.get_ticker().quotes
     monkeypatch.setattr(ticker, "get_ticker", Market)
-    assert last(ID, "what's bitcoin worth?").startswith("Bitcoin is about $88,123 right now. The quote has the exact price.")
+    assert last(ID, "what's bitcoin worth?").startswith("Bitcoin is about $88,123 at this desk. The quote has the exact price.")
     assert coins.near_the_price(88_500, "BTC") and not coins.near_the_price(100_000, "BTC")
