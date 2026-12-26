@@ -98,7 +98,8 @@ const NO_FRAMES_MS = 1_500;
 const STOPS_MS = 400; // Some iPhones never say that the sound has stopped.
 const GOES_ON_MS = 500; // After a yes. "No, wait" may be on its way.
 // A yes and nothing else. "Yes, but make it 300" cuts in like any other line.
-const YES_WORDS = "yes|yeah|yep|yup|ok|okay|sure|correct|confirm|go ahead|send it|swap it|do it|absolutely";
+const YES_WORDS =
+  "yes|yeah|yep|yup|ok|okay|sure|correct|confirm|go ahead|send it|swap it|sell it|buy it|do it|absolutely|definitely|of course|that['’]?s (?:right|correct|fine)|please do|go for it|i (?:confirm|agree)";
 const A_YES = new RegExp(`^\\W*(?:${YES_WORDS})\\b(?:\\W|\\b(?:${YES_WORDS}|please|now|and|thanks|thank you)\\b)*$`, "i");
 const STATES: string[] = ["listening", "hearing", "thinking", "speaking"];
 const CUT_OFF: Ending[] = ["time", "enough", "manners", "broke", "line"]; // By the server. Otherwise somebody hung up.

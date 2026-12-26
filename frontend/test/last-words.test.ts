@@ -205,6 +205,15 @@ test("a tap while he reads is passed on when he has finished and nobody speaks, 
   assert.equal(yeses(await call({ lines: [6], answer: [{ type: "carry_on", nobody: true, yes: "" }], says: [TAP, { line: 1, left: 0.3, sound: word(0.25) }] })).length, 1);
 });
 
+test("so is any other clear yes that is typed while he reads", async () => {
+  for (const taps of ["That's right.", "Yes, sell it.", "Of course", "Please do.", "I agree"]) {
+    const { sent } = await call({ lines: [6], says: [{ ...TAP, taps }] });
+    assert.ok(yeses({ sent }).length === 1 && yeses({ sent })[0].time > sent.find(({ type }) => type === "played")!.time, taps);
+  }
+  const { sent } = await call({ lines: [6], says: [{ ...TAP, taps: "Yes, but make it 300" }] });
+  assert.ok(sent.findIndex(({ type }) => type === "barge_in") >= 0, "and anything else cuts in");
+});
+
 test("a tap while he reads is given up when somebody goes on speaking after him, whatever that is", async () => {
   assert.deepEqual(yeses(await call({ lines: [6], says: [TAP, { line: 1, after: 0.05, sound: voice(14, 0.3, RATE, 210) }] })), []);
 });

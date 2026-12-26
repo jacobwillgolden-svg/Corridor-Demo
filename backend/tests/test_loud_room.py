@@ -63,6 +63,23 @@ async def test_a_songs_yeah_sends_no_money(google, ear, sung):  # noqa: F811
     await caller.hang_up()
 
 
+@pytest.mark.parametrize("words, sent", [("Send 50 USDT to Maria.", 1), ("Send it to Maria, please.", 1), ("Send 60 USDT to Maria.", 0), ("Send 50 USDT to Priya.", 0)])
+async def test_the_few_words_he_asks_for_count(google, ear, words, sent):  # noqa: F811
+    """ "Tell me in a few words what to do." "Send 50 USDT to Maria." "A clear yes is all I need." "Yes." And so on, round and round."""
+    caller = await _waiting_for_a_yes()
+    assert await _in_the_noise(caller, ear, "Yes.") == loud.BE_CERTAIN
+    await _in_the_noise(caller, ear, words, words)
+    assert len(caller.session.state.transfers()) == sent, caller.seen("agent")[-1]
+    await caller.hang_up()
+
+
+async def test_the_same_order_out_of_the_blue_is_no_yes(google, ear):  # noqa: F811
+    caller = await _waiting_for_a_yes()
+    await _in_the_noise(caller, ear, "Send 50 USDT to Maria.", "Send 50 USDT to Maria.")
+    assert not caller.session.state.transfers()
+    await caller.hang_up()
+
+
 @pytest.mark.parametrize("second", ["Yes. No, wait.", "Guess who's sending it.", "", None])
 async def test_a_whole_yes_has_to_be_heard_alike_twice(google, monkeypatch, second):  # noqa: F811
     """At the edge of what can be made out, a free recogniser wrote "Yes, send it." for "Yes, no, wait."."""

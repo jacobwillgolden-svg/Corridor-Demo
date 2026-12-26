@@ -79,7 +79,8 @@ PLAYED_SECONDS = 30  # For the page to say that it has played all he said.
 
 # Said over him: the sounds of somebody listening, and a yes.
 _LISTENING = re.compile(r"\W*(?:(?:m+h+m+|m+|h+m+|uh[- ]?huh|ah|oh|right|i see|got it|ok|okay)\b\W*)+", re.IGNORECASE)
-_A_YES = re.compile(r"\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|right|go ahead|send it|swap it|do it|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
+_A_YES = re.compile(r"\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|right|go ahead|send it|swap it|do it|now|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
+_MANNERS = re.compile(r"\W*(?:(?:now|please|thanks|thank you)\b\W*)+", re.IGNORECASE)
 _ARE_YOU_THERE = re.compile(r"\W*(?:(?:hello|hey|hi|are you (?:still )?there|(?:is )?any(?:body|one) there|you there|can you hear me|do you hear me)\b\W*)+", re.IGNORECASE)
 # With this much of his line left he is at the last amount or at "Shall I send it?". He still says the rest first.
 NEARLY_DONE_SECONDS = 2.0
@@ -124,7 +125,8 @@ def _the_callers(heard: str, line: str, left: float) -> str:
     if left <= NEARLY_DONE_SECONDS:  # What it took is how his line ends: "...send it? Yes, send it."
         for end in range(min(5, len(spoken) - 1), 0, -1):
             if f" {' '.join(_plain(line))}".endswith(f" {' '.join(_plain(' '.join(spoken[:end])))}"):
-                return " ".join(spoken[end:])
+                rest = " ".join(spoken[end:])
+                return heard if _MANNERS.fullmatch(rest) else rest  # "Send it, please." Nobody says "please" alone.
     end = _his_words(heard, line, least=3)
     return heard if end < len(spoken) and len(_plain(" ".join(spoken[:end]))) > 5 else " ".join(spoken[end:])
 
@@ -575,6 +577,8 @@ class CallSession:
         if text and how.noisy and (unsure := await self._unsure(text, pcm, other_ear)):
             await self._ask_again(*unsure)
             return
+        if self._says_what_to_do(text):
+            text = f"Yes, {text[0].lower()}{text[1:]}"  # To the money rules it's a yes only with the word.
         if text:
             async with self.second_ear:
                 pass  # What they said before this is still being listened to a second time, and it comes first.
@@ -592,7 +596,7 @@ class CallSession:
     async def _unsure(self, text: str, pcm: bytes, other_ear: Any) -> tuple[str, str] | None:
         """In a loud room, what he asks instead of acting on a yes or a number that may be the music's, and why. After "yes, send it" there may
         be a "no, wait" by now. So the payment tool waits until that is written down, and that waits for this (`second_ear`)."""
-        yes = self._sends_it(text)
+        yes = self._sends_it(text) or self._says_what_to_do(text)
         if not yes and not loud.has_a_number(text):
             return None
         if yes and not loud.whole_yes(text):
@@ -607,7 +611,7 @@ class CallSession:
             while yes and self.pcm_buf and time.monotonic() < until:
                 await asyncio.sleep(0.05)  # They are saying something now.
         if yes:
-            alike = other and self._sends_it(other) and not _TURNS_DOWN.search(other)
+            alike = other and (self._sends_it(other) or self._says_what_to_do(other)) and not _TURNS_DOWN.search(other)
             return None if alike or self._said_already(text) else (loud.BE_CERTAIN, "it was loud there, and the yes wasn't heard alike twice")
         if other is None or loud.same_numbers(text, other):  # Without a second ear the first one counts. He reads every amount back.
             return None
@@ -629,6 +633,10 @@ class CallSession:
         """What the money rules would take for a yes to what he has read back. "I do" and "let's go" are in every other song."""
         return self.policy.readback_played and self.policy._clear_yes(hearing.clean(text))  # They get "Y-yes" as "yes".
 
+    def _says_what_to_do(self, text: str) -> bool:
+        """"Tell me in a few words what to do." "Send 50 USDT to Maria." That's the yes he asked for, if it is what he has read out."""
+        return self.line.strip() == loud.BE_CERTAIN and loud.whole_yes(text) and not self._sends_it(text) and self._sends_it(f"Yes, {text}")
+
     async def _ask_again(self, line: str, why: str, noisy: bool = True) -> None:
         """He says so once, and the page offers typing for as long as he can't make it out."""
         await self.transport.send_event({"type": "lost", "noisy": noisy})
@@ -646,6 +654,7 @@ class CallSession:
         sure = not how.aside and (not self.policy.prepared or _TURNS_DOWN.search(text))
         own = text if sure else " ".join(text.split()[_his_words(text, _just_said(self.line, left), least=1):])
         at_the_end = left <= NEARLY_DONE_SECONDS
+        clear = not (how.aside or how.noisy) and self.policy._clear_yes(hearing.clean(own))  # "That's right."
         over_him = self.speaking or left > 0  # If he has finished before this was written down, the page went on without an answer.
         if self._said_already(text):
             await self._carry_on(how, "a yes that he has")
@@ -655,12 +664,13 @@ class CallSession:
             self._ask_whether_yes(how.noisy)
         elif not re.search(r"\w", own):
             await self._carry_on(how, "a noise")
-        elif reading_back and (_A_YES.fullmatch(text) or _LISTENING.fullmatch(text)):
+        elif reading_back and (_A_YES.fullmatch(text) or _LISTENING.fullmatch(text) or clear):
             # The yes counts once he has said it all. Only one said over his last words is kept till then.
-            await self._carry_on(how, "a yes over the read-back", own if at_the_end and _A_YES.fullmatch(own) else "")
+            await self._carry_on(how, "a yes over the read-back", own if at_the_end and (_A_YES.fullmatch(own) or clear) else "")
         elif (self.speaking or not at_the_end) and (_LISTENING.fullmatch(text) or _A_YES.fullmatch(text)):
-            # A yes near the end of his question is an answer, once he has asked it.
-            await self._carry_on(how, "listening", text if at_the_end and _A_YES.fullmatch(text) else "")
+            # A yes near the end of his question is an answer, once he has asked it. So is one to what he had read out before this line.
+            answers = at_the_end or self._sends_it(text) and not how.noisy
+            await self._carry_on(how, "listening", text if answers and _A_YES.fullmatch(text) else "")
         elif self.kept_yes:
             return False  # A yes of theirs waits until he has finished. Whatever they say after it may take it back: "Hold it!"
         elif _ARE_YOU_THERE.fullmatch(text):  # On a weak line he is silent for a while. "Hello?" threw the rest of his line away.
@@ -1016,6 +1026,10 @@ class CallSession:
                 continue  # The model did it and was stopped, and the script did it again: one step to the caller.
             if item.get("switched"):
                 await self.transport.send_event({"type": "stage", "stage": "verification"})  # The page puts the last account away.
+            quote_id = result.get("quote_id") if result.get("allowed") and name in ("get_quote", "prepare_transfer") else None
+            if name == "prepare_transfer" and quote_id not in (None, self._quote_shown):  # "Panama, or Colombia? Panama then." The card still said Colombia.
+                await self.transport.send_event(shown.step("get_quote", {"allowed": True, **(self.policy.payments.get_quote(quote_id) or {})}))
+            self._quote_shown = quote_id or self._quote_shown
             await self.transport.send_event(shown.step(name, result))
             if item.get("dropped"):
                 await self.transport.send_event({"type": "dropped"})  # A price from before the ID. He looks it up again.
@@ -1024,10 +1038,6 @@ class CallSession:
     async def _from_the_script(self, caller_text: str, before: list[dict[str, Any]]) -> str:
         self._replace_agent()
         self.history = before
-            quote_id = result.get("quote_id") if result.get("allowed") and name in ("get_quote", "prepare_transfer") else None
-            if name == "prepare_transfer" and quote_id not in (None, self._quote_shown):  # "Panama, or Colombia? Panama then." The card still said Colombia.
-                await self.transport.send_event(shown.step("get_quote", {"allowed": True, **(self.policy.payments.get_quote(quote_id) or {})}))
-            self._quote_shown = quote_id or self._quote_shown
         try:
             result = await asyncio.wait_for(
                 asyncio.to_thread(self._run_hermes, caller_text, False), timeout=TURN_TIMEOUT_SECONDS

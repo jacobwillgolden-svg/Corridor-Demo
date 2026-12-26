@@ -7,10 +7,13 @@ import pytest
 from app import loud
 from app.calls import drop_call, last_word, register_call, run_payment_tool
 from app.config import MISHEARD, SENT_BEFORE
+from app.db import EventLog
+from app.session import CallSession
 from tests.test_backup import google  # noqa: F401
 from tests.test_noise import hears  # noqa: F401
 from tests.test_over_him import _at_the_read_back
-from tests.test_whole_lines import SCRAP, _aside, _until
+from tests.test_session import MemoryTransport
+from tests.test_whole_lines import SCRAP, _aside, _played_and_asks, _speaks_on, _until
 
 
 async def _over_his_last_words(caller, hears, words, left):  # noqa: F811
@@ -75,6 +78,44 @@ def test_what_says_in_a_loud_room_what_to_do(words, whole):
     assert bool(loud.whole_yes(words)) is whole
 
 
+@pytest.mark.parametrize("left", [4.0, 2.5, 1.0])
+async def test_a_yes_over_his_question_whether_that_was_one_counts(google, hears, left):  # noqa: F811
+    """He had read it all out, and asks "Tell me in a few words what to do". Who did so at once, over the first half of that, wasn't heard."""
+    caller = await _at_the_read_back()
+    _speaks_on(caller)
+    await _aside(caller, hears, "Yes.", left=0.9)
+    await _played_and_asks(caller)
+    await _over_his_last_words(caller, hears, "Yes, send it.", left)
+    assert caller.seen("carry_on")[-1]["yes"] == "Yes, send it."
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words", ["That's right.", "Yes, that's right.", "Of course.", "Absolutely.", "Yes, please do.", "Yes, 50 USDT."])
+async def test_any_clear_yes_over_his_last_words_is_kept(google, hears, words):  # noqa: F811
+    """He was cut off by them, asked for a clear yes and began again. Only "yes" and "send it" were kept till he had finished."""
+    caller = await _at_the_read_back()
+    flushed = len(caller.seen("flush"))
+    await _over_his_last_words(caller, hears, words, 0.8)
+    assert caller.seen("carry_on") and caller.seen("carry_on")[-1]["yes"] == words and len(caller.seen("flush")) == flushed
+    await caller.hang_up()
+
+
+@pytest.mark.parametrize("words", ["Send it, please.", "Send it now.", "Send it, thank you."])
+async def test_send_it_please_right_after_his_question(google, hears, words):  # noqa: F811
+    """ "Send it" is how his own question ends, and was taken off as his. What was left, "please.", got "I need a clear yes", each time."""
+    caller = await _at_the_read_back()
+    _speaks_on(caller)
+    await _read_out_and_heard(caller)
+    await _over_his_last_words(caller, hears, words, 0)
+    await _until(lambda: caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN)
+    assert caller.seen("agent")[-1]["text"] == loud.BE_CERTAIN and not caller.session.state.transfers()
+    await _read_out_and_heard(caller)
+    await _over_his_last_words(caller, hears, words, 0)
+    await _until(lambda: caller.session.state.transfers())
+    assert len(caller.session.state.transfers()) == 1
+    await caller.hang_up()
+
+
 async def _read_out_and_heard(caller):
     await caller.transport.inbox.put({"type": "played"})
     await asyncio.sleep(0.1)
@@ -136,5 +177,27 @@ def test_a_transfer_confirmed_once_more_isnt_called_sent():
         assert said[0].startswith("The transfer is sent") and said[1] == SENT_BEFORE and len(call.transfers()) == 1
         call.guard.new_turn()
         assert not (call.guard.say(SENT_BEFORE)[1] or call.guard.end()[1])
+    finally:
+        drop_call(call)
+
+
+async def test_the_card_goes_back_with_him_to_an_earlier_quote(tmp_path):
+    """ "What does it cost to Panama? And to Colombia? Panama then." He read out Panama and sent it, beside a card that said Colombia."""
+    session = CallSession(MemoryTransport(), log=EventLog(tmp_path / "c.db"))
+    call = session.state
+
+    def use(name, **args):
+        return run_payment_tool(call.agent_id, name, args)
+
+    try:
+        call.record_caller("customer 1001 phone 4412")
+        use("verify_caller", customer_id="1001", phone_last4="4412")
+        call.record_caller("What does it cost to send 250 dollars to Panama? And to Colombia? Panama then, to Maria Gonzalez.")
+        panama = use("get_quote", destination="Panama", amount_usd=250)["quote_id"]
+        use("get_quote", destination="Colombia", amount_usd=250)
+        assert use("prepare_transfer", quote_id=panama, recipient_name="Maria Gonzalez")["allowed"]
+        await session._emit_tools()
+        steps = [(event["name"], event["result"].get("destination_name")) for event in session.transport.events if event["type"] == "tool"]
+        assert steps == [("verify_caller", None), ("get_quote", "Panama"), ("get_quote", "Colombia"), ("get_quote", "Panama"), ("prepare_transfer", None)]
     finally:
         drop_call(call)
