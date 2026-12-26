@@ -186,7 +186,7 @@ export default function App() {
   const count = useRef(0); // The order things happened in, for the call record.
   const opened = useRef(false); // He knew whose account it is.
   const aYesSends = useRef(false); // It is read back, and he hasn't sent it as far as the page knows.
-  const unanswered = useRef(false); // They have said something since he spoke.
+  const unanswered = useRef(false); // They have typed something since he spoke.
   const notSaid = useRef(false); // It was sent, and he hasn't finished saying so.
   const [maybeMoved, setMaybeMoved] = useState(false); // The call ended with a yes on its way.
   const micStopped = useRef(false);
@@ -379,10 +379,7 @@ export default function App() {
               return [...prev.slice(0, -1), { ...last, text: `${last.text} ${text}` }];
             });
           },
-          state: (next) => {
-            if (next === "hearing") unanswered.current = true;
-            setCallState(next);
-          },
+          state: setCallState,
           turn: () => {
             freshTurn.current = true;
             notSaid.current = false;
@@ -467,7 +464,7 @@ export default function App() {
             waveRef.current?.voice(level);
             heroRef.current?.voice(level);
           },
-          ended: (why) => {
+          ended: (why, spoke) => {
             called(false);
             callRef.current = null;
             turned.current = performance.now();
@@ -476,7 +473,7 @@ export default function App() {
             setStage("idle");
             setMode(null);
             setMicOn(false);
-            const maybe = !aYesSends.current ? null : why === "line" ? NOT_ANSWERED : why === "over" && unanswered.current ? HUNG_UP_FIRST : null;
+            const maybe = !aYesSends.current ? null : why === "line" ? NOT_ANSWERED : why === "over" && (unanswered.current || spoke) ? HUNG_UP_FIRST : null;
             setMaybeMoved(!!maybe);
             const justSent = why === "line" && notSaid.current;
             if (why !== "denied") setNotice(maybe ?? (justSent ? JUST_SENT : CUT_OFF[why]) ?? null);

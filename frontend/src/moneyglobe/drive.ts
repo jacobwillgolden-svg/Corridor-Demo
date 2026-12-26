@@ -31,7 +31,7 @@ export function afterTool(trip: Trip, event: Record<string, unknown>): Trip {
     const to = result.kind ? destinationFromName(result.place) : null; // Where the saved contact lives.
     return to && to !== now.to ? { ...now, to, state: "quoted", count: now.count + 1 } : now;
   }
-  if (name === "confirm_transfer" && allowed) return { ...trip, state: "sent", needsPerson: false };
+  if (name === "confirm_transfer" && allowed) return result.idempotent ? trip : { ...trip, state: "sent", needsPerson: false };
   if (result.needs_person) return { ...trip, state: "held", needsPerson: true };
   if (name === "verify_caller" && allowed) {
     return { ...trip, state: trip.state === "held" ? "quoted" : trip.state, needsPerson: false };

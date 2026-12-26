@@ -13,6 +13,12 @@ test("the globe lets go of a country the caller took back, and draws the next tr
   assert.deepEqual([again.to, again.count], ["India", 2]);
 });
 
+test("a transfer that was sent before, and is named again, sends nothing on the globe", () => {
+  const quoted = afterTool(NO_TRIP, quote("India"));
+  assert.equal(afterTool(quoted, { name: "confirm_transfer", result: { allowed: true, idempotent: true } }).state, "quoted");
+  assert.equal(afterTool(quoted, { name: "confirm_transfer", result: { allowed: true, idempotent: false } }).state, "sent");
+});
+
 test("a person still has to look at the account after a quote is taken back", () => {
   const held = afterTool(NO_TRIP, { name: "prepare_transfer", result: { allowed: false, needs_person: true } });
   assert.equal(takenBack(held).needsPerson, true);

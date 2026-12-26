@@ -49,7 +49,8 @@ export type CallEvents = {
   denied: (text: string) => void;
   /** The connection broke, and the call goes on when it's back. */
   line: (state: LineState) => void;
-  ended: (why: Ending) => void;
+  /** `spoke`: what they have said since he spoke has gone out, and he hasn't answered it. */
+  ended: (why: Ending, spoke: boolean) => void;
   /** Whether the browser is asking for the microphone, it is open, refused, or stopped in the middle. */
   mic: (mic: "asking" | "on" | "off" | "refused" | "stopped") => void;
   /** Loudness, 0 to 1, about 25 and 60 times a second. */
@@ -163,6 +164,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   let askedAt = 0; // When the last of them went out, until it's answered.
   let asked = 0; // Which one that was. 0 if it came after him, and then the answer is "you" or "listening".
   let allHere = false; // His greeting has come.
+  let spoke = false; // They have, and he hasn't answered it yet.
   let speaking = false; // By the server: between two sentences the page has nothing to play.
   let greeted = false; // Until then it's his turn, whatever the server calls it.
   let frame = 0;
@@ -177,7 +179,9 @@ export function startCall(events: CallEvents, talk = true): Call {
 
   function send(message: Record<string, unknown> | ArrayBuffer) {
     if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(message instanceof ArrayBuffer ? message : JSON.stringify(message));
+    if (message instanceof ArrayBuffer) return socket.send(message);
+    spoke ||= message.type === "speech_end";
+    socket.send(JSON.stringify(message));
   }
 
   // The server counts a read-back as heard only after this, so it waits for the last sound.
@@ -356,7 +360,7 @@ export function startCall(events: CallEvents, talk = true): Call {
     void opened?.then((stream) => stream?.getTracks().forEach((track) => track.stop()));
     events.voiceLevel(0);
     events.record(record.record);
-    events.ended(why);
+    events.ended(why, spoke);
   }
 
   /** What's here of his sentence is still heard. The line can't bring any more of it. */
@@ -419,7 +423,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         events.lost(said.noisy === true);
         break;
       case "agent":
-        saidAll = false;
+        saidAll = spoke = false;
         if (deaf) break;
         record.begins(text.length, voice.holes());
         voice.then(() => events.agent(text));
@@ -476,6 +480,7 @@ export function startCall(events: CallEvents, talk = true): Call {
         if (greeted && STATES.includes(String(said.state))) events.state(said.state as CallState);
         speaking = said.state === "speaking";
         if (said.state !== "listening") break;
+        spoke = false; // It was a noise, or he has finished.
         if (!asked) askedAt = 0;
         if (sound.state !== "running") {
           // The phone stopped the sound, and the server stopped waiting for it. What's left of it isn't an answer now.

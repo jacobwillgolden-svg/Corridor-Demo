@@ -103,6 +103,27 @@ inBrowser("and somebody who hasn't said yes to him before hanging up is told not
   }
 });
 
+inBrowser("a yes that was spoken counts by what has left the page, and a mere noise doesn't", async (open) => {
+  const page = await open({ lose: /speech-/, never: true }); // With it, the hum that stands in for the caller is no voice.
+  for (const answered of [false, true]) {
+    await startCall(page);
+    for (const n of [0, 1, 2]) await says(page, part(n));
+    await settles(page, () => ((window as any).desk.sent.at(-1)?.type === "played" ? "" : "he hasn't finished"));
+    await pause(700);
+    await desk(page, (desk) => desk.talks(true));
+    await pause(900);
+    await desk(page, (desk) => desk.talks(false));
+    await settles(page, () => ((window as any).desk.sent.at(-1)?.type === "speech_end" ? "" : "nothing was heard"), undefined, 5);
+    if (answered) await says(page, [{ type: "state", state: "hearing" }, { type: "state", state: "thinking" }, { type: "state", state: "listening" }]); // There were no words in it.
+    await pause(200);
+    await page.click(".end");
+    await over(page);
+    await moved(page, answered ? "No" : "Not known");
+    if (!answered) await reads(page, "it may have been sent");
+    await pause(600);
+  }
+});
+
 inBrowser("a transfer that was sent before, and is named again, doesn't put \"Sent\" on the one that waits", async (open) => {
   const page = await open();
   await startCall(page);
