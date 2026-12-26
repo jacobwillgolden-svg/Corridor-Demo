@@ -182,7 +182,8 @@ function Box({ side, moved, onChange }: { side: BoxSide; moved: boolean; onChang
         <span className="quote-box-code">{side.codeLabel}</span>
       </div>
       {onChange ? <button type="button" className="quote-change" aria-label="Change the amount" onClick={onChange} /> : null}
-      <Coin what={side.codeLabel} moved={moved} onTap={onChange} />
+      {/* With a key: in the same <img> the coin of the price before would stand until the new picture is here. */}
+      <Coin key={side.codeLabel} what={side.codeLabel} moved={moved} onTap={onChange} />
     </div>
   );
 }

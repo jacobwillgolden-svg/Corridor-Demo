@@ -376,6 +376,16 @@ input::placeholder {
   display: none;
 }
 
+/* Its picture isn't here yet, or got lost. */
+.wallet .held-bare .held-name {
+  display: inline;
+}
+
+.held-bare img {
+  position: absolute;
+  visibility: hidden;
+}
+
 /* The price card. From the top: the rate over time, the rate they get, the two amounts, then fee and arrival. */
 .quote {
   --rest: 47rem; /* The height of everything else that should be on the screen with the graph: the rest of the card, his words, the buttons. */

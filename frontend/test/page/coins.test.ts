@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { asked, inBrowser, part, pause, says, settles, startCall, type Page } from "./page.ts";
 
-const SWAP = {
+const swap = (coin: string) => ({
   type: "tool", name: "get_quote", reason: "A swap.",
   result: {
     allowed: true, kind: "swap_coin", amount_usd: 500, send_currency: "USD", fee_usd: 2.5, rate: 3550, eta_minutes: 1, receive_amount: 500,
-    receive_currency: "ETH", from_coin: "USDC", from_amount: 500, coin: "ETH", coin_amount: 0.14, desk_rate: 3560, rate_source: "live",
+    receive_currency: coin, from_coin: "USDC", from_amount: 500, coin, coin_amount: 0.14, desk_rate: 3560, rate_source: "live",
     rate_as_of: "2026-12-25", routes: 1,
   },
-};
+});
+const SWAP = swap("ETH");
 
 const fetched = (page: Page) =>
   page.evaluate(() =>
@@ -20,6 +21,17 @@ const drawn = (page: Page, where: string, count: number) =>
     return pictures.length === count ? "" : `${where} shows ${pictures.length} coins, not ${count}`;
   }, { where, count });
 
+/** Pictures that show another coin than the letters beside them say. */
+const mixedUp = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll(".wallet .held, .quote-box")].flatMap((one) => {
+    const name = one.querySelector(".held-name, .quote-box-code")?.textContent ?? "USD";
+    const shows = /\/(\w+)-[^/]*$/.exec(one.querySelector("img")?.src ?? "")?.[1].toUpperCase() ?? "";
+    return shows && shows !== name ? [`${shows} beside ${name}`] : [];
+  }));
+
+/** The coins that the wallet names in letters. On a phone it does so only where there is no picture. */
+const named = () => [...document.querySelectorAll<HTMLElement>(".held-name")].filter((name) => name.getClientRects().length).map((name) => name.textContent).join();
+
 inBrowser("the coins come with the call, and the price card keeps its pictures without 3D", async (open) => {
   const page = await open();
   await settles(page, () => (document.querySelector(".start-row .primary") ? "" : "there is no button to start a call"));
@@ -29,6 +41,7 @@ inBrowser("the coins come with the call, and the price card keeps its pictures w
   await drawn(page, ".wallet", 5);
   await says(page, [SWAP]);
   await drawn(page, ".quote", 2);
+  assert.deepEqual(await mixedUp(page), []);
   await pause(1500); // The model is fetched when the page is idle, and can't be drawn: desk.js takes WebGL away.
   await settles(page, () =>
     [...document.querySelectorAll<HTMLElement>(".coin img")].every((img) => getComputedStyle(img).visibility === "visible") ? "" : "a picture is gone");
@@ -61,6 +74,40 @@ inBrowser("a line that has got weak since the page came fetches no model beside 
   await drawn(page, ".quote", 2);
   await pause(1500);
   assert.deepEqual(asked.filter((path) => path.endsWith(".glb")).map((path) => /(\w+)-[^/]*$/.exec(path)![1]), ["usdc"], "the picture of that one came at once");
+});
+
+inBrowser("a coin whose picture gets lost on the way is named, and leaves no broken picture on the price card", async (open) => {
+  const page = await open({ line: { effectiveType: "3g" }, lose: /(usdt-small|usdc-(?!small))/, never: true });
+  await startCall(page);
+  await says(page, [...part(0), ...part(1)]);
+  await drawn(page, ".wallet", 4);
+  await settles(page, () => ([...document.querySelectorAll<HTMLImageElement>(".wallet img")].every((img) => img.complete) ? "" : "a picture is still on its way"));
+  assert.equal(await page.evaluate(named), "USDT");
+  await says(page, [SWAP]);
+  await drawn(page, ".quote", 1);
+  await settles(page, () =>
+    [...document.querySelectorAll<HTMLImageElement>(".quote .coin img")].some((img) => img.getClientRects().length && img.complete && !img.naturalWidth) ? "a broken picture stands on the card" : "");
+});
+
+inBrowser("until its picture is there a coin is named, and no other coin stands beside an amount", async (open) => {
+  let arrives = () => {};
+  const page = await open({ line: { effectiveType: "3g" }, hold: /-small-|\/eth-/, until: new Promise((done) => (arrives = done)) });
+  try {
+    await startCall(page);
+    await says(page, [...part(0), ...part(1)]);
+    await settles(page, () => (document.querySelectorAll(".wallet .held").length === 5 ? "" : "there is no wallet"));
+    assert.equal(await page.evaluate(named), "USDT,USDC,BTC,ETH");
+    await says(page, [swap("BTC")]);
+    await drawn(page, ".quote", 2);
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>(".quote .coin img").forEach((img) => (img.dataset.shows = "bitcoin")));
+    await says(page, [SWAP]);
+    await settles(page, () => (/ETH/.test(document.querySelector(".quote-box:last-child")!.textContent!) ? "" : "the new price isn't on the card"));
+    assert.equal(await page.evaluate(() => document.querySelector(".quote-box:last-child img[data-shows]")), null, "a browser shows the old picture until the new one is there");
+  } finally {
+    arrives();
+  }
+  await drawn(page, ".quote", 2);
+  await settles(page, () => ([...document.querySelectorAll(".held-name")].some((name) => name.getClientRects().length) ? "the names are still there" : ""));
 });
 
 inBrowser("in 3D a coin turns by hand, a tap is one on its box, and a phone that takes the graphics away leaves the picture", async (open) => {

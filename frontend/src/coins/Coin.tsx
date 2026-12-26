@@ -4,10 +4,10 @@ import { fetched, line, onceFree } from "../ui/room";
 import { ART } from "./art";
 import type { CoinView } from "./view";
 
-/** A coin in a line of text: a still picture, and it stays one. */
-export function SmallCoin({ what }: { what: string }) {
+/** A coin in a line of text: a still picture, and it stays one. `onHere`: it got through. */
+export function SmallCoin({ what, onHere }: { what: string; onHere: () => void }) {
   const art = ART[what];
-  return art ? <img className="coin-small" src={art.small} alt="" width={18} height={18} draggable={false} /> : null;
+  return art ? <img className="coin-small" src={art.small} alt="" width={18} height={18} draggable={false} onLoad={onHere} /> : null;
 }
 
 const LEAST = 32; // Page pixels. Smaller than this, nobody would see it turn.
@@ -58,9 +58,11 @@ export function Coin({ what, moved, onTap }: { what: string; moved: boolean; onT
   if (!art) return null;
   return (
     <span className="coin" ref={holder} aria-hidden="true" onClick={onTap}>
+      {/* If it gets lost, the letters beside it say what it is. */}
       <img
         src={art.still} alt="" width={48} height={48} draggable={false}
         onLoad={(event) => setQuick(took(event.currentTarget) < QUICK_MS)}
+        onError={(event) => void (event.currentTarget.hidden = true)}
       />
     </span>
   );
