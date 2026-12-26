@@ -116,6 +116,7 @@ def test_a_yes_as_people_type_it():
     ("buy 100 dollars of bitcoin", ["send money", "send bitcoin", "buy bitcoin", "buy some bitcoin", "buy 100 dollars of bitcoin", "please confirm"]),
     ("sell half my ether", ["sell my ether", "sell ether", "sell all my ether"]),
     ("sell 0.01 bitcoin", ["yes, 990 dollars", "yes, 995 bitcoin", "995 dollars"]),
+    *((asks, ["yes, 1000 bitcoin", "yes, a thousand bitcoin"]) for asks in ("sell 0.01 bitcoin", "buy 1000 dollars of bitcoin", "send 0.01 bitcoin to Maria Gonzalez")),  # It's worth $1,000.
     ("send 50 USDC to Maria Gonzalez", ["send USDC", "send 50 USDC", "send money", "send 50 USDC to Maria Gonzalez", "please confirm"]),
 ])
 def test_a_request_is_no_yes_to_a_coin(asks, answers):

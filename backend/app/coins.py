@@ -585,7 +585,9 @@ def yes_words(turn: str, kind: str, coin: str, amount: float, give: tuple[str, f
     if _turned_round(text, kind):
         return turn
     for said, value, start, end in reversed(counted(text)):
-        if said == coin and _same(coin, value, amount):
+        if said == coin and not _same(coin, value, amount):
+            return f"{turn} instead"  # "Yes, 1000 bitcoin", to the 0.01 that is worth $1,000.
+        if said == coin:
             text = text[:start] + " " + text[end:]
     if set(which(text)) == {coin}:
         text = re.sub(rf"(?:\b(?:to|for|of|into|in|as|with)\s+)?(?:\b(?:my|the|some)\s+)?\b(?:{_ANY})\b(?: address)?", " ", text, flags=re.IGNORECASE)
