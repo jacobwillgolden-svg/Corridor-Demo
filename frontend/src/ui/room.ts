@@ -15,10 +15,12 @@ const FAST = 250; // Kilobytes a second. With that, a server on another continen
 const SLOW = 120;
 const TOO_SLOW = 35;
 const ENOUGH = 40; // Kilobytes, to tell how fast they come.
+const THIN = 60; // Slower than that, also with less of them, and his voice in full size wouldn't fit.
 
 let trip = Infinity;
 let guess = 0; // The trip, while it isn't known.
 let speed = Infinity;
+let soFar = Infinity; // The speed, also of the first few kilobytes.
 
 /** Whether it came over the network. Of a file from its cache a browser says that 0 bytes came, and Safari that 300 did, at no time at all. */
 const came = ({ transferSize, encodedBodySize, requestStart, responseStart }: PerformanceResourceTiming) =>
@@ -37,7 +39,8 @@ function look() {
     took += Math.max(0, file.responseEnd - Math.max(until, file.responseStart)); // Only while something was coming. A visitor also reads.
     until = Math.max(until, file.responseEnd);
   }
-  if (size > ENOUGH * 1000) speed = size / Math.max(1, took); // Bytes a millisecond are kilobytes a second.
+  if (size > 5_000) soFar = size / Math.max(1, took); // Bytes a millisecond are kilobytes a second.
+  if (size > ENOUGH * 1000) speed = soFar;
   // On an old connection there's only the page's own answer to go by, until the next one is here. But the server may have kept it waiting.
   // Of a page that hasn't changed Safari says only when it was here: after the way was gone some three times.
   guess = page ? (page.responseStart > page.requestStart ? page.responseStart - page.requestStart : page.responseEnd / 3) : 0;
@@ -50,7 +53,7 @@ export function line(): Line {
   const told = (navigator as { connection?: Told }).connection;
   const far = speed > FAST && speed < Infinity ? 0 : trip === Infinity ? guess : trip;
   if (told?.saveData || told?.effectiveType?.includes("2g") || far > TOO_FAR_MS || speed < TOO_SLOW) return "poor";
-  if (told?.effectiveType === "3g" || far > FAR_MS || speed < SLOW) return "weak";
+  if (told?.effectiveType === "3g" || far > FAR_MS || speed < SLOW || soFar < THIN) return "weak";
   return "good";
 }
 

@@ -32,6 +32,13 @@ test("a server far away on a fast connection isn't a weak line", async () => {
   assert.equal(await judged([{ ...PAGE, connect: 220, answer: 230, ms: 2 }, { at: 700, answer: 225, kB: 85, ms: 230 }]), "good");
 });
 
+test("a little is enough to tell that a connection is thin, but not that it's very thin", async () => {
+  const page = { ...PAGE, connect: 60, answer: 62, ms: 5 };
+  assert.equal(await judged([page, { at: 200, answer: 62, kB: 13, ms: 20 }]), "good");
+  assert.equal(await judged([{ ...page, ms: 310 }]), "weak");
+  assert.equal(await judged([{ ...page, ms: 310 }, { at: 500, answer: 62, kB: 13, ms: 580 }]), "weak");
+});
+
 test("how fast the connection brought the page is known once there is enough of it", async () => {
   const brought = async (list: File[]) => {
     await judged(list);
