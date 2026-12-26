@@ -14,7 +14,7 @@ from app.adapters import MemoryCRMAdapter, MemoryPaymentsAdapter
 from app import countries, hearing, tracing
 from app.coins import ACTIONS, SEND, SWAPS
 from app.funding import how_long
-from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SWAPPED, WHICH_COUNTRY
+from app.config import CLEAR_YES, HANDED_OVER, LOCKED_SECONDS, OVER_LIMIT, OVER_LIMIT_SWAP, OVER_TODAY, OVER_TODAY_SWAP, PICKED, PICKED_TWO, SCAM, SCAM_STOP, SENT_BEFORE, SWAPPED, WHICH_COUNTRY
 from app.guard import Guard
 from app.policy import PolicyEngine
 from app.ticker import get_ticker
@@ -223,6 +223,8 @@ def last_word(name: str, result: dict[str, Any], readback: str = "") -> str:
         return f"{thanks(result)} {over_limit(result, (result.get('asked_for') or {}).get('kind') in SWAPS)}"
     if name == "prepare_transfer":
         return f"{result.get('heads_up') or ''} {result.get('readback') or ''}".strip()
+    if name == "confirm_transfer" and result.get("idempotent"):
+        return SENT_BEFORE
     if name == "confirm_transfer" and result.get("kind") in SWAPS:
         return SWAPPED.replace("Anything else?", str(result.get("next") or "Anything else?"))
     if name == "confirm_transfer":

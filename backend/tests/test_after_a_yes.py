@@ -5,7 +5,8 @@ import asyncio
 import pytest
 
 from app import loud
-from app.config import MISHEARD
+from app.calls import drop_call, last_word, register_call, run_payment_tool
+from app.config import MISHEARD, SENT_BEFORE
 from tests.test_backup import google  # noqa: F401
 from tests.test_noise import hears  # noqa: F401
 from tests.test_over_him import _at_the_read_back
@@ -112,3 +113,28 @@ async def test_a_word_cut_off_by_the_backup_mode_isnt_heard_for_ever(google, hea
     await caller.says("Yes, send it.")
     assert len(caller.session.state.transfers()) == 1
     await caller.hang_up()
+
+
+def test_a_transfer_confirmed_once_more_isnt_called_sent():
+    """ "Send her the same again", and the model confirmed the old one. "The transfer is sent", he said, and nothing new was."""
+    call = register_call("once-more")
+
+    def use(name, **args):
+        return run_payment_tool(call.session_id, name, args)
+
+    try:
+        call.record_caller("customer 1001 phone 4412")
+        assert use("verify_caller", customer_id="1001", phone_last4="4412")["allowed"]
+        call.record_caller("Send 100 dollars to Maria Gonzalez in Panama.")
+        ready = use("prepare_transfer", quote_id=use("get_quote", destination="Panama", amount_usd=100)["quote_id"], recipient_name="Maria Gonzalez")
+        call.policy.record_agent_speech(ready["readback"])
+        call.policy.mark_readback_played()
+        said = []
+        for words in ("Yes.", "Send her the same again."):
+            call.record_caller(words)
+            said.append(last_word("confirm_transfer", use("confirm_transfer", transfer_id=ready["transfer_id"])))
+        assert said[0].startswith("The transfer is sent") and said[1] == SENT_BEFORE and len(call.transfers()) == 1
+        call.guard.new_turn()
+        assert not (call.guard.say(SENT_BEFORE)[1] or call.guard.end()[1])
+    finally:
+        drop_call(call)

@@ -130,6 +130,7 @@ SWAPPED = "The swap is done. Anything else?"
 SENT_PLAINLY = "The transfer is sent. Anything else?"
 SWAPPED_BUT_LATE = "The swap was done. I was slow to say so."
 SENT_BUT_LATE = "The transfer was sent. I was slow to say so."
+SENT_BEFORE = "That one had already gone out, and nothing new did. Anything else?"  # "Send her the same again", and the model confirmed the old one once more.
 GREETING = HELLO
 
 
