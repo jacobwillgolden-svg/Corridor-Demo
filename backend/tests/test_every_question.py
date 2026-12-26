@@ -182,6 +182,16 @@ def test_another_amount_of_the_coin_is_no_echo_of_the_dollars(sale, reply, now):
     assert now in said[2] and len(sent) == 1, said
 
 
+@pytest.mark.parametrize("line, reads", [
+    ("sell half of my 1.2 ether", "swap 0.6 ether for"), ("sell 0.2 of my 1.2 ether", "swap 0.2 ether for"), ("sell 10 percent of my 0.04 bitcoin", "swap 0.004 bitcoin for"), ("swap half of my 1,500 USDC for ether", "swap 750 USDC for"),
+    ("swap 100 of my 120 USDT for bitcoin", "swap 100 USDT for"), ("send 50 of my 120 USDT to Tom Baker", "send 50 USDT"), ("send 200 of my 3,000 dollars to Juan Perez in Colombia", "send $200 to"),
+    ("get rid of my 0.01 bitcoin", "swap 0.01 bitcoin for"),
+])
+def test_a_part_of_what_they_hold(line, reads):
+    """The wallet shows 1.2 ether, and "half of my 1.2 ether" sold all of it."""
+    assert reads in last(ID, line)
+
+
 def test_what_came_in_once_it_is_sold():
     assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
 

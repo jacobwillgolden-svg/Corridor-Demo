@@ -125,6 +125,9 @@ _PART_OF_MINE = re.compile(  # "A third of my ether", "ten percent of my USDC", 
     rf"\b(?:(?P<many>an?|one|two|three) )?(?P<part>quarter|third|fifth|tenth)s? of (?:my|the|all my) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b|(?<![\w.])(?P<percent>\d+(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) ?(?:%|percent) of (?:my|the|all my) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b|"
     rf"\b(?:every (?:last |single )?(?:bit|one)|the (?:whole )?lot|the whole (?:amount|thing)) of (?:my|the) (?:\w+ )?(?:{_ANY}|coins?|crypto)\b", re.IGNORECASE
 )
+_OF_SO_MANY = re.compile(  # "Half of my 1.2 ether", "0.2 of my 1.2 ether": 1.2 is what they hold.
+    rf"\b((?:(?:half|quarter|third|fifth|tenth|percent)s?(?: of)?|(?:{_NUMBER}|[\d.,]+%?) of) (?:my|the) )(?:\d[\d,]*(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) (?=(?:{_ANY})\b)", re.IGNORECASE
+)
 _SELLS = re.compile(r"\b(?:sell\w*|sold|cash(?:ing)? (?:out|in|it)|liquidate|off-?load|get(?:ting)? rid of|dump(?:ing)?|unload)\b", re.IGNORECASE)
 _DOLLARS_FOR_MINE = re.compile(rf"(?:\$\s?\d[\d,.]*|\b(?:dollars?|bucks|cash))\b[^.?!]{{0,12}}\b(?:from|out of|for|off) (?:(?:some|a bit) of )?my (?:\w+ )?(?:{_ANY})\b", re.IGNORECASE)  # "300 dollars from my ether".
 _GETS_SOME = re.compile(  # "Get me 100 dollars of ether." "Put 300 dollars into bitcoin." "Two grand of bitcoin, please."
@@ -285,7 +288,7 @@ def plain(text: str) -> str:
         return f"{numbers[0] if numbers else 0:g}.{digits}"
 
     text = (text or "").replace("\u2019", "'")
-    text = _POINT.sub(point, text)
+    text = _OF_SO_MANY.sub(r"\1", _POINT.sub(point, text))
     text = _MANY_OF.sub(lambda m: f"{m.group(1)} dollars of " if (extract_numbers(m.group(1)) or [0])[-1] >= 10 else m.group(0), text)
     text = re.sub(rf"(?<![\w$])(\d[\d,]*(?:\.\d+)?|(?:{_NUMBER}[\s-]+)*{_NUMBER}) worth (?=of\b)", r"\1 dollars worth ", text, flags=re.IGNORECASE)
     text = re.sub(rf"\b(\w+) and a half (?={_ANY}\b)", lambda m: f"{(extract_numbers(m.group(1)) or [0])[0] + 0.5:g} ", text, flags=re.IGNORECASE)
@@ -311,7 +314,7 @@ def _amount_first(match: re.Match[str]) -> str:
     return f"{match[2]} dollars of {match[1]}" if many else f"{match[2]} {match[1]}"  # Nobody has a hundred bitcoin.
 
 
-_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of )?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of )?({_ANY})\b", re.IGNORECASE)
+_COUNTED = re.compile(rf"(\$\s?)?\b(\d[\d,]*(?:\.\d+)?)( ?k)?\s*(?:of (?:my |the )?)?({_ANY})\b|\b((?:{_NUMBER}[\s-]+)+)(?:of (?:my |the )?)?({_ANY})\b", re.IGNORECASE)
 
 
 def counted(text: str) -> list[tuple[str, float, int, int]]:

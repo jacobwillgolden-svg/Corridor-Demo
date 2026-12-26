@@ -437,6 +437,7 @@ _ITS_NUMBER = re.compile(r"\b(?:what(?:'s| is)|give me|tell me|have) (?:its|the|
 _RECEIPT = re.compile(r"\b(?:receipt|proof|(?:payment|transfer|reference|tracking|order|confirmation) (?:number|no\.?|code|email)|email me|text me)\b", re.IGNORECASE)
 _OTHER_HALF = re.compile(r"\b(?:the |my )?other half\b", re.IGNORECASE)
 _HALF_OF_THAT = re.compile(r"\bhalf (?:of )?(?:it|that)\b", re.IGNORECASE)
+_OF_SO_MANY = re.compile(rf"\b((?:half|quarter|third|{hearing.NUMBER}) of (?:my|the)) \$?{hearing.NUMBER}(?=\s*(?:dollars?|bucks|usd)\b)", re.IGNORECASE)  # "200 of my 3,000 dollars".
 _ANOTHER_AMOUNT = re.compile(
     r"\b(?:make (?:it|that)|change|instead|actually|rather|only|just|send|transfer|wire|give|pay|want|need|raise|lower|increase|reduce|more|less|let'?s (?:say|do|make|go)|i (?:said|meant|mean)|should be|"
     r"(?:what|how) about|try|no|not|sorry|wait|(?:up|down) to|round(?: it)?(?: up| down)?|for)\b|\$\s?\d|\d\s?(?:dollars?|bucks|usd|k)\b|\b(?:hundred|thousand|ty|teen) (?:dollars?|bucks)\b", re.IGNORECASE
@@ -1296,6 +1297,7 @@ class Desk:
                 self.country = ""  # A yes to what comes next isn't one to the country before.
 
     def _how_much(self, text: str) -> None:
+        text = _OF_SO_MANY.sub(r"\1", text)
         if _WHY.search(text) and re.search(r"\b(?:fees?|costs?|charge\w*|cents?)\b", text, re.IGNORECASE) and not re.match(r"\W*(?:please |can you |could you |i want to |i'd like to )?(?:send|transfer|wire|pay)\b", text, re.IGNORECASE):
             return  # "Why did it cost 61 cents?"
         by, times = hearing.by_how_much(text), hearing.by_what(text)
