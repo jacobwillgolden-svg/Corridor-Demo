@@ -1,7 +1,7 @@
 import { audioContext } from "./audio";
 import { Line, warmLine, type LineState } from "./line";
 import { hisEcho } from "./over-him";
-import { line, trips } from "./ui/room";
+import { brought, line, trips } from "./ui/room";
 import { voiceOut } from "./voice-out";
 import { callRecord, deviceOf, type CallRecord } from "./call-record";
 import { ears, type Ears } from "./listen/ears";
@@ -490,7 +490,7 @@ export function startCall(events: CallEvents, talk = true): Call {
   function dial() {
     if (over || socket) return;
     giveUp = window.setTimeout(() => finish("start"), READY_MS);
-    socket = new Line(events.line, trips(), line() !== "good");
+    socket = new Line(events.line, trips(), line() !== "good", brought());
     socket.onopen = () => send({ type: "start" });
     socket.onmessage = (event) => {
       if (over) return;

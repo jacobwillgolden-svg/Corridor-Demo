@@ -60,6 +60,12 @@ export function trips(): number {
   return trip === Infinity ? 0 : trip;
 }
 
+/** How fast the page's own files came, in kilobytes a second. 0: not known. */
+export function brought(): number {
+  look();
+  return speed === Infinity ? 0 : speed;
+}
+
 /** A file that didn't come through is asked for again. */
 export async function fetched<T>(load: () => Promise<T>): Promise<T> {
   for (const wait of [700, 2500]) {

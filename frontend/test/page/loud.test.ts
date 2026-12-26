@@ -28,26 +28,32 @@ for (const size of ["phone", "small phone", "phone on its side", "laptop"] as Si
 }
 
 type Desk = { sent: { type: string }[]; speaks: (seconds: number) => void };
+const FILES = ["worker-", "speech-", "closest-"];
+const came = () => FILES.filter((file) => asked.some((path) => path.includes(file)));
 
-for (const { where, line, every, come } of [
-  { where: "a good line", line: {}, every: 800, come: true },
-  { where: "a weak line that brings his voice fast", line: { effectiveType: "3g" }, every: 0, come: true },
-  { where: "a weak line that brings it slowly", line: { effectiveType: "3g" }, every: 800, come: false },
-  { where: "any line with the data saver on", line: { saveData: true }, every: 0, come: false },
+for (const { where, line = {}, slow = 0, every = 0, come } of [
+  { where: "a good line", come: true },
+  { where: "a weak line that brought the page fast enough", line: { effectiveType: "3g" }, every: 800, come: true },
+  { where: "a weak line that brings his voice fast enough", line: { effectiveType: "3g" }, slow: 40, come: true },
+  { where: "a weak line that does neither", line: { effectiveType: "3g" }, slow: 40, every: 800, come: false },
+  { where: "any line with the data saver on", line: { saveData: true }, come: false },
 ]) {
-  inBrowser(`what tells the caller from a loud room ${come ? "comes with his greeting" : "is left out"} on ${where}`, async (open) => {
-    const page = await open({ line });
+  inBrowser(`what tells the caller from a loud room ${come ? "comes with his hello" : "is left out"} on ${where}`, async (open) => {
+    const page = await open({ line, slow });
+    await settles(page, () => (document.documentElement.dataset.up === "" ? "" : "the page doesn't come up"), undefined, 15);
     const speaks = () => page.evaluate(() => (window as unknown as { desk: Desk }).desk.speaks(0.5)); // 24 kilobytes.
     await startCall(page);
     await says(page, [{ type: "agent", text: "Payments desk." }, { type: "state", state: "speaking" }]);
     await speaks();
     await pause(every);
     await speaks();
-    assert.deepEqual(asked.filter((path) => /worker-|speech-|closest-/.test(path)), [], "nothing beside his voice while it is coming");
+    assert.deepEqual(came(), [], "nothing beside his voice while it is coming");
     await says(page, [{ type: "turn", n: 1 }, { type: "state", state: "listening" }]);
-    await settles(page, () => ((window as unknown as { desk: Desk }).desk.sent.some(({ type }) => type === "played") ? "" : "his greeting isn't over"));
+    await settles(page, () => ((window as unknown as { desk: Desk }).desk.sent.some(({ type }) => type === "played") ? "" : "his hello isn't over"));
+    for (const end = Date.now() + 8_000; come && came().length < FILES.length && Date.now() < end; ) await pause(50);
+    assert.deepEqual(came(), come ? FILES : []);
+    if (come && slow) return; // They take a while.
     await pause(500);
-    assert.deepEqual(["worker-", "speech-", "closest-"].map((file) => asked.some((path) => path.includes(file))), [come, come, come]);
     await page.click(".end");
     await settles(page, (wanted) => {
       const told = document.querySelector(".his-voice")?.textContent ?? "no record";

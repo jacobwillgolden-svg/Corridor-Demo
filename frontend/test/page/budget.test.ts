@@ -99,7 +99,8 @@ inBrowser("with the data saver on no scene is ever fetched, and its still pictur
 });
 
 inBrowser("on a weak line the scenes wait until nobody is on the phone", async (open) => {
-  const page = await open({ line: { effectiveType: "3g" } });
+  const page = await open({ line: { effectiveType: "3g" }, slow: 40 });
+  await settles(page, () => (document.fonts.status === "loaded" && document.documentElement.dataset.up === "" ? "" : "the first screen isn't there"), undefined, 15);
   await startCall(page);
   await says(page, part(0));
   await settles(page, () => (document.querySelector(".hero .still.here") ? "" : "no picture beside the call"));

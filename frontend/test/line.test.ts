@@ -56,10 +56,10 @@ const { Line } = await import("../src/line.ts");
 const lines: { close(): void }[] = [];
 
 /** A page on a call. `heard` is all that live.ts was given, `states` what the visitor is told of the line. */
-function call({ trip = 0, weak = false } = {}) {
+function call({ trip = 0, weak = false, fastest = 0 } = {}) {
   const states: string[] = [], heard: (Said | ArrayBuffer)[] = [];
   let closed = 0;
-  const line = new Line((state) => states.push(state), trip, weak);
+  const line = new Line((state) => states.push(state), trip, weak, fastest);
   lines.push(line);
   line.onopen = () => line.send('{"type":"start"}');
   line.onmessage = ({ data }) => heard.push(typeof data === "string" ? (JSON.parse(data) as Said) : data);
@@ -330,6 +330,18 @@ test("a weak line that brought his voice fast enough has room for more", () => {
   socket.breaks();
   last().opens().hears({ type: "line", got: 0 });
   assert.equal(line.hasRoom(), false, "nothing is known of the next connection");
+});
+
+test("it has room as well where the page came fast enough, since a far line brings a short hello slowly", () => {
+  for (const [fastest, room] of [[60, true], [37, false]] as const) {
+    const { line } = call({ trip: 300, weak: true, fastest });
+    const socket = last().opens();
+    assert.equal(line.hasRoom(), room);
+    socket.hears({ type: "ready" });
+    socket.breaks();
+    last().opens().hears({ type: "line", got: 0 });
+    assert.equal(line.hasRoom(), false, "the page didn't come on this connection");
+  }
 });
 
 test("a good line has room for more, until it keeps his voice or breaks", () => {

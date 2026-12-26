@@ -10,6 +10,8 @@ const { join } = require("node:path");
 const { chromium } = require("playwright");
 
 const [url, ...says] = process.argv.slice(2);
+const { hostname } = new URL(url);
+const HERE = "desk.localhost"; // A browser gives a page the microphone only over https, or under a name like this.
 const LONGEST = 70; // Seconds for one of his lines.
 
 /** Runs in the page before anything else: writes down when each piece of his voice is heard, and what the server says. */
@@ -60,11 +62,11 @@ function watch() {
   head.writeUInt32LE(960_000, 40);
   writeFileSync(silence, Buffer.concat([head, Buffer.alloc(960_000)]));
   const args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${silence}`, "--disable-3d-apis"];
-  args.push("--autoplay-policy=no-user-gesture-required", "--no-proxy-server", `--unsafely-treat-insecure-origin-as-secure=${new URL(url).origin}`);
+  args.push("--autoplay-policy=no-user-gesture-required", "--no-proxy-server", `--host-resolver-rules=MAP ${HERE} ${hostname}`);
   const browser = await chromium.launch({ args });
   const page = await (await browser.newContext({ viewport: { width: 390, height: 664 }, permissions: ["microphone"] })).newPage();
   await page.addInitScript(watch);
-  await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+  await page.goto(url.replace(hostname, HERE), { waitUntil: "load", timeout: 120_000 });
   await page.waitForSelector(".start-row .primary", { timeout: 120_000 });
   await page.waitForTimeout(4_000);
   const tapped = await page.evaluate(() => performance.now() / 1000);
@@ -79,6 +81,9 @@ function watch() {
     await input.press("Enter");
   }
   const log = await page.evaluate(() => window.heardSoFar);
+  await page.click(".end").catch(() => {});
+  await page.waitForSelector(".his-voice", { timeout: 5_000 }).catch(() => {});
+  const about = await page.evaluate(() => document.querySelector(".his-voice p")?.textContent); // Whether it listened, and with what.
   await browser.close();
 
   const played = log.filter(({ kind }) => kind === "played").map(({ at }) => at);
@@ -93,4 +98,5 @@ function watch() {
     from = until;
   }
   console.log(`${played.length} of ${says.length + 1} lines were heard to the end, over ${log.filter(({ kind }) => kind === "connected").length} connections`);
+  if (about) console.log(about);
 })();

@@ -32,6 +32,15 @@ test("a server far away on a fast connection isn't a weak line", async () => {
   assert.equal(await judged([{ ...PAGE, connect: 220, answer: 230, ms: 2 }, { at: 700, answer: 225, kB: 85, ms: 230 }]), "good");
 });
 
+test("how fast the connection brought the page is known once there is enough of it", async () => {
+  const brought = async (list: File[]) => {
+    await judged(list);
+    return Math.round(((await import(`../src/ui/room.ts?${cases}`)) as typeof import("../src/ui/room.ts")).brought());
+  };
+  assert.equal(await brought([{ ...PAGE, connect: 300, answer: 320, ms: 5 }]), 0, "the page alone says nothing");
+  assert.equal(await brought([{ ...PAGE, connect: 300, answer: 320, ms: 5 }, { at: 950, answer: 310, kB: 80, ms: 995 }]), 87);
+});
+
 test("the time that a visitor reads isn't the connection's", async () => {
   const later = [4_400, 9_500, 11_300, 21_400].map((at) => ({ at, answer: 42, kB: 40, ms: 60 }));
   assert.equal(await judged([{ ...PAGE, connect: 40, answer: 42, ms: 1 }, { at: 100, answer: 40, kB: 80, ms: 0, cached: 0 }, ...later]), "good");

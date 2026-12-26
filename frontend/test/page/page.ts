@@ -1,7 +1,7 @@
 /** Builds the page and opens it in a real browser, with desk.js standing in for the server and the microphone. */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -59,6 +59,8 @@ let running: Promise<void> | undefined;
 let pauseAfter = "";
 let losing: RegExp | undefined;
 let forGood = false;
+let pace = 0;
+let freeAt = 0;
 const NOTHING = /^$/; // No path. What waits for this is the second half of the page.
 
 async function start() {
@@ -78,8 +80,9 @@ async function start() {
     const file = path === "/desk.js" ? join(HERE, "desk.js") : join(folder, path === "/" ? "index.html" : path);
     try {
       const found = await readFile(file);
-      response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-      if (path !== "/") return response.end(found);
+      const small = pace && path !== "/" ? await readFile(`${file}.gz`).catch(() => null) : null;
+      response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", ...(small ? { "Content-Encoding": "gzip" } : {}) });
+      if (path !== "/") return await trickle(response, small ?? found);
       const page = found.toString().replace("<head>", '<head><script src="/desk.js"></script>');
       const at = pauseAfter ? page.indexOf(pauseAfter) + pauseAfter.length : page.length;
       response.write(page.slice(0, at));
@@ -101,6 +104,16 @@ after(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
+/** As a slow line brings a file: piece by piece, and each waits for those of the other files. */
+async function trickle(response: ServerResponse, file: Buffer) {
+  for (let at = 0; pace && at < file.length; at += 2048) {
+    freeAt = Math.max(performance.now(), freeAt) + 2048 / pace;
+    await pause(freeAt - performance.now());
+    response.write(file.subarray(at, at + 2048));
+  }
+  response.end(pace ? undefined : file);
+}
+
 async function launch(engine: string): Promise<Browser> {
   let playwright;
   try {
@@ -112,10 +125,11 @@ async function launch(engine: string): Promise<Browser> {
 }
 
 /** `hold`: files that aren't sent before `until`. `half`: the page itself stops after these words until then, as when a packet is lost.
- *  `lose`: files that don't come through the first time, or with `never` until the page is loaded again. `line`: what the browser says of the connection. `part`: the end of the address. */
+ *  `lose`: files that don't come through the first time, or with `never` until the page is loaded again. `line`: what the browser says of the connection.
+ *  `slow`: the page's files come at so many kilobytes a second. `part`: the end of the address. */
 type Visit = {
   size?: Size; hold?: RegExp; until?: Promise<void>; half?: string; lose?: RegExp; never?: boolean; api?: Record<string, unknown>;
-  line?: { saveData?: boolean; effectiveType?: string }; part?: string;
+  line?: { saveData?: boolean; effectiveType?: string }; slow?: number; part?: string;
 };
 
 /** One test in each browser of BROWSERS, such as "chromium,webkit". Chromium alone if it isn't set. */
@@ -126,7 +140,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
       if (!browsers.has(engine)) browsers.set(engine, await launch(engine));
       const pages: { close(): Promise<void> }[] = [];
       try {
-        await run(async ({ size = "phone", hold, until, half = "", lose, never = false, api = {}, line, part = "" } = {}) => {
+        await run(async ({ size = "phone", hold, until, half = "", lose, never = false, api = {}, line, slow = 0, part = "" } = {}) => {
           asked.length = 0;
           answers.clear();
           waiting.clear();
@@ -136,6 +150,7 @@ export function inBrowser(name: string, run: (open: (visit?: Visit) => Promise<P
           if (until) waiting.set(half ? NOTHING : hold!, until);
           losing = lose;
           forGood = never;
+          pace = slow;
           const page = await browsers.get(engine)!.newPage({ viewport: SIZES[size], hasTouch: size.includes("phone") });
           pages.push(page);
           if (line) await page.addInitScript((told) => Object.defineProperty(Navigator.prototype, "connection", { value: told, configurable: true }), line);
