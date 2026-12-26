@@ -234,7 +234,10 @@ _NO_WAY_BACK = re.compile(  # True here of any transfer.
     re.IGNORECASE,
 )
 _AFTER_FEE = re.compile(r",? (?:after|before|minus|less|including|on top of) (?:the|our) fee\b(?! of\b)", re.IGNORECASE)
-_YOU_GET = re.compile(r"\byou(?:'re|'ll| are| will)? (?:be )?(?:getting|got|end(?:ed)? up with) (?=\$?\d|(?:[\w-]+ ){1,6}dollars\b)", re.IGNORECASE)
+_GETS = r"\byou(?:'re|'ll|'d| are| will| would)? (?:be )?(?:get|getting|got|end(?:ed)? up with) (?:the |a )?(?:full |whole )?"
+_AN_AMOUNT = r"(?:\$?\d[\d,.]*(?: dollars)?|(?:[\w-]+ ){1,6}dollars)"
+_YOU_GET = re.compile(rf"{_GETS}(?={_AN_AMOUNT}(?![^.?!]*\bto (?-i:[A-Z])))", re.IGNORECASE)  # Not "you got 250 dollars going to Juan".
+_GET_LESS = re.compile(rf"{_GETS}(?={_AN_AMOUNT},? (?:less|minus|before)\b)", re.IGNORECASE)
 _TIME_TO_DECIDE = re.compile(
     r"\b(?:you (?:have|'ve got) )?([\w-]+ (?:seconds(?= (?:to|left|remaining)\b)|minutes(?= to\b))) (?:to (?:decide|confirm|say yes|answer|accept)|left|remaining)\b",
     re.IGNORECASE,
@@ -712,6 +715,7 @@ class SpokenClaimsGuard:
         if (self.payment_status or "").lower() != "delivered":
             text = _NOT_ARRIVED.sub("", text).strip()  # True of everything that hasn't been delivered, and no claim about when.
         text = _NO_WAY_BACK.sub("", text)
+        text = _GET_LESS.sub("that's ", text)  # "You get $1,000 less the $5 fee": the worth, and not what arrives.
         text = _AFTER_FEE.sub("", text)
         text = _YOU_GET.sub("you get ", text)  # For a coin that they sold.
         text = _TIME_TO_DECIDE.sub(r"the quote is good for \1", text)
@@ -855,6 +859,9 @@ class SpokenClaimsGuard:
         if promise and not _negated(text, promise.start()):
             return "made a promise such as guaranteed or no risk"
         free = _FREE_LOOSELY.search(text)
+        totals = [item["value"] for item in scan_money(text) if self._matches("total", item["value"], "USD")]
+        if free and free[0].lower().endswith(" off") and any(self._matches("receive_amount", total, "USD") for total in totals):
+            free = None  # "The fee is taken off, so you get $995." Only for a coin that's sold is the total what arrives.
         if free and not self._matches("fee", 0.0, None) and not _negated(text, free.start()) and not re.match(r"\s*no discount", text, re.IGNORECASE):
             return "said a fee that does not match the fee on this call"
         better = _BETTER_RATE.search(text)

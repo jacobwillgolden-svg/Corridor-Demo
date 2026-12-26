@@ -8,6 +8,7 @@ loud. The fee is always in dollars: it comes off what a coin is sold for, and on
 
 from __future__ import annotations
 
+import math
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -592,6 +593,11 @@ def yes_words(turn: str, kind: str, coin: str, amount: float, give: tuple[str, f
         return text
     text = re.sub(r"\b(?:do|make|confirm) the (?:swap|trade|exchange)\b|\b(?:swap|convert|exchange|trade|buy|sell) (?:it|that)\b", "do it", text, flags=re.I)
     return re.sub(r"\b(?:swap|buy|sell|convert)\b", "send", text, flags=re.IGNORECASE)
+
+
+def sale_figures(worth: float, fee: float) -> list[float]:
+    """What people say back of a sale he has read out: $250, $1.25, $248.75, or $251.25 with the fee on top. Many leave out the cents."""
+    return [figure for amount in (worth, fee, worth - fee, worth + fee) for figure in (round(amount, 2), math.floor(amount), math.ceil(amount))]
 
 
 def yes_amounts(turn: str, kind: str, usd: float, fee: float) -> tuple[float, ...]:

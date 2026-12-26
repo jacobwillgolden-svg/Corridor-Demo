@@ -497,7 +497,7 @@ _WHAT_TO_SAY = re.compile(
 )
 _WHOSE_NAME = re.compile(r"\bwho(?:'s| is| was)\b(?! (?:this|speaking|calling|you)\b)|\b(?:what|which)\b[^.?!]*\bnames?\b|\bhow (?:do|did|are|is) (?:you|it|that) (?:spell\w*|writ\w+|have)\b", re.IGNORECASE)
 _GETS_THERE = re.compile(r"(?:\b(?:will|is|does|can|would|should)|'ll)\b[^.?!]*\b(?:get (?:it|the money|there)|arrive|have it|be there|there (?:by|today|tonight|tomorrow|now|soon))\b", re.IGNORECASE)
-_WHAT_I_GET = re.compile(r"\b(?:what|how much|how many \w+) (?:do|will|would|am) (?:i|we) (?:\w+ )?(?:get|getting|receive|end up with)\b", re.IGNORECASE)
+_WHAT_I_GET = re.compile(r"\b(?:what|how much|how many \w+) (?:do|will|would|am) (?:i|we) (?:going to |\w+ )?(?:get|getting|receive|end up with)\b", re.IGNORECASE)
 _DEAR = re.compile(r"\b(?:expensive|steep|pricey|rip ?off|(?<!thanks )(?<!thank you )a lot(?! of (?:time|people|money (?:for|to)))|too (?:much|high)|so (?:much|high))\b", re.IGNORECASE)
 _VAGUE = re.compile(r"^\W*(?:(?:and|but|so|ok|okay|wait|sorry|um+|uh+|well|oh)\W+)*(?:what|which|how|huh)(?:'s| is| was)?(?: (?:that|this|it|one|now))?\W*$", re.IGNORECASE)
 _ASKS_HIM_TO = re.compile(r"^\W*(?:sure\W+)?why not\W*$|\b(?:can|could|will|would) you (?:please |just |now |then )*(?:send|do) (?:it|that|this)\b", re.IGNORECASE)
@@ -2094,7 +2094,7 @@ def _it_is_sent(desk: Desk) -> str:
     """What went out on this call, when they ask: "Did it go through?", "Who did you send it to?"."""
     amount, country, name = desk.before
     if desk.swapped:
-        return "Yes, it's done."
+        return f"Yes, it's done, and you got {coins.dollars(desk.paid['receive_amount'])}." if desk.paid.get("kind") == coins.SELL else "Yes, it's done."
     if not amount:
         return "Yes, it's sent."
     if _THERE_YET.search(desk.said) and desk.takes:
@@ -2162,6 +2162,8 @@ def restated(desk: Desk) -> str:
     theirs = any(part and re.search(rf"\b{re.escape(_plain_letters(part))}\b", text) for part in parts)
     amounts = [quote.get("amount_usd"), quote.get("coin_amount"), quote.get("from_amount"), quote.get("receive_amount")]
     heard = [*amounts_heard(desk.said), *extract_numbers(desk.said)]
+    if quote.get("kind") and _OTHER_MONEY.search(desk.said):
+        return coin_script.DOLLARS_ONLY  # "So I get 995 euros?"
     if quote.get("kind") == coins.SELL and any(close_enough(said, quote["amount_usd"]) for said in heard):
         return _in_total(desk)  # "So I get 1,000 dollars?"
     theirs = theirs or bool(heard) and all(any(close_enough(said, amount) for amount in amounts if amount) for said in heard)

@@ -63,6 +63,7 @@ def test_swap(kind, direction, coin, quantity):
 @pytest.mark.parametrize(('coin', 'asked', 'swaps', 'gets'), [
     ('BTC', {'coin_amount': .01}, '0.01 bitcoin for $1,000, less a fee of $5.00', 995),
     ('BTC', {'amount_usd': 200}, '0.002 bitcoin for $200, less a fee of $1.00', 199),
+    ('BTC', {'amount_usd': 250}, '0.0025 bitcoin for $250, less a fee of $1.25', 248.75),
     ('ETH', {'coin_amount': .5}, '0.5 ether for $1,250, less a fee of $6.25', 1243.75),
     ('USDT', {'amount_usd': 50}, '50 USDT for $50, less a fee of $0.25', 49.75),
     ('USDC', {'coin_amount': 75.5}, '75.50 USDC for $75.50, less a fee of $0.38', 75.12),
@@ -80,13 +81,42 @@ def test_the_fee_comes_off_what_is_sold(coin, asked, swaps, gets):
     sold = policy.confirm_transfer(prepared.data['transfer_id'])
     assert sold.allowed
     assert balances(policy) == pytest.approx({**before, coin: before[coin] - quote['coin_amount'], 'USD': before['USD'] + gets})
-    worth, on_top = dollars(quote['amount_usd']), dollars(quote['amount_usd'] + quote['fee_usd'])
+    came, worth, on_top = (dollars(amount) for amount in (gets, quote['amount_usd'], quote['amount_usd'] + quote['fee_usd']))
+    fee = dollars(quote['fee_usd'])
+    right = (
+        f'You get {came}.', f'You got {came}.', f"That's {came} in total.", f'You get {worth}, less a fee of {fee}, so {came}.',
+        f'You get {worth} less the fee.', f'You got {worth} minus the {fee} fee.', f'The fee is taken off, so you get {came}.',
+    )  # fmt: skip
+    wrong = (
+        f'You get {worth}.', f'You got {worth}.', f"You'd be getting {worth}.", f"You'll get the full {worth}.", f"That's {on_top} in total.",
+        f'You pay {on_top}.', f'You get {on_top} less the fee.', f'The fee is taken off, so you get {worth}.', f'The fee is on us, so you get {came}.',
+    )  # fmt: skip
     for result in (prepared, sold, policy.get_quote('Panama', 30)):  # At the read-back, once it's done, and over the next quote.
         guard.learned(result.as_tool_payload())
-        for line in (f'You get {dollars(gets)}.', f'You got {dollars(gets)}.', f"That's {dollars(gets)} in total."):
-            assert guard.problem(line) is None, line
-        for line in (f'You get {worth}.', f'You got {worth}.', f"That's {on_top} in total.", f'You pay {on_top}.'):
-            assert guard.problem(line), line
+        for line in (*right, *wrong):
+            assert bool(guard.problem(line)) == (line in wrong), line
+
+
+@pytest.mark.parametrize(('turn', 'counts'), [
+    ('So 248 then.', True), ('Yes, 248 dollars.', True), ('So I get 249 dollars.', True), ('250 less the fee.', True),
+    ('Make it 249 dollars.', False), ('Actually 249.', False), ('No, 249 dollars.', False), ('So make it 248.', False), ('249 dollars of bitcoin.', False), ('So 247 then.', False),
+])
+def test_a_yes_counts_once_the_sale_was_said_back(turn, counts):
+    """$248.75 comes in, and people leave out the cents. After "so 248 then" no yes counted any more."""
+    policy = verified()
+    policy.record_caller_turn('Sell 250 dollars of bitcoin.')
+    quote = policy.get_quote(kind='sell_coin', coin='BTC', amount_usd=250).data
+    for said in (turn, 'Yes.'):
+        prepared = policy.prepare_transfer(quote['quote_id'], '')
+        play_readback(policy, prepared)
+        policy.record_caller_turn(said)
+    assert policy.confirm_transfer(prepared.data['transfer_id']).allowed == counts
+
+
+def test_what_goes_to_somebody_is_not_what_the_caller_gets():
+    guard = SpokenClaimsGuard()
+    guard.learned(verified().get_quote('Colombia', 250).as_tool_payload())
+    assert guard.problem("You're getting 250 dollars over to Juan Perez.") is None
 
 
 @pytest.mark.parametrize(('coin', 'amount', 'recipient', 'reason'), [

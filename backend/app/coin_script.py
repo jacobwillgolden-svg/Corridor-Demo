@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from app import coins, explainers, funding, hearing, routes
 from app.coins import BUY, SELL, SEND, SWAP
+from app.numbers import close_enough
 
 if TYPE_CHECKING:
     from app.script import Desk
@@ -40,7 +41,8 @@ CAN_YOU = re.compile(
     r"^\W*(?:can|could|do|does|may|is it possible to) (?:you|i|we|one|this desk|people)?\b(?![^?]*(?:\b(?:my|mine|enough|have|got|left|limits?|account|hold|balance|more|over|above|under|than|everything|all|half|afford|allowed|okay|ok|wrong|right|saved|address|bank|it|that|this|"
     r"[A-Z][a-z]+'s)\b|\d))[^?]*\b(?:send|sell|buy|swap|do|handle|take|trade|bitcoins?|btc|ether|ethereum|eth|usd[tc]|tether|stablecoins?|crypto|coins?)\b[^?]*\?", re.IGNORECASE
 )
-_SELLS_SO_MUCH = re.compile(r"\b(?:make|change|instead)\b|\b(?:sell|swap) \$?\d|(?:\d|dollars|bucks) (?:worth|of)\b", re.IGNORECASE)
+_SELLS_SO_MUCH = re.compile(r"\b(?:make|(?<!and )change|instead|more(?! (?:in|on|to))|sell|swap)\b|(?:\d|dollars'?|bucks) (?:worth|of)\b", re.IGNORECASE)
+_LESS_THE_FEE = re.compile(r"\b(?:less|minus) (?:the|a|your) fee\b", re.IGNORECASE)
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
 AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
@@ -70,7 +72,7 @@ def hear(desk: Desk, text: str) -> None:
     asked_amount = desk.asked in {ASK_HOW_MUCH, "send less?", "swap less?"} or "How much" in desk.last_line or desk.declined  # "What should I change?" "200."
     asked_amount = asked_amount or desk.last_line.endswith(funding.SET_THAT_UP)  # "Or a smaller amount", he had said.
     said = coins.read(text, at_work=bool(desk.action), bare=asked_amount)
-    if desk.quote and desk.says_yes() or desk.coin_on and _more_or_less(desk, text):
+    if desk.quote and desk.says_yes() or desk.coin_on and (not asked_amount and _says_it_back(desk, said, text) or _more_or_less(desk, text)):
         return
     if desk.coin_on and not desk.prepared and hearing.ANOTHER_AMOUNT.search(text) and "?" not in text and said.amount is None and said.usd is None:
         desk.amount = desk.coin_amount = desk.from_amount = None  # "A different amount." He asks which.
@@ -115,9 +117,6 @@ def hear(desk: Desk, text: str) -> None:
         desk.action = BUY
     if said.usd is not None and said.usd < coins.LEAST_COIN_USD and desk.coin in ("BTC", "ETH") and not coins.DOLLARS.search(text):
         said.amount, said.usd = said.usd, None  # "1", of ether.
-    same_sale = desk.action == SELL and (desk.quote.get("kind"), desk.quote.get("coin")) == (SELL, desk.coin) and not asked_amount
-    if same_sale and said.usd in (desk.quote["receive_amount"], desk.quote["fee_usd"]) and not _SELLS_SO_MUCH.search(text):
-        said.usd = None  # "995 dollars, right?" "So the 5 dollars come out of that?" That's no other amount to sell.
     if said.amount is not None:
         desk.coin_amount, desk.amount, desk.share = said.amount, None, 0.0
     elif said.usd is not None:
@@ -136,6 +135,18 @@ def hear(desk: Desk, text: str) -> None:
         _for_whom(desk, text, said)
         if not desk.action and desk.coin and desk.name and (" " in desk.name or coins.contact(desk.name, desk.contacts) or re.search(rf"\b(?:to|for) {re.escape(desk.name.split()[0])}\b", text, re.IGNORECASE)):
             desk.action = SEND  # "Maria, fifty USDC." "Two bitcoin to Maria."
+
+
+def _says_it_back(desk: Desk, said: coins.Said, text: str) -> bool:
+    """"So 995 dollars?" "1,000 less the fee." "You take five off?" That's the sale he has read out, and no other amount to sell."""
+    quote = desk.quote
+    if (desk.action, quote.get("kind"), quote.get("coin")) != (SELL, SELL, desk.coin) or _SELLS_SO_MUCH.search(text):
+        return False
+    if said.action not in ("", SELL) or said.other or set(said.coins) - {desk.coin}:
+        return False
+    figures = (quote["coin_amount"], *coins.sale_figures(quote["amount_usd"], quote["fee_usd"]))
+    numbers = coins.extract_numbers(text)
+    return all(any(close_enough(number, figure) for figure in figures) for number in numbers) if numbers else bool(_LESS_THE_FEE.search(text))
 
 
 def _more_or_less(desk: Desk, text: str) -> bool:

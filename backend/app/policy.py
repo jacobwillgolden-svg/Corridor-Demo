@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
@@ -99,6 +100,9 @@ _MY_NAME = re.compile(r"\b(?:my name(?:'s| is)|i'm|i am|this is) [\w' -]+", re.I
 _ASKS_CHANGE = re.compile(  # "She pays 900 a month" and "we're from Nigeria" ask for nothing.
     r"\b(?:make|change|switch|instead|lower|raise|less|more|not|no|don't|actually|sorry|wrong|should|meant|mean|rather|use|only|just|send|say|"
     r"increase|up|down|reduce|cut|name|goes|go|to|wait)\b|\bit'?s (?!her |his |my |the |a )", re.IGNORECASE
+)
+_SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make it 248" is another amount.
+    r"\W*(?:so|yes|yeah|right|that's|i get)\b(?:\W+(?:i get|that's|about|dollars|bucks|and change|right|then|\d[\d,]*))+\W*", re.IGNORECASE
 )
 AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: that is a second one, and it doesn't change the first.
     rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
@@ -1271,7 +1275,10 @@ class PolicyEngine:
             later_turns = [coins.yes_words(turn, self.prepared.kind, self.prepared.coin, self.prepared.coin_amount, self.prepared.give) for turn in later_turns]
             known |= {self.prepared.coin_amount, float(COINS[self.prepared.coin]["price_usd"])}
         ours = {_digits_of(str((self.customer or {}).get("customer_id") or "")), str((self.customer or {}).get("phone_last4") or "")}
+        gets = float(quote.get("receive_amount") or 0)
         for turn in later_turns:
+            if self.prepared.kind == coins.SELL and _SAYS_BACK.fullmatch(turn or ""):
+                turn = re.sub(rf"\b(?:{math.floor(gets)}|{math.ceil(gets)})\b", f"{gets:g}", turn.replace(",", ""))  # Without the cents.
             money = re.search(r"\$|\b(?:dollars?|bucks|usd)\b", turn or "", re.IGNORECASE)
             for value in extract_numbers(hearing.without_references(turn or "")):  # After "it's invoice 2231" no yes counted any more.
                 if not money and f"{value:g}" in ours:

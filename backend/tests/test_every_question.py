@@ -162,10 +162,46 @@ SELLS_FOR, COMES_OFF = "0.01 bitcoin sells for $1,000, less a fee of $5.00, so y
     ("does the fee come out of that?", COMES_OFF), ("so the 5 dollars come out of the 1,000?", COMES_OFF), ("so I get 1,000 dollars?", COMES_OFF),
     ("so 995 altogether?", "Yes, the fee comes off, so you get $995."), ("so I get 995 dollars?", RIGHT), ("995 dollars.", RIGHT),
     ("that's 995 dollars for me, right?", RIGHT), ("make it 500 dollars", "Please confirm: swap 0.005 bitcoin for $500, less a fee of $2.50"),
+    ("how much am I going to get?", SELLS_FOR), ("so 1,005 dollars altogether?", COMES_OFF),
+    ("so that's 995 dollars more in my account", RIGHT), ("1,000 dollars less a fee of 5 dollars", "The fee is $5.00."),
+    ("so I get 995 euros?", coin_script.DOLLARS_ONLY),
 ])
 def test_what_a_sale_brings(reply, answer):
     said, sent = _call(ID, "sell 0.01 bitcoin", reply, "yes")
     assert said[2].startswith(answer) and len(sent) == 1, said
+
+
+def test_what_came_in_once_it_is_sold():
+    assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
+
+
+SALE = "sell 250 dollars of bitcoin"  # "For $250, less a fee of $1.25, so you get $248.75."
+
+
+# People leave out the cents. "248 dollars" sold $248 of it, for less again, and with "less the fee" there was nothing left to sell.
+@pytest.mark.parametrize("reply", [
+    "yes, 248 dollars", "248 dollars, right?", "so 248 then", "so I get 249 dollars", "yes, 248 dollars and change",
+    "0.0025 for 248 dollars", "250 dollars less a fee of 1 dollar 25", "250 less the fee",
+    "yes, 250 dollars minus the fee", "minus the fee, okay", "so you take 1.25 off", "one dollar for the fee, fine",
+])
+def test_the_sale_said_back_is_no_other_sale(reply):
+    said, sent = _call(ID, SALE, reply, reply, "yes")
+    assert sent == [("sell_coin", 250, "BTC", "")], said
+
+
+@pytest.mark.parametrize("asks, reply, wants", [
+    (SALE, "make it 248 dollars", ("sell_coin", 248, "BTC")), (SALE, "sell 248 dollars of it", ("sell_coin", 248, "BTC")),
+    (SALE, "248 dollars' worth", ("sell_coin", 248, "BTC")), (SALE, "1 dollar more", ("sell_coin", 251, "BTC")),
+    (SALE, "248 dollars, but ether", ("sell_coin", 248, "ETH")),
+    (SALE, "buy 250 dollars", ("buy_coin", 250, "BTC")), ("sell 500 dollars of ether", "just 1", ("sell_coin", 2500, "ETH")),
+])
+def test_and_these_are_something_else(asks, reply, wants):
+    said, sent = _call(ID, asks, reply, "yes")
+    assert sent == [(*wants, "")], said
+
+
+def test_a_coin_he_does_not_have_is_still_heard():
+    assert last(ID, SALE, "solana, 248 dollars").startswith(coin_script.OTHER_COIN)
 
 
 def test_another_amount_that_is_the_fee_too():
