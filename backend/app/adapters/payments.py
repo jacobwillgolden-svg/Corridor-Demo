@@ -4,7 +4,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from app.clock import Clock, SystemClock
-from app.coins import SELL, SEND, SWAP, rounded
+from app.coins import DOLLAR_COINS, SELL, SEND, SWAP, rounded
 from app.funding import ACH_MINUTES, BALANCE, BANK
 from app.routes import with_the_pick
 from app.countries import PAYOUT_NAMES
@@ -149,7 +149,7 @@ class MemoryPaymentsAdapter:
             quote["from_coin"] = from_coin
             given = from_amount if from_amount is not None else usd / prices[from_coin]["mid"]
             quote["from_amount"] = rounded(from_coin, given)
-            if prices[from_coin]["source"] == "simulated":
+            if prices[from_coin]["source"] == "simulated" and from_coin not in DOLLAR_COINS:
                 quote["rate_source"] = "simulated"
         self._quotes[quote["quote_id"]] = with_the_pick(quote)
         return dict(quote)

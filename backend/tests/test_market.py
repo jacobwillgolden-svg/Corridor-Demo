@@ -550,6 +550,15 @@ def test_coin_swap_locks_both_market_prices_and_shows_expiry():
     assert not policy.get_quote(kind="sell_coin", coin="BTC", coin_amount=0.00011).allowed
 
 
+@pytest.mark.parametrize("paid_with", ["USDC", "USDT"])
+def test_a_coin_paid_for_with_a_dollar_coin_keeps_the_name_of_its_source(paid_with):
+    """The price of a dollar coin is made up, and it's a dollar. The card shows the one of bitcoin, which is real."""
+    clock = FakeClock(_ts(2026, 12, 21))
+    ticker = Ticker(clock=clock, market=MarketRates(clock=clock, transport=httpx.MockTransport(lambda _: httpx.Response(200, json=_coin_payload())), enabled=True))
+    quote = MemoryPaymentsAdapter(clock=clock, ticker=ticker).create_coin_quote("swap_coin", "BTC", 250.0, None, 600, paid_with)
+    assert (quote["rate_source"], quote["rate_as_of"]) == ("last", "2026-12-20")
+
+
 def test_the_page_gets_the_year_only_when_it_asks(monkeypatch):
     clock = FakeClock(_ts(2026, 12, 21))
     market = MarketRates(clock=clock, transport=httpx.MockTransport(
