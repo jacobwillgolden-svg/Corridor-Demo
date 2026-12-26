@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Coin } from "../coins/Coin";
 import { coins, isSwap, money, type QuoteView, type ReadyView } from "../decisions";
 import { formatArrival, formatRateLine, rateNote } from "../rates";
 import { useCount } from "../ui/motion";
@@ -159,7 +160,7 @@ type Props = {
   onAmount: (figure: string) => void;
 };
 
-function Box({ side, onChange }: { side: BoxSide; onChange?: () => void }) {
+function Box({ side, moved, onChange }: { side: BoxSide; moved: boolean; onChange?: () => void }) {
   return (
     <div className="quote-box">
       <span className="quote-box-label">
@@ -180,6 +181,7 @@ function Box({ side, onChange }: { side: BoxSide; onChange?: () => void }) {
         <span className="quote-box-amount">{side.amountNode}</span>
         <span className="quote-box-code">{side.codeLabel}</span>
       </div>
+      <Coin what={side.codeLabel} moved={moved} />
       {onChange ? <button type="button" className="quote-change" aria-label="Change the amount" onClick={onChange} /> : null}
     </div>
   );
@@ -237,13 +239,13 @@ export function QuoteCard({ quote: quoted, state, ready, onAmount }: Props) {
       ) : null}
 
       <div className="quote-stack">
-        <Box side={send} onChange={changes ? () => onAmount(figure(quote.amount).replace(/\.00$/, "")) : undefined} />
+        <Box side={send} moved={state === "sent"} onChange={changes ? () => onAmount(figure(quote.amount).replace(/\.00$/, "")) : undefined} />
         <div className="quote-swap-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M12 5v14M7 14l5 5 5-5" />
           </svg>
         </div>
-        <Box side={get} />
+        <Box side={get} moved={state === "sent"} />
       </div>
 
       {get.under ? <p className="quote-gets">{get.under}</p> : null}

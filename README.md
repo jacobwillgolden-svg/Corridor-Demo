@@ -77,10 +77,10 @@ in it. Then come the rest of the first screen, the fonts and a still picture of 
 wait until the first screen is done.
 
 **A weak connection gets less, and still sees everything.** The page judges the connection by how its own files came
-(`frontend/src/ui/room.ts`). On a weak one a still picture stands in each scene's place until there's room for the scene, and
-during a call nothing else is fetched. The two networks for a loud room are the exception, and they come only if the clerk's hello
-arrived at 45 kB a second or more: then his voice stays whole beside them. On a very weak one, or with the data saver on, the picture
-stays, and the page does without the networks.
+(`frontend/src/ui/room.ts`). On a weak one a still picture stands in each scene's place until there's room for the scene. The coins
+in the wallet and on the price card stay pictures of 2 to 5 kB, and during a call nothing else is fetched. The two networks for a loud
+room are the exception, and they come only if the clerk's hello arrived at 45 kB a second or more: then his voice stays whole beside
+them. On a very weak one, or with the data saver on, the picture stays, and the page does without the networks.
 
 **The call survives a gap.** When the connection breaks, on the way from Wi-Fi to 4G or while the phone sleeps, the page comes
 back to the same call on a new one, with a key that only the two of them know. Both ends count their messages and send again
@@ -121,7 +121,8 @@ const { ref, near } = useNear<HTMLDivElement>();
 
 `drawCoin` gets a canvas and gives back an object with `dispose()`. Three tools make the files that go with the scenes:
 `tools/stills.mjs` photographs them, `tools/models.ts` works out the small files of the globes and the paper block, and
-`tools/fonts.py` cuts the fonts down to the letters that are used.
+`tools/fonts.py` cuts the fonts down to the letters that are used. The coins of the wallet and the price card are made in Blender, by
+the scripts in `tools/coins`.
 
 ## How a call is traced
 
@@ -214,6 +215,9 @@ price near a dollar: their only source there is for non-commercial use.
 
 The network that tells speech from other sounds is free software and not ours: its makers and their licence are in
 [speech-LICENSE.txt](frontend/public/listen/speech-LICENSE.txt).
+
+The marks on the coins are from [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons) (CC0 1.0). They only name the
+coins; no partnership is meant.
 
 ## License
 

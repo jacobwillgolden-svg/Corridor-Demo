@@ -21,6 +21,8 @@ The parts below are not the Owner's and keep their own terms:
                                               public domain; no claim is made to them
   frontend/src/listen/speech.bin              MIT License, see
                                               frontend/public/listen/speech-LICENSE.txt
+  The coins' marks (tools/coins/marks.json,   cryptocurrency-icons 0.18.1, CC0 1.0. They only
+  frontend/src/coins/art/)                    name the coins; no partnership is meant
   Packages installed by npm or pip            each under its own license
 
 The Work is a demonstration. Everything in it is simulated: no real money,
