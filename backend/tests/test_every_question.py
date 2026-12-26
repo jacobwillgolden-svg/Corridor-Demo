@@ -206,6 +206,32 @@ def test_a_figure_he_has_read_out_changes_nothing(asks, reply, sends):
     assert [payment[1] for payment in sent] == [sends], said
 
 
+@pytest.mark.parametrize("asks, reply, sent", [
+    ("send 333.33 dollars to Priya Shah in India", "Yes, send $333.33.", ("dollars", 333.33)),  # With its full stop it was no amount, and no yes.
+    (TO_MARIA, "yes with the 1.20 fee", ("dollars", 100)), (TO_MARIA, "yes, with the fee", ("dollars", 100)),  # He said the fee again, each time.
+])
+def test_a_yes_with_something_he_has_said_is_one(asks, reply, sent):
+    assert [payment[:2] for payment in _call(ID, asks, reply)[1]] == [sent]
+
+
+@pytest.mark.parametrize("asks, reply, reads", [
+    ("send 250 dollars to Maria Gonzalez in Panama", "Yes, 100 percent.", "send $250 to Maria Gonzalez"), (TO_MARIA, "I also need to send something to India.", "send $100 to Maria Gonzalez"),
+    (TO_MARIA, "100 less the fee", "send $100 to Maria Gonzalez"), ("buy 250 dollars of ether", "minus the fee", "swap $250 for 0.1 ether"),
+    ("send 300 dollars of bitcoin to Maria Gonzalez", "Yes, send 300 dollars.", "send 0.003 bitcoin"), ("swap 250 USDC for ether", "make it 300 USDT", "for 300 USDT"),
+])
+def test_after_such_a_line_the_next_yes_counts(asks, reply, reads):
+    """After the first two no yes counted any more. The others threw away what he had read out, or a part of it."""
+    said, sent = _call(ID, asks, reply, "yes")
+    assert reads in said[2] and len(sent) == 1, said
+
+
+def test_how_much_will_i_have_left():
+    """He told them what it costs in all."""
+    assert last(ID, TO_MARIA, "how much will I have left?").startswith("You have $3,000. With the fee that's $101.20 in total.")
+    assert last(ID, f"{TO_MARIA} from my bank", "how much will I have left?").startswith("You have $3,000. It comes from your bank, by ACH.")
+    assert last(ID, TO_MARIA, "how much will I pay?").startswith("With the fee that's $101.20 in total.")
+
+
 def test_what_came_in_once_it_is_sold():
     assert _call(ID, "sell 0.01 bitcoin", "yes", "how much did I get?")[0][-1].startswith("Yes, it's done, and you got $995.")
 

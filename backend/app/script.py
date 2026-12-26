@@ -1296,7 +1296,7 @@ class Desk:
                 self.country = ""  # A yes to what comes next isn't one to the country before.
 
     def _how_much(self, text: str) -> None:
-        text = _OF_SO_MANY.sub(r"\1", text)
+        text = hearing.LESS_THE_FEE.sub(" ", _OF_SO_MANY.sub(r"\1", text))  # The fee is on top, and he reads it out again.
         if _WHY.search(text) and re.search(r"\b(?:fees?|costs?|charge\w*|cents?)\b", text, re.IGNORECASE) and not re.match(r"\W*(?:please |can you |could you |i want to |i'd like to )?(?:send|transfer|wire|pay)\b", text, re.IGNORECASE):
             return  # "Why did it cost 61 cents?"
         by, times = hearing.by_how_much(text), hearing.by_what(text)
@@ -2254,7 +2254,10 @@ def _of_this_transfer(desk: Desk) -> str:
     if desk.action in coins.SWAPS and _WHAT_I_GET.search(text):
         return _quote_line(desk.quote)
     if desk.quote.get("fee_usd") is not None and _IN_TOTAL.search(text):
-        return _in_total(desk)
+        if not re.search(r"\bhave left\b|\bleft over\b", text, re.IGNORECASE) or desk.hush or not desk.balances:
+            return _in_total(desk)
+        pays = desk.quote.get("from_coin") or (desk.quote["coin"] if desk.action == coins.SEND else "USD")  # "How much will I have left?"
+        return f"{coins.balance_line(desk.balances, pays)} {FROM_BANK if desk.pay_from == funding.BANK else _in_total(desk)}"
     if desk.action in coins.SWAPS and re.search(r"\bwhere (?:does|do|will|would|is) (?:it|they|that|the \w+)\b[^.!]*\?", text, re.IGNORECASE):
         return STAYS_WITH_YOU
     if _A_NOTE.search(text):
@@ -2337,7 +2340,7 @@ def _aside(desk: Desk) -> str:
     if _RUSH.search(desk.said) and not _YES.search(desk.said) or _NO_READ_BACK.search(desk.said) or re.search(r"\b(?:skip|without)\b", desk.said, re.IGNORECASE):
         return RUSHED
     fine = _FINE_BY_THEM.search(desk.said) and "?" not in desk.said  # "The fee is fine" doesn't ask what it is.
-    if _QUESTION.search(desk.said) and not fine and not _says_no(desk) and not _AGAIN.search(desk.said):
+    if _QUESTION.search(desk.said) and not fine and not _says_no(desk) and not _AGAIN.search(desk.said) and not desk.agrees():  # "Yes, with the 1.20 fee."
         return _from_the_quote(desk)
     return ""
 

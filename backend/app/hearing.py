@@ -303,7 +303,8 @@ _IDIOM = re.compile(
     r"\bfor (?:heaven|god|goodness|gods|pete|christ|mercy|crying out loud|the love of \w+|f\w+k)(?:'?s)?(?: sake)?\b(?! \w+(?:'s)? (?:account|family))|"
     r"\bto (?:be (?:honest|fair|clear|sure|precise|exact|frank)|tell you the truth|say the least|make (?:a long|it) \w+|begin with|start with)\b|"
     r"\bfor (?:real|sure|certain|now|once|free|good|example|instance|the record|what it's worth|a (?:change|while|bit|minute|moment|second|sec)|fun|nothing|that)\b(?! \d)|"
-    r"\b(?:thank|bless|oh my|my|dear|good) (?:god|lord|goodness|heavens?)\b|\bgod bless(?: you)?\b",
+    r"\b(?:thank|bless|oh my|my|dear|good) (?:god|lord|goodness|heavens?)\b|\bgod bless(?: you)?\b|"
+    r"\b(?:100|(?:a |one )?hundred) ?(?:percent\b|%)(?! (?:of|more|less|extra)\b)",  # "Yes, 100 percent."
     re.IGNORECASE,
 )
 _ONE = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
@@ -473,6 +474,9 @@ ANOTHER_AMOUNT = re.compile(
     r"^\W*(?:(?:no|yes|but|just|only|make it|make that|actually|wait|ok|okay|well|send|sell|buy|maybe|can we do|let's do|let's say|i want|i said)\W+)*(?:a (?:bit|little|lot)|slightly|some|even|much)?\s*(?:more|less)(?: please| then| than that)?\W*$|"
     r"\b(?:raise|lower|increase|reduce|round) (?:it|that|the amount)(?: up| down| a (?:bit|little))*\W*$", re.IGNORECASE
 )
+
+
+LESS_THE_FEE = re.compile(r"\b(?:less|minus) (?:the|a|your) fee\b", re.IGNORECASE)
 
 
 def by_how_much(text: str) -> float:

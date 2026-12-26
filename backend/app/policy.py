@@ -111,6 +111,9 @@ _SAYS_BACK = re.compile(  # "So 248 then", to the $248.75 he has read out. "Make
 AND_ANOTHER = re.compile(  # "And 100 to Tom Baker", once one was read back: that is a second one, and it doesn't change the first.
     rf"^\W*(?:and|then)\b(?!.*\b(?:make|change|instead|actually|rather|not)\b)[^.?!]*\d[^.?!]*\bto\s+(?!it\b|that\b|this\b|the\b|{countries.PAYOUT_PATTERN})[a-z]", re.IGNORECASE
 )
+_ALSO_ONE_MORE = re.compile(  # "I also need to send something to India", "later I want to send to Juan": another one, in the same way.
+    r"^(?!.*\b(?:make|change|instead|actually|rather|not|only|it|this|that)\b).*\b(?:also|another|later|next)\b.*\b(?:send|transfer|wire|pay)\b", re.IGNORECASE
+)
 _SAYS_SEND = re.compile(r"\b(?:send it|go ahead|do it)\b")  # "Looks good, send it."
 _ASKS_FOR_IT_AGAIN = re.compile(r"\bplease confirm\b|\bsend (?:(?:some|more|a|another|new) )?(?:money|cash|dollars?|funds|transfer|payment)\b")  # A request, or his own words back.
 _FULL_NAME = re.compile(r"\b(?:to|for|it's|is|name's) ([A-Z][a-z][\w'-]*) ([A-Z][a-z][\w'-]*)")
@@ -1252,7 +1255,7 @@ class PolicyEngine:
                 continue
             for turn in reversed(turns):
                 turn = _MY_NAME.sub(" ", turn)
-                if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn) or AND_ANOTHER.search(turn):
+                if len(turn.split()) > 3 and not _ASKS_CHANGE.search(turn) or AND_ANOTHER.search(turn) or _ALSO_ONE_MORE.search(turn):
                     continue
                 said = _NOT_THIS.sub(" ", turn)
                 if about != "amount" and any(is_this(no) for no in _NOT_THIS.findall(turn)):
@@ -1389,7 +1392,7 @@ def _normalise_turn(turn: str) -> list[str]:
     text = text.lower().replace("'", "")
     text = re.sub(r"(?<=\d),(?=\d)", "", text)
     text = re.sub(r"[^\w\s.$]", " ", text)
-    text = re.sub(r"(?<!\d)\.(?!\d)", " ", text)
+    text = re.sub(r"\.(?!\d)", " ", text)  # Also behind a number: "Yes, send $333.33."
     for short, word in _TYPED:
         text = re.sub(short, word, text)
     return [token for token in text.split() if token]

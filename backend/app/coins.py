@@ -194,6 +194,8 @@ def dollar_send(text: str, at_work: bool = False, line: str = "", country: str =
     named = DOLLARS.search(bare) or country and _SENDS.search(bare) and extract_numbers(bare)
     if not named or talk(bare) or re.search(r"\b(?:worth|fees?|costs?|buy|sell)\b|\bof (?:it|that|them|those)\b", bare, re.IGNORECASE):
         return False
+    if at_work and not country and _AGREES.match(bare.lstrip()) and any(f"worth {dollars(value)}," in line for value in extract_money(bare)):
+        return False  # "Yes, send 300 dollars", to 0.003 bitcoin, worth $300.
     asks = bool(country or _SENDS.search(bare))
     if not at_work:
         return True

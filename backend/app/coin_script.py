@@ -42,7 +42,6 @@ CAN_YOU = re.compile(
     r"[A-Z][a-z]+'s)\b|\d))[^?]*\b(?:send|sell|buy|swap|do|handle|take|trade|bitcoins?|btc|ether|ethereum|eth|usd[tc]|tether|stablecoins?|crypto|coins?)\b[^?]*\?", re.IGNORECASE
 )
 _SELLS_SO_MUCH = re.compile(r"\b(?:make|(?<!and )change|instead|more(?! (?:in|on|to))|sell|swap)\b|(?:\d|dollars'?|bucks) (?:worth|of)\b", re.IGNORECASE)
-_LESS_THE_FEE = re.compile(r"\b(?:less|minus) (?:the|a|your) fee\b", re.IGNORECASE)
 _OTHER_MONEY = re.compile(r"\b(?:euros?|pounds|pesos?|naira|rupees?|balboas?|shekels?|yen|francs?|yuan)\b", re.IGNORECASE)
 QUESTIONS = (ASK_WHAT, ASK_SWAP, ASK_COIN, ASK_HOW_MUCH, ASK_CONTACT)
 AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_HOW_MUCH_AGAIN, ASK_CONTACT: ASK_CONTACT_AGAIN}
@@ -51,6 +50,7 @@ AGAIN = {ASK_WHAT: ASK_WHAT_AGAIN, ASK_COIN: ASK_COIN_AGAIN, ASK_HOW_MUCH: ASK_H
 def hear(desk: Desk, text: str) -> None:
     """Take what this turn says about the coins: what to do, which, how much, and for whom."""
     text = coins.without_the_network(text, desk.last_line) if desk.coin else text
+    text = text if desk.action == SELL else hearing.LESS_THE_FEE.sub(" ", text)  # It's on top, and he reads it out again.
     text = coins.off_network(text, bool(desk.coin))  # The policy hears which network. Here it would be a coin, or a name.
     if desk.asked == ASK_SWAP and not coins.read(text).action:
         if re.search(r"\b(?:first|former)\b", text, re.IGNORECASE):
@@ -120,7 +120,7 @@ def hear(desk: Desk, text: str) -> None:
     if said.usd is not None and said.usd < coins.LEAST_COIN_USD and desk.coin in ("BTC", "ETH") and not coins.DOLLARS.search(text):
         said.amount, said.usd = said.usd, None  # "1", of ether.
     if said.amount is not None:
-        desk.coin_amount, desk.amount, desk.share = said.amount, None, 0.0
+        desk.coin_amount, desk.amount, desk.from_amount, desk.share = said.amount, None, None, 0.0
     elif said.usd is not None:
         desk.coin_amount, desk.amount, desk.share = None, said.usd, 0.0
     elif (times := hearing.by_what(text)) and desk.coin and any((desk.quote.get("kind"), desk.amount, desk.coin_amount, *desk.over)):
@@ -150,7 +150,7 @@ def _says_it_back(desk: Desk, said: coins.Said, text: str) -> bool:
         return False  # "I meant 0.02 bitcoin."
     figures = (quote["coin_amount"], *coins.sale_figures(quote["amount_usd"], quote["fee_usd"]))
     numbers = coins.extract_numbers(text)
-    return all(number in figures for number in numbers) if numbers else bool(_LESS_THE_FEE.search(text))
+    return all(number in figures for number in numbers) if numbers else bool(hearing.LESS_THE_FEE.search(text))
 
 
 def _more_or_less(desk: Desk, text: str) -> bool:
