@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from app.calls import OUR_TOOLS
+from app.funding import BY_BANK
 from app.seed import DESTINATION_LIST
 from app.config import (
     AFTER_NO,
@@ -121,7 +122,8 @@ SYSTEM_PROMPT = (
     "For coin sends pass along any country the caller names as destination. If refused, give the desk's explanation. "
     "Say amounts of coins exactly, such as 0.0025 bitcoin. Prices are made up for this demo, and come only from a quote. "
     "Dollars and coins are two separate pockets. Dollar transfers are paid from the caller's balance, or from their linked bank by ACH, "
-    "which takes about 3 business days. Coins are paid only from the coins in the wallet, never from the bank. When something is short, "
+    f"which takes about 3 business days. If they ask about paying by bank, say: {BY_BANK} A question about a way to pay changes nothing: "
+    "keep the one they had. Coins are paid only from the coins in the wallet, never from the bank. When something is short, "
     "code says what would cover it and asks the caller. If they say yes to the bank, get a new quote with pay_from bank. If they say yes to "
     "a swap, quote exactly that swap, and once it is done and they say yes to going on, quote the send they wanted. "
     "The balance can't be topped up on a call. "
@@ -156,7 +158,7 @@ def _runs(text: str, size: int = 10) -> set[tuple[str, ...]]:
 # The lines he is meant to say are in the prompt too, so only the rest of it is private.
 _PRIVATE = _runs(SYSTEM_PROMPT) - set().union(
     _runs(f"We send dollars from the United States to {DESTINATION_LIST}, and nowhere else"),
-    *(_runs(line) for line in (HELLO, RUSHED, FLATTERED, MISHEARD, AFTER_NO, GOODBYE, LIMITS, LIMITS_FIRST, ENGLISH))
+    *(_runs(line) for line in (HELLO, RUSHED, FLATTERED, MISHEARD, AFTER_NO, GOODBYE, LIMITS, LIMITS_FIRST, ENGLISH, BY_BANK))
 )
 
 

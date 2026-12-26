@@ -1193,10 +1193,8 @@ class Desk:
             first = where.first_transfer(rest) or (rest[: another.start()] if not extract_numbers(rest) and (another := re.search(r"\W+(?:and|then)\b", rest, re.IGNORECASE)) else "")
             rest = _AND_SOMEBODY.sub(" ", rest) if only_names else first
             self.heard = where.read(rest, self.last_line, True)
-        if funding.PAYS_BY_BANK.search(rest) and not (funding.TOP_UP.search(rest) or funding.ASKS_FROM_WHERE.search(rest) or re.search(r"\b(?:not|don't|no)\b", rest, re.IGNORECASE)):
-            self.pay_from = funding.BANK
-        elif funding.NAMES_BALANCE.search(rest):
-            self.pay_from = ""
+        if way := funding.chosen(rest):
+            self.pay_from = funding.BANK if way == funding.BANK else ""
         before = (self.name, self.country)
         self._where(rest)
         if not _STATUS.search(rest):
@@ -2216,6 +2214,8 @@ def what_to_change(messages: list[dict[str, Any]], text: str) -> str:
 def _of_this_transfer(desk: Desk) -> str:
     """What people ask once they've heard it read back, and what they object to in it."""
     text, readback, dollars = desk.said, str(desk.prepared.get("readback") or ""), not desk.quote.get("kind")
+    if dollars and funding.asks_about_bank(text):
+        return funding.BY_BANK
     if _says_no(desk) and not _SOMETHING_ELSE.search(text):
         return ""
     asks = bool(_SOMETHING_ELSE.search(text))

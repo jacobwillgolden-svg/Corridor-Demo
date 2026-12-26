@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app import coins, countries, hearing
-from app.funding import in_minutes
+from app.funding import BY_BANK, in_minutes
 from app.numbers import close_enough, extract_money, extract_numbers, one_way, scan_money, where_said
 from app.seed import DESTINATIONS, LEAST_COIN_USD, SPOKEN_CURRENCY
 
@@ -691,7 +691,7 @@ class SpokenClaimsGuard:
         text = (sentence or "").strip().replace("\u2019", "'")
         if self.known is False and _knows_an_account(text):
             return "spoke of an account before he knew whose it is", FIXED_LINE
-        if text in self.our_words:
+        if text in self.our_words or text == BY_BANK:
             return None
         text = _MONEY_IN_A_NAME.sub(lambda name: name[1] or name[2] if name[0].lower() in self.all_heard else name[0], text)
         text = one_way(re.sub(r"\b(?:a|one) dozen\b", "twelve", in_minutes(text), flags=re.IGNORECASE))

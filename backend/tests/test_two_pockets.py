@@ -47,6 +47,36 @@ def test_the_read_back_says_when_the_bank_pays(turns, bank):
     assert ("It comes from your bank by ACH, and takes about 3 business days." in lines[-1]) is bank
 
 
+TO_ELENA = "send 300 dollars to Elena Torres in Colombia"
+BY_BANK = "A bank transfer leaves your balance alone: it comes from your bank by ACH, for the same fee, and takes about 3 business days."
+
+
+@pytest.mark.parametrize("question, answer", [
+    ("If I pay by bank transfer, does it come out of my balance?", BY_BANK), ("does a bank transfer come out of my balance", BY_BANK), ("Does the bank transfer leave my balance alone?", BY_BANK),
+    ("Please tell me whether ACH comes out of my balance.", BY_BANK), ("What happens to my balance if I use the bank?", BY_BANK), ("How long does a bank transfer take?", BY_BANK),
+    ("So the bank transfer doesn't come out of my balance, right?", BY_BANK), ("Should I use my bank or my balance?", ""), ("Is it faster from my balance?", ""),
+    ("Is it from my bank or from my balance?", ("It comes from your bank, by ACH.", "It comes out of your dollar balance.")),
+])
+@pytest.mark.parametrize("by_bank", [True, False])
+def test_a_question_about_a_way_to_pay_chooses_none(question, answer, by_bank):
+    """It was paid from the balance after the first two of these, and he said so to nobody."""
+    lines, moved = _call(f"{TO_ELENA} by ACH" if by_bank else TO_ELENA, question, "yes")
+    assert lines[-2].startswith(answer[not by_bank] if isinstance(answer, tuple) else answer)
+    assert ("It comes from your bank by ACH" in lines[-2]) is by_bank
+    assert moved == [("dollars", 300, "", "Elena Torres")]
+
+
+@pytest.mark.parametrize("line, way", [
+    ("Can you take it from my bank instead?", funding.BANK), ("Could we use my balance, please?", funding.BALANCE), ("Is it okay to pay from my balance?", funding.BALANCE), ("Can this come out of my bank?", funding.BANK), ("It should come from my bank", funding.BANK), ("On second thought, use my bank", funding.BANK), ("Why don't you take it from my bank?", funding.BANK),
+    ("not the bank, use my balance", funding.BALANCE), ("Don't take it from my balance, use my bank.", funding.BANK), ("Use my balance instead of my bank", funding.BALANCE), ("take it from my balance, not from my bank", funding.BALANCE),
+    ("from my bank and not from my balance", funding.BANK), ("I don't want to use my balance", funding.BANK), ("no use my balance", funding.BALANCE), ("no, from my balance", funding.BALANCE), ("my bank account, please", funding.BANK),
+    ("Use my bank, does that take longer?", funding.BANK), ("Does ACH take three days? Then use my balance.", funding.BALANCE), ("Take it from my balance. How long does that take?", funding.BALANCE), ("I'd like to pay by bank transfer. Does it come out of my balance?", funding.BANK),
+    ("add 500 dollars to my balance from my bank", ""), ("Can you tell me if it comes out of my balance?", ""), ("Can you check that it's not from my balance?", ""), ("No ACH, please", ""), ("Can I still use my balance if I pay by bank transfer?", ""), ("What's my balance?", ""), ("send it to her bank account", ""),
+])
+def test_which_way_to_pay_a_line_chooses(line, way):
+    assert funding.chosen(line) == way
+
+
 def test_the_bank_leaves_the_balance_alone():
     policy = verified()
     before = balances(policy).copy()
