@@ -100,9 +100,9 @@ function positive(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function validSource(source: unknown, provider: unknown, expected: string): source is RateSource {
+function validSource(source: unknown, provider: unknown): source is RateSource {
   return source === "simulated" ? provider === "simulator" :
-    (source === "live" || source === "last") && provider === expected;
+    (source === "live" || source === "last") && provider === "frankfurter";
 }
 
 export function parseRateDetail(raw: unknown): RateDetail | null {
@@ -111,9 +111,8 @@ export function parseRateDetail(raw: unknown): RateDetail | null {
   const { code, kind, mid, desk_buy, desk_sell, source, provider, as_of, timestamp,
     series_source, series_provider, series_as_of, history_days, history_coming } = data;
   if (typeof code !== "string" || !/^[A-Z]{3,4}$/.test(code) || (kind !== "coin" && kind !== "currency")) return null;
-  const expected = kind === "coin" ? "coinpaprika" : "frankfurter";
   if (!positive(mid) || !positive(desk_buy) || !positive(desk_sell) || desk_buy >= mid || desk_sell <= mid ||
-      !validSource(source, provider, expected) || !validSource(series_source, series_provider, expected) ||
+      !validSource(source, provider) || !validSource(series_source, series_provider) ||
       !validDate(as_of) || !validDate(timestamp) || !validDate(series_as_of) ||
       data.stale !== (source === "last") || !Array.isArray(data.series)) return null;
   const series: SeriesPoint[] = [];
@@ -235,18 +234,15 @@ export function graphWords({ points }: Graph, detail: RateDetail): string {
     (stoppedOn(detail) ? ` No values after ${dayText(stoppedOn(detail), today)}.` : "");
 }
 
-export const SOURCES = {
-  coin: { by: "", name: "Powered by CoinPaprika", link: "https://coinpaprika.com" }, // Its terms ask for these words.
-  currency: { by: "via ", name: "Frankfurter", link: "https://frankfurter.dev" },
-} as const;
+const SOURCE = { by: "via ", name: "Frankfurter", link: "https://frankfurter.dev" };
 
 /** Where the rate on the card comes from, and what of it is made up. Of a made-up history the graph itself says so. */
-export function rateNote(quote: Pick<QuoteView, "kind" | "rateSource" | "rateAsOf">, detail: RateDetail | null) {
+export function rateNote(quote: Pick<QuoteView, "rateSource" | "rateAsOf">, detail: RateDetail | null) {
   if (!quote.rateSource) return null;
   const madeUp = quote.rateSource === "simulated";
   if (madeUp && (detail?.series_source ?? "simulated") === "simulated") return { source: null, asOf: "", words: "Simulated rate" };
   return {
-    source: SOURCES[quote.kind ? "coin" : "currency"],
+    source: SOURCE,
     asOf: quote.rateSource === "last" ? formatShortDate(quote.rateAsOf) : "",
     words: madeUp ? "today's rate is simulated" : "today's moves are simulated",
   };

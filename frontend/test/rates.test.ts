@@ -212,21 +212,19 @@ test("somebody who can't see the line hears where it began, where it is and how 
 
 test("the note names the source once, and what is made up", () => {
   const made = { series_source: "simulated", series_provider: "simulator", history_days: 0 };
-  const said = (rateSource: string, kind: "" | "buy_coin", detail: RateDetail | null) => {
-    const note = rateNote({ kind, rateSource, rateAsOf: "2026-12-18" }, detail);
+  const said = (rateSource: string, detail: RateDetail | null) => {
+    const note = rateNote({ rateSource, rateAsOf: "2026-12-18" }, detail);
     return note && [note.source?.name, note.asOf, note.words].filter(Boolean).join(" | ");
   };
-  const coin = { code: "BTC", kind: "coin", provider: "coinpaprika", series_provider: "coinpaprika" };
-  assert.equal(said("live", "", detailOf()), "Frankfurter | today's moves are simulated");
-  assert.equal(said("last", "", detailOf()), "Frankfurter | 18 Dec | today's moves are simulated");
-  assert.equal(said("live", "buy_coin", detailOf(coin)), "Powered by CoinPaprika | today's moves are simulated");
-  assert.equal(said("simulated", "buy_coin", detailOf(coin)), "Powered by CoinPaprika | today's rate is simulated");
+  assert.equal(said("live", detailOf()), "Frankfurter | today's moves are simulated");
+  assert.equal(said("last", detailOf()), "Frankfurter | 18 Dec | today's moves are simulated");
+  assert.equal(said("simulated", detailOf()), "Frankfurter | today's rate is simulated");
   // The same before the graph has come, when its history is made up, and when none comes: the line under the rate never grows.
   for (const detail of [null, detailOf(made)]) {
-    assert.equal(said("live", "", detail), "Frankfurter | today's moves are simulated");
-    assert.equal(said("simulated", "", detail), "Simulated rate");
+    assert.equal(said("live", detail), "Frankfurter | today's moves are simulated");
+    assert.equal(said("simulated", detail), "Simulated rate");
   }
-  assert.equal(said("", "", detailOf()), null);
+  assert.equal(said("", detailOf()), null);
 });
 
 test("the quote event keeps the locked rate, its source and the server's expiry", () => {

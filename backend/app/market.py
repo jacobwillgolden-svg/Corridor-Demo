@@ -12,25 +12,21 @@ import httpx
 
 from app.clock import Clock, SystemClock
 from app.config import live_rates_enabled
-from app.seed import CORRIDORS
+from app.seed import COINS, CORRIDORS
 
-FX_URL = "https://api.frankfurter.dev/v2/rates"
-COIN_URL = "https://api.coinpaprika.com/v1/tickers"
+RATES_URL = "https://api.frankfurter.dev/v2/rates"
 FIAT_CODES = tuple(sorted({c["receive_currency"] for c in CORRIDORS.values()}))
-COIN_IDS = {"BTC": "btc-bitcoin", "ETH": "eth-ethereum", "USDT": "usdt-tether", "USDC": "usdc-usd-coin"}
-ALL_CODES = frozenset(FIAT_CODES) | COIN_IDS.keys()
-_STABLECOINS = {"USDT", "USDC"}
-_VOLATILE_COINS = {"BTC", "ETH"}
+COIN_CODES = ("BTC", "ETH")  # USDT and USDC have one source there, for non-commercial use only. So they stay made up, near a dollar.
+RATED_CODES = frozenset(FIAT_CODES + COIN_CODES)
+_STABLECOINS = COINS.keys() - COIN_CODES
 
-FX_REFRESH_SECONDS = 3600
-CRYPTO_REFRESH_SECONDS = 480
+REFRESH_SECONDS = 3600
 HISTORY_REFRESH_SECONDS = 21600  # Asked for once a day, a value that came out a little later would be missing until the next.
 RETRY_SECONDS = 900  # When no answer came.
-CRYPTO_STALE_SECONDS = 1800
 RATE_LIMIT_BACKOFF_SECONDS = 900
 # How far back the graph goes, in days before today.
 MONTH_DAYS = 30
-YEAR_DAYS = 364  # CoinPaprika gives a rolling year for free, and refuses a start that is even a little older (docs.coinpaprika.com).
+YEAR_DAYS = 364
 
 
 @dataclass(frozen=True)
@@ -40,46 +36,32 @@ class RateRecord:
     missed: bool = False
 
 
-def _price(value: Any) -> float | None:
+def _price(code: str, value: Any) -> float | None:
+    """A currency's units for a dollar. For a coin the source says how much of it a dollar buys, and we want the dollars for one."""
     if isinstance(value, bool):
         return None
     try:
-        rate = float(value)
-    except (OverflowError, TypeError, ValueError):
+        rate = round(1 / float(value), 2) if code in COIN_CODES else float(value)
+    except (ArithmeticError, TypeError, ValueError):
         return None
     # Reject underflow at ticker precision and implausible magnitudes for these pairs.
     return rate if 0.1 <= rate <= 1e9 else None
 
 
-def _utc(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return stamp.astimezone(timezone.utc) if stamp.tzinfo else None
-    except (OverflowError, ValueError):
-        return None
-
-
-def _fx_row(row: dict) -> tuple[str, date, float] | None:
+def _read(row: dict) -> tuple[str, date, float] | None:
     code = row.get("quote")
-    if row.get("base") != "USD" or code not in FIAT_CODES:
+    if row.get("base") != "USD" or not isinstance(code, str) or code not in RATED_CODES:
         return None
     try:
         day = date.fromisoformat(row.get("date"))
     except (TypeError, ValueError):
         return None
-    rate = _price(row.get("rate"))
+    rate = _price(code, row.get("rate"))
     return (code, day, rate) if rate else None
 
 
 def _series_decimals(value: float) -> int:
     return 2 if value >= 1000.0 else 4
-
-
-def _didnt_come(status: int) -> bool:
-    """No answer, so it's worth asking again soon. A refusal is an answer."""
-    return status in (0, 429) or status >= 500
 
 
 def simulated_history(code: str, anchor: float, today: date) -> dict[str, Any]:
@@ -88,7 +70,7 @@ def simulated_history(code: str, anchor: float, today: date) -> dict[str, Any]:
     decimals = _series_decimals(anchor)
     if key == "PAB" or key in _STABLECOINS:
         step_pct, max_pct = 0.00025, 0.0009
-    elif key in _VOLATILE_COINS:
+    elif key in COIN_CODES:
         step_pct, max_pct = 0.012, 0.045
     else:
         step_pct, max_pct = 0.0035, 0.014
@@ -130,27 +112,25 @@ class MarketRates:
         self._series: dict[str, dict[date, float]] = {}
         self._due: dict[str, float] = {}
         self._busy: set[str] = set()
-        self._backoff: dict[str, float] = {}
+        self._backoff = 0.0
 
     def _is_enabled(self) -> bool:
         if self._enabled is False:
             return False
         return live_rates_enabled() or (self._enabled is True and isinstance(self._transport, httpx.MockTransport))
 
-    def _fetch(self, key: str, provider: str, interval: int, url: str, params: dict,
-               consume: Callable[[list[dict]], None]) -> int:
-        """The status of the answer. 0 when nothing was due, or none came."""
+    def _fetch(self, key: str, interval: int, params: dict, consume: Callable[[list[dict]], None]) -> None:
         now = self._clock.now()
         with self._lock:
-            if key in self._busy or now < max(self._due.get(key, 0), self._backoff.get(provider, 0)):
-                return 0
+            if key in self._busy or now < max(self._due.get(key, 0), self._backoff):
+                return
             self._busy.add(key)
             self._due[key] = now + interval
 
         status = 0
         try:
             with httpx.Client(timeout=4, transport=self._transport, trust_env=False) as client:
-                response = client.get(url, params=params)
+                response = client.get(RATES_URL, params={"base": "USD", **params})
             status = response.status_code
             if status == 429:
                 try:
@@ -159,7 +139,7 @@ class MarketRates:
                     wait = 0
                 wait = max(RATE_LIMIT_BACKOFF_SECONDS, min(wait, 21600))
                 with self._lock:
-                    self._backoff[provider] = self._clock.now() + wait
+                    self._backoff = self._clock.now() + wait
             payload = response.json() if status == 200 else []
             consume([row for row in payload if isinstance(row, dict)] if isinstance(payload, list) else [])
         except Exception:
@@ -170,50 +150,29 @@ class MarketRates:
         finally:
             with self._lock:
                 self._busy.remove(key)
-                if _didnt_come(status):
+                if status in (0, 429) or status >= 500:  # No answer, so it's worth asking again soon. A refusal is an answer.
                     self._due[key] = now + min(interval, RETRY_SECONDS)
-        return status
 
     def refresh_if_due(self, code: str | None = None) -> None:
         if not self._is_enabled():
             return
-        now = datetime.fromtimestamp(self._clock.now(), timezone.utc)
+        today = datetime.fromtimestamp(self._clock.now(), timezone.utc).date()
         if code is None or code in FIAT_CODES:
-            day = now.date()
-            params = {"base": "USD", "quotes": ",".join(FIAT_CODES)}
-            if day.weekday() >= 5:
-                day -= timedelta(days=day.weekday() - 4)
-                params["date"] = day.isoformat()
-            self._fetch("fx", "frankfurter", FX_REFRESH_SECONDS, FX_URL, params,
-                        lambda rows: self._fx(rows, day))
-        if code is None or code in COIN_IDS:
-            self._fetch("crypto", "coinpaprika", CRYPTO_REFRESH_SECONDS, COIN_URL, {"quotes": "USD"},
-                        lambda rows: self._crypto(rows, now))
+            day = today - timedelta(days=max(0, today.weekday() - 4))  # Friday's at a weekend, when no bank sets any.
+            params = {"quotes": ",".join(FIAT_CODES), **({"date": day.isoformat()} if day < today else {})}
+            self._fetch("currencies", REFRESH_SECONDS, params, lambda rows: self._newest(FIAT_CODES, rows, day))
+        if code is None or code in COIN_CODES:
+            self._fetch("coins", REFRESH_SECONDS, {"quotes": ",".join(COIN_CODES)}, lambda rows: self._newest(COIN_CODES, rows, today))
 
-    def _fx(self, rows: list[dict], day: date) -> None:
+    def _newest(self, codes: tuple[str, ...], rows: list[dict], until: date) -> None:
         fresh = {}
         for row in rows:
-            fx = _fx_row(row)
-            if not fx or fx[1] > day or fx[1].weekday() >= 5:
+            code, day, rate = _read(row) or ("", until, 0.0)
+            if code not in codes or day > until or (code in FIAT_CODES and day.weekday() >= 5):
                 continue
-            code, published, rate = fx
-            if code not in fresh or published.isoformat() >= fresh[code].as_of:
-                fresh[code] = RateRecord(rate, published.isoformat())
-        self._update(FIAT_CODES, fresh)
-
-    def _crypto(self, rows: list[dict], now: datetime) -> None:
-        fresh = {}
-        for row in rows:
-            code = row.get("symbol")
-            if not isinstance(code, str) or code not in COIN_IDS or row.get("id") != COIN_IDS[code]:
-                continue
-            quotes = row.get("quotes")
-            usd = quotes.get("USD") if isinstance(quotes, dict) else None
-            rate = _price(usd.get("price")) if isinstance(usd, dict) else None
-            stamp = _utc(row.get("last_updated"))
-            if rate and stamp and stamp <= now:
-                fresh[code] = RateRecord(rate, stamp.isoformat())
-        self._update(tuple(COIN_IDS), fresh)
+            if code not in fresh or day.isoformat() >= fresh[code].as_of:
+                fresh[code] = RateRecord(rate, day.isoformat())
+        self._update(codes, fresh)
 
     def _update(self, codes: tuple[str, ...], fresh: dict[str, RateRecord]) -> None:
         with self._lock:
@@ -227,77 +186,42 @@ class MarketRates:
     def all_rate_metas(self) -> dict[str, dict[str, Any]]:
         if not self._is_enabled():
             return {}
-        now = datetime.fromtimestamp(self._clock.now(), timezone.utc)
+        today = datetime.fromtimestamp(self._clock.now(), timezone.utc).date().isoformat()
         with self._lock:
             records = self._rates.copy()
         result = {}
         for code, record in records.items():
-            if code in COIN_IDS:
-                age = (now - datetime.fromisoformat(record.as_of)).total_seconds()
-                stale = record.missed or age > CRYPTO_STALE_SECONDS
-            else:
-                stale = record.missed or now.weekday() >= 5 or record.as_of != now.date().isoformat()
+            stale = record.missed or record.as_of != today  # Mostly so for a coin: a day's price comes out in the night after it.
             result[code] = {
-                "rate": record.rate, "source": "last" if stale else "live",
-                "provider": "coinpaprika" if code in COIN_IDS else "frankfurter",
-                "as_of": record.as_of, "stale": stale,
+                "rate": record.rate, "source": "last" if stale else "live", "provider": "frankfurter", "as_of": record.as_of, "stale": stale,
             }
         return result
 
     def _history(self, key: str, start: date, today: date, rows: list[dict]) -> None:
-        points = {}
-        for row in rows:
-            if key in COIN_IDS:
-                stamp = _utc(row.get("timestamp"))
-                rate = _price(row.get("price"))
-                if not stamp or not rate:
-                    continue
-                day = stamp.date()
-            else:
-                fx = _fx_row(row)
-                if not fx or fx[0] != key:
-                    continue
-                _, day, rate = fx
-            if start <= day <= today:
-                points[day] = rate
+        read = (_read(row) for row in rows)
+        points = {day: rate for code, day, rate in filter(None, read) if code == key and start <= day <= today}
         with self._lock:
             if len(points) >= 2:  # One that is missed leaves what there was.
                 self._series[key] = points
 
-    def _ask_history(self, key: str, today: date, days: int, interval: int) -> int:
-        start = today - timedelta(days=days)
-        if key in COIN_IDS:
-            url, provider = f"{COIN_URL}/{COIN_IDS[key]}/historical", "coinpaprika"
-            params = {"start": start.isoformat(), "interval": "1d", "quote": "usd"}
-        else:
-            url, provider = FX_URL, "frankfurter"
-            params = {"base": "USD", "quotes": key, "from": start.isoformat(), "to": today.isoformat()}
-        return self._fetch(f"{key} {days}", provider, interval, url, params,
-                           lambda rows: self._history(key, start, today, rows))
-
     def get_history(self, key: str, anchor: float, year: bool = False) -> dict[str, Any]:
         """The daily values of the last month, or year. `history_days`: how far back the real ones go. `history_coming`: this one is made
         up, and the real one is on its way to somebody who asked first."""
-        if key not in ALL_CODES:
-            raise KeyError(key)
         today = datetime.fromtimestamp(self._clock.now(), timezone.utc).date()
         coming = False
-        if self._is_enabled():
-            status = self._ask_history(key, today, YEAR_DAYS, HISTORY_REFRESH_SECONDS)
-            if status != 200 and not _didnt_come(status):  # Refused, so not that far back.
-                if _didnt_come(self._ask_history(key, today, MONTH_DAYS, 0)):
-                    with self._lock:  # Both again soon. Two calls a time, so half as often: a month of that stays in the free plan.
-                        self._due[f"{key} {YEAR_DAYS}"] = self._clock.now() + 2 * RETRY_SECONDS
+        if self._is_enabled() and key in RATED_CODES:
+            start = today - timedelta(days=YEAR_DAYS)
+            params = {"quotes": key, "from": start.isoformat(), "to": today.isoformat()}
+            self._fetch(key, HISTORY_REFRESH_SECONDS, params, lambda rows: self._history(key, start, today, rows))
             with self._lock:
                 points = self._series.get(key, {})
-                coming = any(f"{key} {days}" in self._busy for days in (YEAR_DAYS, MONTH_DAYS))
-            real = sorted(day for day in points if today - timedelta(days=YEAR_DAYS) <= day <= today)
+                coming = key in self._busy
+            real = sorted(day for day in points if start <= day <= today)
             days = real if year else [day for day in real if day >= today - timedelta(days=MONTH_DAYS)]
             if len(days) >= 2:
                 return {
                     "series": [{"date": day.isoformat(), "rate": points[day]} for day in days],
-                    "series_source": "live",
-                    "series_provider": "coinpaprika" if key in COIN_IDS else "frankfurter",
+                    "series_source": "live", "series_provider": "frankfurter",
                     "series_as_of": days[-1].isoformat(), "history_days": (today - real[0]).days,
                 }
         return {**simulated_history(key, anchor, today), "history_coming": coming}

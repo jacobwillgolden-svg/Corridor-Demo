@@ -5,10 +5,10 @@ import { inBrowser, part, pause, RATES, says, settles, startCall, type Page } fr
 type Open = Parameters<Parameters<typeof inBrowser>[1]>[0];
 type Visit = NonNullable<Parameters<Open>[0]>;
 
-const COIN = { ...RATES, code: "USDT", kind: "coin", provider: "coinpaprika", series_provider: "coinpaprika", mid: 0.9998 };
+const COIN = { ...RATES, code: "USDT", kind: "coin", source: "simulated", provider: "simulator", series_source: "simulated", series_provider: "simulator", history_days: 0, mid: 0.9998 };
 const COIN_QUOTE = {
   allowed: true, kind: "send_coin", coin: "USDT", coin_amount: 100, amount_usd: 99.98, fee_usd: 1, rate: 0.9998, desk_rate: 0.9998, receive_amount: 99.98,
-  receive_currency: "USD", eta_minutes: 2, network: "Tron", route: "Tron network", routes: 1, keeps: 99, rate_source: "live", rate_as_of: "2026-11-30T11:55:00Z",
+  receive_currency: "USD", eta_minutes: 2, network: "Tron", route: "Tron network", routes: 1, keeps: 99, rate_source: "simulated", rate_as_of: "2026-11-30T11:55:00Z",
 };
 const YEAR = {
   ...RATES, history_days: 364,
@@ -147,7 +147,7 @@ inBrowser("the mouse needn't press, and the arrow keys go from day to day", asyn
   assert.deepEqual(names, ["From 1.0000 PAB on 1 Nov to 1.0000 PAB today. Lowest 0.9960 PAB, highest 1.0040 PAB.", "Rate by day"]);
 });
 
-inBrowser("a stablecoin that hardly moves looks as if it hardly moves, and its source is named once", async (open) => {
+inBrowser("a stablecoin that hardly moves looks as if it hardly moves, and says that it's made up", async (open) => {
   let come = () => {};
   const page = await atTheReadBack(open, { api: { "/api/rates/USDT": COIN }, hold: /USDT/, until: new Promise<void>((done) => (come = done)) });
   await says(page, [{ type: "tool", name: "get_quote", reason: "", result: COIN_QUOTE }]);
@@ -155,20 +155,19 @@ inBrowser("a stablecoin that hardly moves looks as if it hardly moves, and its s
   assert.equal(await page.evaluate(() => document.querySelector(".rate-dot")), null, "the last money's graph stands on it");
   come();
   await settles(page, graphThere);
-  const { tall, ticks, words, link } = await page.evaluate(() => {
+  const { tall, ticks, words, links } = await page.evaluate(() => {
     const plot = document.querySelector(".rate-plot")!.getBoundingClientRect();
     return {
       tall: (document.querySelector<SVGPathElement>(".rate-line path")!.getBBox().height / 100) * plot.height,
       ticks: [...document.querySelectorAll(".rate-axis li")].map((tick) => tick.textContent),
       words: (document.querySelector(".quote") as HTMLElement).innerText,
-      link: document.querySelector<HTMLAnchorElement>(".quote a")!.href,
+      links: document.querySelectorAll(".quote a").length,
     };
   });
   assert.ok(tall < 12, `its month is ${tall} pixels tall`);
   assert.deepEqual(ticks, ["1.05", "1.00", "0.95"]);
-  assert.equal(words.match(/Powered by CoinPaprika/g)?.length, 1);
-  assert.equal(words.match(/simulated/gi)?.length, 1);
-  assert.equal(link, "https://coinpaprika.com/");
+  assert.deepEqual(words.match(/simulated \w+/gi), ["Simulated history", "Simulated rate"]);
+  assert.equal(links, 0, "a source is named that these numbers don't come from");
 });
 
 /** How far under the top of the card its parts stand, and his words under it. */

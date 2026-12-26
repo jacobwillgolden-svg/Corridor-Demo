@@ -15,7 +15,7 @@ asked for is kept, and once he knows who they are he says at once, before a pric
 itself is the same for everybody, so he may tell it to anyone who asks what it costs.
 
 Everything is simulated. The company, customers, balances and transfers are made up, and no real money or crypto moves.
-Quotes may use live market rates.
+Quotes may use real market rates.
 
 ## What runs where
 
@@ -207,8 +207,10 @@ daily counts. Set `GEMINI_API_KEY` as a secret on the host, never in the repo.
 
 With thanks to [The Sovereign Chain](https://thesovereignchain.com/), whose work on cross-border payments inspired this
 project. The walkthrough of the five checks is inspired by CorgiMix's AttuneDH. Country outlines are from Natural Earth
-(public domain). Currency rates come from [Frankfurter](https://frankfurter.dev), and coin prices
-are [powered by CoinPaprika](https://coinpaprika.com).
+(public domain). Rates come from [Frankfurter](https://frankfurter.dev), one a day. For bitcoin and ether that's its average of
+[Coin Metrics](https://coinmetrics.io/community-network-data/) ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)),
+the Swiss Federal Tax Administration and the Japanese association JVCEA, and mostly from the day before. USDT and USDC have a made-up
+price near a dollar: their only source there is for non-commercial use.
 
 The network that tells speech from other sounds is free software and not ours: its makers and their licence are in
 [speech-LICENSE.txt](frontend/public/listen/speech-LICENSE.txt).
